@@ -76,7 +76,7 @@ end
 
 function _ncols(path::AbstractString, header::Int, delim::Union{Char,Nothing})
     fields, lineno = UnitRange{Int}[], 0
-    l = _Lines(path)
+    l = _Lines(path, 4096)
     try
         while true
             r = _nextline!(l)
@@ -179,8 +179,7 @@ function _column_step(t::AbstractVector{<:Real})
     return isnan(s) ? _median_step(t) : s
 end
 
-function _gridded(t::Vector{Float64}, v::Vector{Float64}, do_fill::Bool, phase::Bool)
-    s = _time_grid(t)[1]
+function _gridded_slots(s::Vector{Int}, v::Vector{Float64}, do_fill::Bool, phase::Bool)
     g = v
     if !isempty(s) && s[end] != length(v)
         g = fill(NaN, s[end])
@@ -188,6 +187,17 @@ function _gridded(t::Vector{Float64}, v::Vector{Float64}, do_fill::Bool, phase::
     end
     do_fill || return g, falses(0)
     return _fillgaps(g, phase, :auto), isnan.(g)
+end
+
+function _gridded_step(t::Vector{Float64}, v::Vector{Float64}, do_fill::Bool, phase::Bool,
+                       t0_given::Float64=NaN, have_t0::Bool=!isnan(t0_given))
+    s, grid_step = _time_grid(t)
+    t0 = have_t0 ? t0_given : (isnan(grid_step) ? _median_step(t) : grid_step)
+    return _gridded_slots(s, v, do_fill, phase), t0
+end
+
+function _gridded(t::Vector{Float64}, v::Vector{Float64}, do_fill::Bool, phase::Bool)
+    return _gridded_slots(_time_grid(t)[1], v, do_fill, phase)
 end
 
 _mjd_seconds(mjd::Float64) = (mjd - _MJD_EPOCH) * _SEC_DAY
@@ -273,18 +283,13 @@ function _ingest(path::AbstractString; tau0::Union{Real,Nothing}, time_col::Int,
     t_start = _time_seconds!(t, stable32 || isempty(names) ? "" : names[time_col], false)
     isnan(start) && (start = t_start)
     scaling == 1 || (v .*= scaling)
-    t0 = if tau0 !== nothing
-        Float64(tau0)
-    elseif !isnan(header_tau0)
-        header_tau0
-    elseif length(t) > 1
-        _column_step(t)
-    else
+    have_t0 = tau0 !== nothing || !isnan(header_tau0)
+    t0_given = tau0 !== nothing ? Float64(tau0) : header_tau0
+    (have_t0 || length(t) > 1) ||
         throw(ArgumentError("read: " * String(path) * " has no time column and no `# tau0:` header, " *
                             "so its sample interval is unknown; pass tau0"))
-    end
     phase = _unnamed_phase(v, hint)
-    v, _ = _gridded(t, v, fillgaps, phase)
+    (v, _), t0 = _gridded_step(t, v, fillgaps, phase, t0_given, have_t0)
     detrend === :none || _detrend_core!(v, detrend)
     return v, t0, start, phase
 end

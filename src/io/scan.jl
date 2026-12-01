@@ -3,45 +3,44 @@
 const _SCAN_BUF = 1 << 20 # 1 MiB read chunk [bytes]
 
 mutable struct _Lines
-    io::IOStream         # open file handle
-    buf::Vector{UInt8}   # buf[lo:hi] unread bytes
-    chunk::Vector{UInt8} # read buffer
-    lo::Int              # start index of unread slice in buf
-    hi::Int              # end index of unread slice in buf
-    done::Bool           # EOF reached
+    io::IOStream       # open file handle
+    buf::Vector{UInt8} # buf[lo:hi] unread bytes
+    lo::Int            # start index of unread slice in buf
+    hi::Int            # end index of unread slice in buf
+    done::Bool         # EOF reached
 end
 
-_Lines(path::AbstractString) =
-    _Lines(open(path, "r"), Vector{UInt8}(undef, _SCAN_BUF), Vector{UInt8}(undef, _SCAN_BUF), 1, 0, false)
+_Lines(path::AbstractString, bufsize::Int=_SCAN_BUF) =
+    _Lines(open(path, "r"), Vector{UInt8}(undef, bufsize), 1, 0, false)
 
 Base.close(l::_Lines) = close(l.io)
 
 function _refill!(l::_Lines)
-    rest = l.hi - l.lo + 1
+    rest = max(l.hi - l.lo + 1, 0)
     rest > 0 && copyto!(l.buf, 1, l.buf, l.lo, rest)
-    n = readbytes!(l.io, l.chunk)
+    length(l.buf) < 2 * rest && resize!(l.buf, max(2 * length(l.buf), 2 * rest))
+    n = readbytes!(l.io, view(l.buf, rest+1:length(l.buf)))
     n == 0 && (l.done = true)
-    length(l.buf) < rest + n && resize!(l.buf, 2 * (rest + n))
-    copyto!(l.buf, rest + 1, l.chunk, 1, n)
     l.lo, l.hi = 1, rest + n
+    l.hi < length(l.buf) && (@inbounds l.buf[l.hi + 1] = 0x0a)
     return l
 end
 
 function _nextline!(l::_Lines)::Union{UnitRange{Int},Nothing}
     while true
-        nl = 0
-        @inbounds for k in l.lo:l.hi
-            if l.buf[k] == 0x0a
-                nl = k
-                break
+        if l.lo <= l.hi
+            nl = findnext(==(0x0a), l.buf, l.lo)
+            if nl !== nothing && nl <= l.hi
+                s, e = l.lo, nl - 1
+                l.lo = nl + 1
+                @inbounds (e >= s && l.buf[e] == 0x0d) && (e -= 1)
+                return s:e
+            elseif l.done
+                s, e = l.lo, l.hi
+                l.lo = e + 2
+                @inbounds (e >= s && l.buf[e] == 0x0d) && (e -= 1)
+                return s:e
             end
-        end
-        if nl > 0 || (l.done && l.lo <= l.hi)
-            s = l.lo
-            e = nl > 0 ? nl - 1 : l.hi
-            l.lo = e + 2
-            (e >= s && l.buf[e] == 0x0d) && (e -= 1)
-            return s:e
         end
         l.done && return nothing
         _refill!(l)
@@ -52,13 +51,13 @@ _isblank(b::UInt8) = b == 0x20 || b == 0x09 || b == 0x0d
 
 function _strip(buf::Vector{UInt8}, r::UnitRange{Int})
     s, e = first(r), last(r)
-    while s <= e && _isblank(buf[s])
+    @inbounds while s <= e && _isblank(buf[s])
         s += 1
     end
-    while e >= s && _isblank(buf[e])
+    @inbounds while e >= s && _isblank(buf[e])
         e -= 1
     end
-    if e - s >= 1 && buf[s] == 0x22 && buf[e] == 0x22 # strip double quotes
+    @inbounds if e - s >= 1 && buf[s] == 0x22 && buf[e] == 0x22 # strip double quotes
         s += 1
         e -= 1
     end
@@ -67,34 +66,35 @@ end
 
 function _blank_or_comment(buf::Vector{UInt8}, r::UnitRange{Int})
     s = _strip(buf, r)
-    return isempty(s) || buf[first(s)] == UInt8('#')
+    return isempty(s) || @inbounds buf[first(s)] == UInt8('#')
 end
 
 function _fields!(out::Vector{UnitRange{Int}}, buf::Vector{UInt8}, r::UnitRange{Int}, delim::Char)
     empty!(out)
+    lo, hi = first(r), last(r)
     if delim == '\0' # whitespace-delimited
-        k = first(r)
-        while k <= last(r)
-            while k <= last(r) && _isblank(buf[k])
+        k = lo
+        @inbounds while k <= hi
+            while k <= hi && _isblank(buf[k])
                 k += 1
             end
-            k > last(r) && break
+            k > hi && break
             s = k
-            while k <= last(r) && !_isblank(buf[k])
+            while k <= hi && !_isblank(buf[k])
                 k += 1
             end
             push!(out, _strip(buf, s:k-1))
         end
         return out
     end
-    d, s = UInt8(delim), first(r)
-    for k in r
+    d, s = UInt8(delim), lo
+    @inbounds for k in lo:hi
         if buf[k] == d
             push!(out, _strip(buf, s:k-1))
             s = k + 1
         end
     end
-    push!(out, _strip(buf, s:last(r)))
+    push!(out, _strip(buf, s:hi))
     return out
 end
 

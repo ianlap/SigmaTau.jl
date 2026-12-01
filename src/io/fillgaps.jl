@@ -1,16 +1,71 @@
 # Gap imputation by mirrored reflection with low-pass edge matching (Howe & Schlossberger 2022).
 
+using LinearAlgebra: mul!
+
 const _FILL_MIN_WIN = 64 # minimum edge window for low-pass level matching [samples]
+
+struct _HowePlan{Pf,Pb}
+    pf::Pf                   # forward rfft plan for length 3n
+    pb::Pb                   # inverse irfft plan for length 3n
+    buf::Vector{Float64}     # 3n mirrored real workspace
+    spec::Vector{ComplexF64} # 3n ÷ 2 + 1 frequency-domain workspace
+end
+
+function _make_howe_plan(n::Int)
+    L = 3n
+    buf = Vector{Float64}(undef, L)
+    pf = plan_rfft(buf)
+    spec = Vector{ComplexF64}(undef, L ÷ 2 + 1)
+    pb = plan_irfft(spec, L)
+    return _HowePlan(pf, pb, buf, spec)
+end
+
+function _howe_filter(x::AbstractVector{<:Real}, span::Int, plan::_HowePlan)
+    n = length(x)
+    n == 0 && return Float64[]
+    L = 3n # mirror-pad both sides, apply exp(-span*|k|/L), return middle third
+    buf, spec = plan.buf, plan.spec
+    @inbounds for i in 1:n
+        v = Float64(x[i])
+        buf[n - i + 1] = v
+        buf[n + i] = v
+        buf[3n - i + 1] = v
+    end
+    mul!(spec, plan.pf, buf)
+    @inbounds for k in 0:(L ÷ 2)
+        spec[k + 1] *= exp(-span * k / L)
+    end
+    mul!(buf, plan.pb, spec)
+    return buf[n+1:2n]
+end
+
+function _howe_filter(x::AbstractVector{<:Real}, span::Int, cache::Dict{Int,P}) where {P<:_HowePlan}
+    n = length(x)
+    n == 0 && return Float64[]
+    plan = get(cache, n, nothing)
+    if plan === nothing
+        plan = _make_howe_plan(n)
+        cache[n] = plan
+    end
+    return _howe_filter(x, span, plan)
+end
 
 function _howe_filter(x::AbstractVector{<:Real}, span::Int)
     n = length(x)
     n == 0 && return Float64[]
     L = 3n # mirror-pad both sides, apply exp(-span*|k|/L), return middle third
-    F = fft(Float64[x[i <= n ? n - i + 1 : i <= 2n ? i - n : L - i + 1] for i in 1:L])
-    @inbounds for k in 0:L-1
-        F[k + 1] *= exp(-span * min(k, L - k) / L)
+    buf = Vector{Float64}(undef, L)
+    @inbounds for i in 1:n
+        v = Float64(x[i])
+        buf[n - i + 1] = v
+        buf[n + i] = v
+        buf[3n - i + 1] = v
     end
-    return real.(ifft(F))[n+1:2n]
+    spec = rfft(buf)
+    @inbounds for k in 0:(L ÷ 2)
+        spec[k + 1] *= exp(-span * k / L)
+    end
+    return irfft(spec, L)[n+1:2n]
 end
 
 function _run_beside(x::Vector{Float64}, i::Int, dir::Int, n::Int)
@@ -21,9 +76,10 @@ function _run_beside(x::Vector{Float64}, i::Int, dir::Int, n::Int)
     return k
 end
 
-function _edge_filtered(x::Vector{Float64}, i::Int, dir::Int, w::Int, span::Int)
+function _edge_filtered(x::Vector{Float64}, i::Int, dir::Int, w::Int, span::Int,
+                        cache::Dict{Int,P}) where {P<:_HowePlan}
     j = i + dir * (_run_beside(x, i, dir, w) - 1)
-    f = _howe_filter(view(x, min(i, j):max(i, j)), span)
+    f = _howe_filter(view(x, min(i, j):max(i, j)), span, cache)
     return dir < 0 ? f[end] : f[1]
 end
 
@@ -58,7 +114,8 @@ function _fill_singletons!(x::Vector{Float64}, gaps::Vector{Tuple{Int,Int}})
     return gaps
 end
 
-function _reflect!(x::Vector{Float64}, a::Int, b::Int, span::Int, free::Bool) # Howe & Schlossberger (2022) §III
+function _reflect!(x::Vector{Float64}, a::Int, b::Int, span::Int, free::Bool,
+                   cache::Dict{Int,P}) where {P<:_HowePlan} # Howe & Schlossberger (2022) §III
     n = b - a + 1
     h = n ÷ 2
     before, after = _run_beside(x, a - 1, -1, n), _run_beside(x, b + 1, 1, n)
@@ -68,15 +125,15 @@ function _reflect!(x::Vector{Float64}, a::Int, b::Int, span::Int, free::Bool) # 
         -x[b+n:-1:b+1]
     elseif 0 < h <= min(before, after)
         left, right = -x[a-1:-1:a-h], -x[b+h:-1:b+1]
-        right .+= _howe_filter(left, span)[end] - _howe_filter(right, span)[1]
+        right .+= _howe_filter(left, span, cache)[end] - _howe_filter(right, span, cache)[1]
         isodd(n) ? [left; (left[end] + right[1]) / 2; right] : [left; right]
     else
         return false
     end
-    filtered = _howe_filter(fill_vec, span)
+    filtered = _howe_filter(fill_vec, span, cache)
     w = max(n, _FILL_MIN_WIN, span)
-    start_off = a > 1         ? _edge_filtered(x, a - 1, -1, w, span) - filtered[1]   : NaN
-    end_off   = b < length(x) ? _edge_filtered(x, b + 1,  1, w, span) - filtered[end] : NaN
+    start_off = a > 1         ? _edge_filtered(x, a - 1, -1, w, span, cache) - filtered[1]   : NaN
+    end_off   = b < length(x) ? _edge_filtered(x, b + 1,  1, w, span, cache) - filtered[end] : NaN
     if free && !isnan(start_off) && !isnan(end_off) # phase integrated from frequency: shift right side to join
         @views x[b+1:end] .+= start_off - end_off
         end_off = start_off
@@ -87,7 +144,7 @@ function _reflect!(x::Vector{Float64}, a::Int, b::Int, span::Int, free::Bool) # 
     return true
 end
 
-function _sweep!(x::Vector{Float64}, span::Int, free::Bool)
+function _sweep!(x::Vector{Float64}, span::Int, free::Bool, cache::Dict{Int,P}) where {P<:_HowePlan}
     gaps = _identify_gaps(x)
     first_gap, longest, run_start = 0, 0, 1
     for (k, (a, b)) in pairs(gaps)
@@ -97,18 +154,22 @@ function _sweep!(x::Vector{Float64}, span::Int, free::Bool)
     first_gap == 0 && return 0
     filled = 0
     for k in first_gap:length(gaps)
-        filled += _reflect!(x, gaps[k][1], gaps[k][2], span, free)
+        filled += _reflect!(x, gaps[k][1], gaps[k][2], span, free, cache)
     end
     return filled
 end
 
 function _howe_fill(x::Vector{Float64}, span::Int; free::Bool=false)
     xv = copy(x)
+    p0 = _make_howe_plan(1)
+    cache = Dict{Int,typeof(p0)}(1 => p0)
     while any(isnan, xv)
-        filled = _sweep!(xv, span, free)
-        reverse!(xv)
-        filled += _sweep!(xv, span, free)
-        reverse!(xv)
+        filled = _sweep!(xv, span, free, cache)
+        if any(isnan, xv)
+            reverse!(xv)
+            filled += _sweep!(xv, span, free, cache)
+            reverse!(xv)
+        end
         filled == 0 && error("fillgaps: gap topology cannot be filled (data record too short relative to gap span)")
     end
     return xv
@@ -164,17 +225,23 @@ function _fillgaps(v::AbstractVector{<:Real}, phase::Bool, form::Symbol)
     _fill_singletons!(out, _identify_gaps(out))
     gap = isnan.(out)
     any(gap) || return out
+    if form === :phase && phase
+        line = _measured_trend(out, 2)
+        x0 = out .- line
+        out[gap] = (_howe_fill(x0, first(_level_span(x0))) .+ line)[gap]
+        return out
+    end
     y = phase ? diff(out) : out
     line = _measured_trend(y, 1)
     y0 = y .- line
-    span, red = _level_span(y0)
+    span, red = form === :phase ? (0, false) : _level_span(y0)
     if form === :frequency || (form === :auto && red)
         yf = _howe_fill(y0, span) .+ line
         phase ? _phase_from_steps!(out, yf) : (out[gap] = yf[gap])
     elseif phase
-        line = _measured_trend(out, 2)
-        x0 = out .- line
-        out[gap] = (_howe_fill(x0, first(_level_span(x0))) .+ line)[gap]
+        line2 = _measured_trend(out, 2)
+        x0 = out .- line2
+        out[gap] = (_howe_fill(x0, first(_level_span(x0))) .+ line2)[gap]
     else
         x0 = fill(NaN, length(y0) + 1) # integrate each contiguous run from 0
         for k in eachindex(y0)

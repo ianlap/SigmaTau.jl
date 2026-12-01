@@ -102,6 +102,11 @@ function _detect_format(path::AbstractString, delim::Char)
     return :columns
 end
 
+function _check_tau0(tau0::Float64, header::Float64, t::Vector{Float64}, what::String, which::String="")
+    (!isnan(tau0) || !isnan(header) || length(t) >= 2) && return nothing
+    throw(ArgumentError("read_data: " * what * " has no sample interval; pass tau0" * which))
+end
+
 function _resolve_tau0(tau0::Float64, header::Float64, t::Vector{Float64}, what::String, which::String="")
     isnan(tau0) || return tau0
     isnan(header) || return header
@@ -167,8 +172,9 @@ function _read_stable32(path::AbstractString, tau0::Float64, hint::Int, do_fill:
         isnan(start) && (start = _mjd_seconds(t[1]))
         t .*= _SEC_DAY
     end
-    t0 = _resolve_tau0(tau0, htau, t, "this Stable32 file")
-    return _Record(_gridded(t, v, do_fill, phase), t0, phase, start)
+    _check_tau0(tau0, htau, t, "this Stable32 file")
+    vf, t0 = _gridded_step(t, v, do_fill, phase, isnan(tau0) ? htau : tau0)
+    return _Record(vf, t0, phase, start)
 end
 
 function _nominal(f::Vector{Float64}, nominal::Float64)
@@ -218,7 +224,7 @@ function _read_counter(path::AbstractString, tau0::Float64, nominal::Float64, hi
     length(v) >= 2 || throw(ArgumentError("read_data: fewer than 2 readings in " * String(path)))
     (length(t) == length(v) && !any(isnan, t)) || empty!(t)
     start = iso[] && !isempty(t) ? t[1] : NaN
-    t0 = _resolve_tau0(tau0, NaN, t, "this counter log, without timestamps,", ", the gate time")
+    _check_tau0(tau0, NaN, t, "this counter log, without timestamps,", ", the gate time")
     finite = filter(isfinite, v)
     isempty(finite) && throw(ArgumentError("read_data: no finite counter readings in " * String(path)))
     phase = hint == 0 ? _median_nonan(abs.(finite)) < 1 : hint > 0 # < 1 s = time interval, >= 1 = Hz
@@ -226,7 +232,8 @@ function _read_counter(path::AbstractString, tau0::Float64, nominal::Float64, hi
         f0 = _nominal(v, nominal)
         v = (v .- f0) ./ f0
     end
-    return _Record(_gridded(t, v, do_fill, phase), t0, phase, start)
+    vf, t0 = _gridded_step(t, v, do_fill, phase, tau0)
+    return _Record(vf, t0, phase, start)
 end
 
 function _unit(name::AbstractString)
@@ -315,8 +322,9 @@ function _read_table(path::AbstractString, tau0::Float64, col::Int, col_name::St
     elseif scale != 1
         v .*= scale
     end
-    t0 = _resolve_tau0(tau0, NaN, t, "this table (no time column)")
-    return _Record(_gridded(t, v, do_fill, phase), t0, phase, start)
+    _check_tau0(tau0, NaN, t, "this table (no time column)")
+    vf, t0 = _gridded_step(t, v, do_fill, phase, tau0)
+    return _Record(vf, t0, phase, start)
 end
 
 function _read_bipm_utc(path::AbstractString, tau0::Float64, do_fill::Bool)
@@ -337,8 +345,9 @@ function _read_bipm_utc(path::AbstractString, tau0::Float64, do_fill::Bool)
     length(t) >= 2 || throw(ArgumentError("read_data: no UTC - UTC(k) rows in " * String(path)))
     start = _mjd_seconds(t[1])
     t .*= _SEC_DAY
-    t0 = _resolve_tau0(tau0, NaN, t, "this BIPM file")
-    return _Record(_gridded(t, v, do_fill, true), t0, true, start)
+    _check_tau0(tau0, NaN, t, "this BIPM file")
+    vf, t0 = _gridded_step(t, v, do_fill, true, tau0)
+    return _Record(vf, t0, true, start)
 end
 
 function _read_rinex_clk(path::AbstractString, tau0::Float64, col::Int, col_name::String, do_fill::Bool)
@@ -380,8 +389,9 @@ function _read_rinex_clk(path::AbstractString, tau0::Float64, col::Int, col_name
     end
     start = _mjd_seconds(t[1])
     t .*= _SEC_DAY
-    t0 = _resolve_tau0(tau0, NaN, t, "this RINEX clock file")
-    return _Record(_gridded(t, v, do_fill, true), t0, true, start)
+    _check_tau0(tau0, NaN, t, "this RINEX clock file")
+    vf, t0 = _gridded_step(t, v, do_fill, true, tau0)
+    return _Record(vf, t0, true, start)
 end
 
 function _read_data(path::AbstractString, format::Symbol; tau0::Float64=NaN, column::Int=0,

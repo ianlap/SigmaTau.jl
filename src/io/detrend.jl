@@ -81,17 +81,57 @@ function _lsq(X::Matrix{Float64}, y::Vector{Float64}, ok::BitVector)
     return beta ./ sc, rss
 end
 
-function _index_polyfit(x::Vector{Float64}, ok::BitVector, degree::Int)
+function _index_polyfit_coeffs(x::Vector{Float64}, ok::BitVector, degree::Int)
     N = length(x)
-    X = Matrix{Float64}(undef, N, degree + 1)
+    mu = (N - 1) / 2 # centered index so c[2] is midpoint slope
+    s11 = s12 = s22 = s23 = s33 = 0.0
     @inbounds for i in 1:N
-        t = (i - 1) - (N - 1) / 2 # centered index so c[2] is midpoint slope
-        X[i, 1] = 1.0
-        X[i, 2] = t
-        degree == 2 && (X[i, 3] = t * t)
+        ok[i] || continue
+        t = (i - 1) - mu
+        t2 = t * t
+        s11 += 1.0
+        s12 += t
+        s22 += t2
+        if degree == 2
+            s23 += t * t2
+            s33 += t2 * t2
+        end
     end
-    c, _ = _lsq(X, x, ok)
-    return degree == 1 ? [c[1], c[2], 0.0] : c
+    p = degree + 1
+    G = degree == 1 ? reshape([s11, s12, s12, s22], 2, 2) :
+                      reshape([s11, s12, s22, s12, s22, s23, s22, s23, s33], 3, 3)
+    sc = _col_scale(G)
+    Ainv = _normal_inv(G, sc)
+    sc1, sc2, sc3 = sc[1], sc[2], p == 3 ? sc[3] : 1.0
+    beta1 = beta2 = beta3 = 0.0
+    c1 = c2 = c3 = 0.0
+    for pass in 1:2 # iterative refinement recovers digits lost in normal equations
+        r1 = r2 = r3 = 0.0
+        @inbounds for i in 1:N
+            ok[i] || continue
+            t = (i - 1) - mu
+            ri = pass == 1 ? x[i] : x[i] - (c1 + (c2 + c3 * t) * t)
+            r1 += ri
+            r2 += t * ri
+            degree == 2 && (r3 += (t * t) * ri)
+        end
+        b1, b2, b3 = r1 / sc1, r2 / sc2, p == 3 ? r3 / sc3 : 0.0
+        if p == 2
+            beta1 += Ainv[1, 1] * b1 + Ainv[1, 2] * b2
+            beta2 += Ainv[2, 1] * b1 + Ainv[2, 2] * b2
+        else
+            beta1 += Ainv[1, 1] * b1 + Ainv[1, 2] * b2 + Ainv[1, 3] * b3
+            beta2 += Ainv[2, 1] * b1 + Ainv[2, 2] * b2 + Ainv[2, 3] * b3
+            beta3 += Ainv[3, 1] * b1 + Ainv[3, 2] * b2 + Ainv[3, 3] * b3
+        end
+        c1, c2, c3 = beta1 / sc1, beta2 / sc2, beta3 / sc3
+    end
+    return c1, c2, c3
+end
+
+function _index_polyfit(x::Vector{Float64}, ok::BitVector, degree::Int)
+    c1, c2, c3 = _index_polyfit_coeffs(x, ok, degree)
+    return [c1, c2, c3]
 end
 
 function _detrend_core!(x::Vector{Float64}, mode::Symbol)
@@ -103,7 +143,11 @@ function _detrend_core!(x::Vector{Float64}, mode::Symbol)
     nok = count(ok)
     if mode === :mean
         nok == 0 && return x
-        x .-= sum(x[i] for i in eachindex(x) if ok[i]) / nok
+        s = 0.0
+        @inbounds for i in eachindex(x)
+            ok[i] && (s += x[i])
+        end
+        x .-= s / nok
         return x
     elseif mode === :endpoint
         nok < 2 && return x
@@ -116,11 +160,11 @@ function _detrend_core!(x::Vector{Float64}, mode::Symbol)
     end
     deg = mode === :linear ? 1 : 2
     nok > deg || return x
-    c = _index_polyfit(x, ok, deg)
+    c1, c2, c3 = _index_polyfit_coeffs(x, ok, deg)
     mu = (length(x) - 1) / 2
     @inbounds for i in eachindex(x)
         t = (i - 1) - mu
-        x[i] -= c[1] + (c[2] + c[3] * t) * t
+        x[i] -= c1 + (c2 + c3 * t) * t
     end
     return x
 end
