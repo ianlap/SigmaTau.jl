@@ -6,7 +6,8 @@ using Random
 using Statistics
 
 @testset "clock comparisons" begin
-    a = PhaseData([0.0, 1.0, 2.0], 1.0); b = PhaseData([0.0, 0.5, NaN], 1.0)
+    a = PhaseData([0.0, 1.0, 2.0], 1.0)
+    b = PhaseData([0.0, 0.5, NaN], 1.0)
     c = ClockComparisons([a, b]; names=["Cs", "Rb"], reference="UTC(lab)")
     @test size(c) == (3, 2) && c.names == ["Cs", "Rb"]
     @test c[2].x[1:2] == [0.0, 0.5] && isnan(c[2].x[3])
@@ -43,11 +44,15 @@ using Statistics
     # 0.13 over 20 seeds); every clock read at every tenth sample, fitted on
     # the octaves of ten (within 0.44); with three clocks, ten readings of one
     # leave no clock enough terms.
-    x = copy(cc.x); x[5001:7000, 2] .= NaN; x[1:3000, 3] .= NaN
+    x = copy(cc.x)
+    x[5001:7000, 2] .= NaN
+    x[1:3000, 3] .= NaN
     @test [m.q1 for m in clock_models(ClockComparisons(x, 1.0))] ≈ [m.q1 for m in ms] rtol=0.3
-    x = copy(cc.x); x[[t % 10 != 1 for t in 1:20000], :] .= NaN
+    x = copy(cc.x)
+    x[[t % 10 != 1 for t in 1:20000], :] .= NaN
     @test [m.q1 for m in clock_models(ClockComparisons(x, 1.0))] ≈ [m.q1 for m in ms] rtol=0.5
-    x = copy(cc.x); x[1:19990, 3] .= NaN
+    x = copy(cc.x)
+    x[1:19990, 3] .= NaN
     @test_throws "clock 1 has 1 usable τ points" clock_models(ClockComparisons(x, 1.0))
     # Quiet clocks beside clocks 300 times noisier: the fit weighs the couples
     # by their noise, so the quiet ones are read against each other (within

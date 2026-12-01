@@ -7,24 +7,25 @@ using SigmaTau
 using RecipesBase
 
 @testset "Plot recipes" begin
+    apply(x, attrs=Dict{Symbol,Any}()) = RecipesBase.apply_recipe(attrs, x)
     Random.seed!(99)
     pd = PhaseData(cumsum(randn(512)) .* 1e-9, 1.0)
     r  = adev(pd, [1, 2, 4, 8]; ci=true)
 
     @testset "single result: error bars vs CI band" begin
-        rd = RecipesBase.apply_recipe(Dict{Symbol,Any}(), r)
+        rd = apply(r)
         @test length(rd) == 1
         @test haskey(rd[1].plotattributes, :yerror)
         @test !haskey(rd[1].plotattributes, :ribbon)
 
-        rd_band = RecipesBase.apply_recipe(Dict{Symbol,Any}(:ci_band => true), r)
+        rd_band = apply(r, Dict{Symbol,Any}(:ci_band => true))
         @test haskey(rd_band[1].plotattributes, :ribbon)
         @test !haskey(rd_band[1].plotattributes, :yerror)
         @test !haskey(rd_band[1].plotattributes, :ci_band)   # consumed, not leaked
     end
 
     @testset "marker and decade-tick defaults" begin
-        rd = RecipesBase.apply_recipe(Dict{Symbol,Any}(), r)
+        rd = apply(r)
         pa = rd[1].plotattributes
         @test pa[:markershape] === :circle
         @test pa[:markersize] == 3
@@ -37,23 +38,22 @@ using RecipesBase
         @test first(pa[:xticks]) <= minimum(r.tau) <= maximum(r.tau) <= last(pa[:xticks])
         @test first(pa[:yticks]) <= minimum(ci_lower(r)) <= maximum(ci_upper(r)) <= last(pa[:yticks])
         # User attributes override every default.
-        rd2 = RecipesBase.apply_recipe(
-            Dict{Symbol,Any}(:markershape => :square, :xticks => [1.0, 10.0]), r)
+        rd2 = apply(r, Dict{Symbol,Any}(:markershape => :square, :xticks => [1.0, 10.0]))
         @test rd2[1].plotattributes[:markershape] === :square
         @test rd2[1].plotattributes[:xticks] == [1.0, 10.0]
     end
 
     @testset "no CI ⇒ neither error bars nor ribbon" begin
         r0 = adev(pd, [1, 2, 4, 8]; ci=false)
-        rd0 = RecipesBase.apply_recipe(Dict{Symbol,Any}(), r0)
+        rd0 = apply(r0)
         @test !haskey(rd0[1].plotattributes, :yerror)
         @test !haskey(rd0[1].plotattributes, :ribbon)
     end
 
     @testset "suite overlay: one series per result" begin
         s = stability(pd; devs=(:adev, :hdev, :mdev), m=Octave, ci=false)
-        @test only(RecipesBase.apply_recipe(Dict{Symbol,Any}(), s)).args == (s.results,)
-        rd = RecipesBase.apply_recipe(Dict{Symbol,Any}(), s.results)
+        @test only(apply(s)).args == (s.results,)
+        rd = apply(s.results)
         @test length(rd) == 3
         # Decade ticks are set once for the axes, shared by every series.
         @test allequal(rdi.plotattributes[:yticks] for rdi in rd)
@@ -62,10 +62,10 @@ using RecipesBase
 
     @testset "vector-of-results overlay" begin
         r0 = adev(pd, [1, 2, 4, 8]; ci=false)
-        rd = RecipesBase.apply_recipe(Dict{Symbol,Any}(), [r, r0])
+        rd = apply([r, r0])
         @test length(rd) == 2
         # σ_y and the deviations in seconds get axes of their own.
-        rd = RecipesBase.apply_recipe(Dict{Symbol,Any}(), [r, tdev(pd, [1, 2, 4, 8]), r0])
+        rd = apply([r, tdev(pd, [1, 2, 4, 8]), r0])
         pa = [rdi.plotattributes for rdi in rd]
         @test pa[1][:layout] == (1, 2) && [p[:subplot] for p in pa] == [1, 2, 1]
         @test pa[1][:left_margin] == pa[1][:bottom_margin] == (5, :mm)
@@ -73,7 +73,7 @@ using RecipesBase
         @test pa[1][:yticks] == pa[3][:yticks]
         # The clocks of a hat take their names.
         h = ncornered_hat(ClockComparisons(randn(512, 2), 1.0; names=["a", "b"]), [1, 2, 4])
-        @test [s.plotattributes[:label] for s in RecipesBase.apply_recipe(Dict{Symbol,Any}(), h)] == ["a", "b", "reference"]
+        @test [s.plotattributes[:label] for s in apply(h)] == ["a", "b", "reference"]
     end
 
     @testset "dynamic deviation: 3-D waterfall" begin
@@ -86,7 +86,7 @@ using RecipesBase
 
         big = PhaseData(cumsum(randn(2048)) .* 1e-9, 1.0)
         res = dadev(big, [1, 2, 4]; window=128, step=512)   # 4 windows ⇒ labeled
-        rd = RecipesBase.apply_recipe(Dict{Symbol,Any}(), res)   # default rendering
+        rd = apply(res)                                      # default rendering
         cs = curves(rd)
         @test length(cs) == length(res.t) == 4        # one line per window
         attrs = [sd.plotattributes for sd in cs]
@@ -102,7 +102,7 @@ using RecipesBase
 
         # Many-window maps suppress the per-curve legend.
         wide = dadev(big, [1, 2]; window=128, step=64)
-        rdw = curves(RecipesBase.apply_recipe(Dict{Symbol,Any}(), wide))
+        rdw = curves(apply(wide))
         @test length(rdw) == length(wide.t) > 8
         @test all(sd -> sd.plotattributes[:label] == "", rdw)
     end
@@ -111,7 +111,7 @@ using RecipesBase
         big = PhaseData(cumsum(randn(4096)) .* 1e-9, 1.0)
         # S_y / S_x render log-log with the DC bin (f = 0) dropped.
         for res in (psd_y(big; nperseg=512), psd_x(big; nperseg=512))
-            rd = RecipesBase.apply_recipe(Dict{Symbol,Any}(), res)
+            rd = apply(res)
             @test length(rd) == 1
             @test rd[1].plotattributes[:yscale] === :log10
             x, _ = rd[1].args
@@ -120,7 +120,7 @@ using RecipesBase
         end
         # ℒ(f) renders with a linear (dB) ordinate: decade ticks and minor
         # grid on the frequency axis only.
-        rl = RecipesBase.apply_recipe(Dict{Symbol,Any}(), ssb_phase_noise(big; f_carrier=1e7, nperseg=512))
+        rl = apply(ssb_phase_noise(big; f_carrier=1e7, nperseg=512))
         @test length(rl) == 1
         @test !haskey(rl[1].plotattributes, :yscale)
         @test haskey(rl[1].plotattributes, :xticks)
@@ -131,10 +131,12 @@ using RecipesBase
 
     @testset "models, holdover, steering, time scales and filters" begin
         p = noise_gen(PhaseData, 4096, 1.0; h=Dict(0 => 2e-22, -2 => 1e-28), rng=Xoshiro(1))
-        apply(x, attrs=Dict{Symbol,Any}()) = RecipesBase.apply_recipe(attrs, x)
         labels(rd) = [get(s.plotattributes, :label, "") for s in rd]
         # The panels a time-series recipe hands on, expanded to their lines.
-        panels(x) = (rd = only(apply(x)); apply(only(rd.args), rd.plotattributes))
+        function panels(x)
+            rd = only(apply(x))
+            return apply(only(rd.args), rd.plotattributes)
+        end
 
         fit = powerlaw_fit(adev(p); alphas=[0, -2])
         @test labels(apply(fit)) == ["measured", "fit", "WFM", "RWFM"]

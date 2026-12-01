@@ -63,8 +63,11 @@ using Statistics
         end
         # Random-walk FM clocks: the same steady state, so the same stability.
         rw2 = timescale(short; algorithm=:at2)
-        @test adev(timescale_phase(rw2), [1, 100]; ci=false).dev ≈ adev(timescale_phase(timescale(short)), [1, 100]; ci=false).dev rtol=0.15
-        x = copy(cc.x); x[30000:30100, 1] .= NaN; x[1:5, 2] .= NaN
+        @test adev(timescale_phase(rw2), [1, 100]; ci=false).dev ≈
+              adev(timescale_phase(timescale(short)), [1, 100]; ci=false).dev rtol=0.15
+        x = copy(cc.x)
+        x[30000:30100, 1] .= NaN
+        x[1:5, 2] .= NaN
         g = timescale(ClockComparisons(x, 1.0); algorithm=:at2)
         @test all(isfinite, timescale_phase(g).x) && all(iszero, g.weights[30000:30100, 1])
         @test all(isfinite, timescale(ClockComparisons(cc.x[1:10, :], 1.0); algorithm=:at2).x)
@@ -73,7 +76,8 @@ using Statistics
     @testset "AT2 frequency-step detector" begin
         sms = [ClockModel(; tau0=1.0, q1=q, q2=q * 1e-8) for q in (1e-22, 2e-22, 4e-22, 8e-22)]
         sc, _ = simulate_ensemble(sms, 8000; reference=0, rng=MersenneTwister(5))
-        sx = copy(sc.x); sx[4001:end, 2] .+= (1:4000) .* 5e-11     # clock 2 steps in frequency
+        sx = copy(sc.x)
+        sx[4001:end, 2] .+= (1:4000) .* 5e-11     # clock 2 steps in frequency
         stepped = ClockComparisons(sx, 1.0)
         off = timescale(stepped; algorithm=:at2)
         on = timescale(stepped; algorithm=:at2, steps=true)
@@ -82,7 +86,8 @@ using Statistics
         # adapt (0.06 to 0.14 of it over 20 seeds). τ_min is given there: its
         # default comes from the record, which holds the step.
         @test all(iszero, on.weights[4001:4020, 2]) && off.weights[4005, 2] > 0.1
-        a1000(; kw...) = adev(timescale_phase(timescale(stepped; algorithm=:at2, tau_min=1024.0, kw...)), [1000]; ci=false).dev[1]
+        a1000(; kw...) = adev(timescale_phase(timescale(stepped; algorithm=:at2, tau_min=1024.0, kw...)),
+                              [1000]; ci=false).dev[1]
         @test a1000(; steps=true) < 0.2 * a1000()
         @test timescale(stepped; algorithm=:at2, steps=false).x == off.x
         # Out of the scale the clock is still estimated (Weiss & Weissert 1991, §4),
@@ -113,7 +118,8 @@ using Statistics
         # Readings at every fourth sample: the interval of the equations is the
         # time between readings (Weiss & Weissert 1991, §2.8), so the scale is
         # that of the readings alone, the caught step included.
-        x4 = fill(NaN, 32000, 4); x4[1:4:end, :] = sx
+        x4 = fill(NaN, 32000, 4)
+        x4[1:4:end, :] = sx
         for kw in ((; algorithm=:ewfa), (; algorithm=:at1), (; algorithm=:at2, steps=:real))
             @test timescale(ClockComparisons(x4, 0.25); kw...).x[1:4:end, :] ≈ timescale(stepped; kw...).x rtol=1e-9
         end
@@ -122,7 +128,8 @@ using Statistics
     @testset "caps, gaps and outliers" begin
         capped = timescale(cc; wmax=0.4)
         @test maximum(capped.weights[late, :]) <= 0.4 + 1e-12
-        x = copy(cc.x); x[30000:30100, 1] .= NaN
+        x = copy(cc.x)
+        x[30000:30100, 1] .= NaN
         gap = timescale(ClockComparisons(x, 1.0))
         @test all(iszero, gap.weights[30000:30100, 1]) && all(isnan, gap.error[30000:30100, 1])
         clean = timescale(ClockComparisons(x, 1.0); outlier=4)
@@ -136,7 +143,8 @@ using Statistics
     @testset "a clock back from a gap joins anew" begin
         # No paper gives a rule. The clock has no weight at its first reading
         # after the gap and the scale does not step there.
-        x = cc.x[1:8000, :]; x[3001:5000, 1] .= NaN
+        x = cc.x[1:8000, :]
+        x[3001:5000, 1] .= NaN
         cg = ClockComparisons(x, 1.0)
         function rejoin(; kw...)                            # step at the return over the scale's rms step
             r = timescale(cg; kw...)
@@ -155,7 +163,9 @@ using Statistics
         # characterization. The best clock, with a rate of 10⁻¹¹, joins at
         # sample 20001: it has its weight at once (1.02 of the optimum, 0.99 to
         # 1.06 over 40 seeds) and the scale keeps its rate (within 4×10⁻¹⁴).
-        x = copy(cc.x); x[:, 1] .+= (0:49999) .* 1e-11; x[1:20000, 1] .= NaN
+        x = copy(cc.x)
+        x[:, 1] .+= (0:49999) .* 1e-11
+        x[1:20000, 1] .= NaN
         lj = ClockComparisons(x, 1.0)
         @test mean(timescale(lj).weights[20002:22000, 1]) ≈ wopt[1] rtol=0.1
         turn(e) = abs((e[end] - e[20001]) / 29999 - (e[20000] - e[1]) / 19999)
@@ -167,19 +177,23 @@ using Statistics
         # its rate before the join leaves the scale as it is. τ_min is given:
         # its estimate takes some of the reference's noise.
         ρ = 1e-11 .* max.(0, (1:50000) .- 10000)
-        for kw in ((; algorithm=:ewfa), (; algorithm=:at1, tau_min=1000.0), (; algorithm=:greenhall, models=ms), (; algorithm=:jones_tryon, models=ms))
+        for kw in ((; algorithm=:ewfa), (; algorithm=:at1, tau_min=1000.0),
+                   (; algorithm=:greenhall, models=ms), (; algorithm=:jones_tryon, models=ms))
             @test timescale(ClockComparisons(x .- ρ, 1.0); kw...).x[:, 2] ≈ timescale(lj; kw...).x[:, 2] rtol=1e-4
         end
         # First read while no other clock is: the scale has no reading at
         # those samples, and the clock joins when the others are back.
-        al = copy(x); al[20001:20010, 2:4] .= NaN
+        al = copy(x)
+        al[20001:20010, 2:4] .= NaN
         @test findall(isnan, timescale_phase(timescale(ClockComparisons(al, 1.0))).x) == 20001:20010
         # Before its first reading a clock is NaN in x, y and xhat, in every
         # scale. Rows before any reading are left out: the scale is that of
         # the rows after them.
-        cut = cc.x[1:2000, :]; cut[1:300, 1] .= NaN
+        cut = cc.x[1:2000, :]
+        cut[1:300, 1] .= NaN
         lead = ClockComparisons([fill(NaN, 5, 4); cut], 1.0)
-        for kw in ((; algorithm=:ewfa), (; algorithm=:at2), (; algorithm=:greenhall, models=ms), (; algorithm=:jones_tryon, models=ms), (; algorithm=:stein, models=ms, pivot=2))
+        for kw in ((; algorithm=:ewfa), (; algorithm=:at2), (; algorithm=:greenhall, models=ms),
+                   (; algorithm=:jones_tryon, models=ms), (; algorithm=:stein, models=ms, pivot=2))
             r, s = timescale(lead; kw...), timescale(ClockComparisons(cut, 1.0); kw...)
             @test all(isnan, [r.x[1:305, 1]; r.y[1:305, 1]; r.xhat[1:305, 1]]) && all(isfinite, r.x[306:end, :])
             @test isequal(r.x[6:end, :], s.x) && isequal(r.weights[6:end, :], s.weights)
@@ -210,7 +224,9 @@ using Statistics
         # τ₀ = 1000 s keeps its weights.
         slow = timescale(ClockComparisons(cc.x[1:5000, :], 1000.0))
         @test vec(mean(slow.weights[2500:end, :]; dims=1)) ≈ wopt rtol=0.15
-        x = copy(cc.x); x[1:5, 2] .= NaN; x[7, 3] = NaN
+        x = copy(cc.x)
+        x[1:5, 2] .= NaN
+        x[7, 3] = NaN
         @test wlate(timescale(ClockComparisons(x, 1.0))) ≈ wlate(at) rtol=0.1
         for n in (3, 10, 15)
             r = timescale(ClockComparisons(cc.x[1:n, :], 1.0))
@@ -223,7 +239,8 @@ using Statistics
         # starts late joins at its first reading, and a short record runs.
         off = cc.x .+ (0:size(cc.x, 1)-1) .* [1e-9 -2e-9 3e-9 0.5e-9]
         @test all(timescale(ClockComparisons(off, 1.0); algorithm=:ewfa).weights[end, :] .≈ 0.25)
-        x = copy(cc.x); x[1:5, 2] .= NaN
+        x = copy(cc.x)
+        x[1:5, 2] .= NaN
         joined = timescale(ClockComparisons(x, 1.0); algorithm=:ewfa)
         @test all(isfinite, timescale_phase(joined).x) && all(iszero, joined.weights[1:5, 2])
         @test joined.weights[end, 2] ≈ 0.25
@@ -241,7 +258,8 @@ using Statistics
         τs = [1, 10, 100]
         best = minimum(reduce(hcat, (adev(cm[i], τs; ci=false).dev for i in 1:4)); dims=2)
         @test all(adev(timescale_phase(timescale(cm; algorithm=:greenhall, models=mix)), τs; ci=false).dev .< vec(best))
-        x = copy(cc.x); x[30000:30100, 1] .= NaN
+        x = copy(cc.x)
+        x[30000:30100, 1] .= NaN
         g = timescale_phase(timescale(ClockComparisons(x, 1.0); algorithm=:greenhall, models=ms))
         @test maximum(abs, g.x[29000:31000] .- timescale_phase(rk).x[29000:31000]) < 5e-11
         @test_throws ArgumentError timescale(cc; algorithm=:greenhall)
@@ -249,17 +267,20 @@ using Statistics
         # not the gain's row mean (1/3 each for the noisy one).
         mx = [ClockModel(; tau0=1.0, R=r, q1=q, q2=1e-30) for (r, q) in zip([0.0, 0.0, 1e-25], [1e-24, 4e-24, 2.5e-25])]
         cx, _ = simulate_ensemble(mx, 4000; reference=0, rng=Xoshiro(5))
-        @test vec(mean(timescale(cx; algorithm=:greenhall, models=mx).weights[2000:end, :]; dims=1)) ≈ [0.190, 0.048, 0.762] atol=0.01
+        @test vec(mean(timescale(cx; algorithm=:greenhall, models=mx).weights[2000:end, :]; dims=1)) ≈
+              [0.190, 0.048, 0.762] atol=0.01
         # Noiseless readings: every pivot gives the same scale; with white PM
         # they differ by the pivots' own reading noise.
-        @test timescale_phase(timescale(cc; algorithm=:greenhall, models=ms, pivot=3)).x ≈ timescale_phase(rk).x atol=1e-12
+        @test timescale_phase(timescale(cc; algorithm=:greenhall, models=ms, pivot=3)).x ≈
+              timescale_phase(rk).x atol=1e-12
         @test_throws ArgumentError timescale(cc; algorithm=:greenhall, models=ms, pivot=5)
         # Jones–Tryon: the same filter unreduced; the scale is a clock's reading
         # less its phase estimate, equal at every clock for noiseless readings.
         jt = timescale(cc; algorithm=:jones_tryon, models=ms)
         @test jt.algorithm === :jones_tryon && all(isnan, jt.weights)
         @test maximum(abs, jt.y .- rk.y) < 1e-3 * std(rk.y[late, 1])   # frequency estimates agree (Theorem 1)
-        @test timescale_phase(timescale(cc; algorithm=:jones_tryon, models=ms, pivot=3)).x ≈ timescale_phase(jt).x atol=1e-12
+        @test timescale_phase(timescale(cc; algorithm=:jones_tryon, models=ms, pivot=3)).x ≈
+              timescale_phase(jt).x atol=1e-12
         @test adev1(rk) < adev1(jt) < 1.6 * adev1(rk)             # the reduction quiets the scale at short τ
         # Without the reduction the phase variances grow without bound (Greenhall
         # 2003 §4): on noiseless readings of random-run FM the clock differences
@@ -273,12 +294,14 @@ using Statistics
         # the models without one (within 8×10⁻¹⁰ s over 20 seeds); a drift fitted
         # to the first readings carried it off by 85 µs.
         md = [ClockModel(; tau0=1.0, q1=qi, drift=true) for qi in q]
-        @test maximum(abs, timescale_phase(timescale(cc; algorithm=:greenhall, models=md)).x .- timescale_phase(rk).x) < 5e-9
+        @test maximum(abs, timescale_phase(timescale(cc; algorithm=:greenhall, models=md)).x .-
+                           timescale_phase(rk).x) < 5e-9
         # Greenhall 2006 §7: clocks 1 and 2 read without noise, clock 3 with noise of
         # variance 10. The implicit mean is Σ aᵢ(xᵢ − x̂ᵢ) (3.13). The corrected clocks
         # stay about it with the variances printed in §9.1, and its ADEV is the theory
         # of §9.2 (the paper's Fig. 3), evaluated here at τ = 1 and 8.
-        g7 = [ClockModel(; tau0=1.0, R, q1, q2) for (R, q1, q2) in ((0.0, 4.0, 0.37), (0.0, 25.0, 0.031), (10.0, 4.0, 0.37))]
+        g7 = [ClockModel(; tau0=1.0, R, q1, q2)
+              for (R, q1, q2) in ((0.0, 4.0, 0.37), (0.0, 25.0, 0.031), (10.0, 4.0, 0.37))]
         c7, t7 = simulate_ensemble(g7, 20000; reference=0, rng=MersenneTwister(9))
         r7 = timescale(c7; algorithm=:greenhall, models=g7)
         iem = implicit_mean(r7, t7)
@@ -293,7 +316,8 @@ using Statistics
         @test r0.xhat ≈ r0.x
         # A clock without a reading has no weight (§10): the readout stays the mean
         # through the gap, and the scale does not step when the clock returns.
-        xg = copy(c0.x); xg[1001:3000, 3] .= NaN
+        xg = copy(c0.x)
+        xg[1001:3000, 3] .= NaN
         rg = timescale(ClockComparisons(xg, 1.0); algorithm=:greenhall, models=g0)
         eg = timescale_phase(rg).x
         @test all(iszero, rg.weights[1001:3000, 3])
@@ -309,7 +333,8 @@ using Statistics
         # Stein 2003 eqs 4.1–7.3: weights ∝ 1/variance of the matching noise (Levine 2012 §XVI).
         st = timescale(cc; algorithm=:stein, models=ms)
         @test st.algorithm === :stein
-        @test st.xhat[2:end, :] ≈ st.x[2:end, :]              # noiseless readings: the estimate is the readout, past the start
+        # Noiseless readings: the estimate is the readout, past the start.
+        @test st.xhat[2:end, :] ≈ st.x[2:end, :]
         @test vec(mean(st.weights[late, :]; dims=1)) ≈ wopt rtol=1e-12
         @test st.weights[1, :] ≈ wopt                         # from the first sample on
         @test adev1(st) ≈ sqrt(sum(wopt .^ 2 .* q)) rtol=0.05
@@ -333,13 +358,15 @@ using Statistics
         # wmax cuts the weights as in KAS-2; a gap in one clock is carried through.
         sc = timescale(cc; algorithm=:stein, models=ms, wmax=0.3)
         @test maximum(sc.weights[late, :]) ≈ 0.3 && all(sum(sc.weights; dims=2) .≈ 1)
-        xg = copy(cc.x); xg[30000:30100, 2] .= NaN
+        xg = copy(cc.x)
+        xg[30000:30100, 2] .= NaN
         sg = timescale_phase(timescale(ClockComparisons(xg, 1.0); algorithm=:stein, models=ms))
         @test maximum(abs, sg.x[29000:31000] .- timescale_phase(st).x[29000:31000]) < 5e-11
         @test_throws ArgumentError timescale(cc; algorithm=:stein)
         @test_throws ArgumentError timescale(cc; algorithm=:stein, models=ms, pivot=9)
         @test_throws ArgumentError timescale(cc; algorithm=:stein, models=ms, wmax=0.2)
-        @test_throws "no noise" timescale(cc; algorithm=:stein, models=[ClockModel(; tau0=1.0), ClockModel(; tau0=1.0), ms[3]])
+        @test_throws "no noise" timescale(cc; algorithm=:stein,
+                                          models=[ClockModel(; tau0=1.0), ClockModel(; tau0=1.0), ms[3]])
     end
 
     @testset "flicker states in the Kalman scales" begin
@@ -373,7 +400,8 @@ using Statistics
         @test maximum(abs, timescale(cp; algorithm=:jones_tryon, models=mp).y .- gp.y) < 1e-6 * std(gp.y[rest, 1])
         # Two noiseless clocks and one whose readings carry flicker PM states: those
         # readings are not noiseless, so only the first two share a weight (∝ 1/q1).
-        mq = [ClockModel(; tau0=1.0, q1=q, q2=1e-30, flicker_pm=i == 3 ? 2.2e-20 : 0.0) for (i, q) in enumerate([1e-24, 4e-24, 2.5e-25])]
+        mq = [ClockModel(; tau0=1.0, q1=q, q2=1e-30, flicker_pm=i == 3 ? 2.2e-20 : 0.0)
+              for (i, q) in enumerate([1e-24, 4e-24, 2.5e-25])]
         cq, _ = simulate_ensemble(mq, 8192; reference=0, rng=Xoshiro(5))
         wq = vec(mean(timescale(cq; algorithm=:greenhall, models=mq).weights[4000:end, :]; dims=1))
         @test wq ≈ [0.407, 0.106, 0.488] atol=0.02

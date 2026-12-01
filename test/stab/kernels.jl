@@ -35,7 +35,9 @@ using SigmaTau
         # htdev = mhdev · τ/√(10/3) and tdev = mdev · τ/√3: the point
         # estimates, both χ² bounds and the window counts scale together.
         for (f, g, c) in ((htdev, mhdev, sqrt(10 / 3)), (tdev, mdev, sqrt(3.0)))
-            rf = f(pd, m_values); rg = g(pd, m_values); k = rf.tau ./ c
+            rf = f(pd, m_values)
+            rg = g(pd, m_values)
+            k = rf.tau ./ c
             @test rf.deviation_type === Symbol(f)
             @test rf.dev ≈ rg.dev .* k
             @test ci_lower(rf) ≈ ci_lower(rg) .* k && ci_upper(rf) ≈ ci_upper(rg) .* k
@@ -109,7 +111,8 @@ using SigmaTau
         Random.seed!(20260529)
         x64 = cumsum(randn(512))
         ms  = [1, 2, 4, 8, 16]
-        pd64 = PhaseData(x64, 1.0); pd32 = PhaseData(Float32.(x64), 1.0)
+        pd64 = PhaseData(x64, 1.0)
+        pd32 = PhaseData(Float32.(x64), 1.0)
         for f in (adev, mdev, tdev, hdev, mhdev, htdev, totdev, mtotdev, ttotdev,
                   htotdev, mhtotdev, mtie, pdev)
             @test isapprox(f(pd32, ms; ci=false).dev, f(pd64, ms; ci=false).dev; rtol=1e-4, nans=true)

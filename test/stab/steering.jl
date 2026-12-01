@@ -47,7 +47,10 @@ using Statistics
     end
 
     @testset "quadratic cost" begin
-        k(τ; kw...) = (l = lqg_gains(τ; kw...); (l.phase, l.frequency))
+        function k(τ; kw...)
+            l = lqg_gains(τ; kw...)
+            return (l.phase, l.frequency)
+        end
         near(a, b; rtol) = all(isapprox.(a, b; rtol))
         # The three designs of Koppang & Leland (1999), §IV, a steer each hour, as printed.
         @test near(k(3600.0; phase=1e-3, frequency=1e-3, steer=1e5), (6.503e-5, 0.5771); rtol=5e-4)
@@ -62,9 +65,13 @@ using Statistics
         @test l.integral == 0 && l.interval == 3600 && steering_poles(l).stable
         # The cost that the predicted steady state gives is least at these gains.
         w = (phase=1.0, frequency=1e3, steer=1e6)
-        J(g) = (q = steer(m, g); w.phase * q.phase^2 + w.frequency * q.frequency^2 + w.steer * q.steers^2)
+        function J(g)
+            q = steer(m, g)
+            return w.phase * q.phase^2 + w.frequency * q.frequency^2 + w.steer * q.steers^2
+        end
         l = lqg_gains(1.0; w...)
-        @test all(J(SteeringGains(a * l.phase, b * l.frequency, 0, 1.0)) > J(l) for (a, b) in ((1.05, 1), (0.95, 1), (1, 1.05), (1, 0.95)))
+        @test all(J(SteeringGains(a * l.phase, b * l.frequency, 0, 1.0)) > J(l)
+                  for (a, b) in ((1.05, 1), (0.95, 1), (1, 1.05), (1, 0.95)))
         @test_throws ArgumentError lqg_gains(1.0; phase=0.0, steer=1.0)
     end
 
@@ -93,7 +100,8 @@ using Statistics
         md = ClockModel(; tau0=1.0, R=m.R, q1=m.q1, q2=m.q2, drift=true)
         @test off > 1e-8 && abs(mean(steer(d, md, g).steered.x[1000:end])) < 1e-3 * off
         @test abs(mean(steer(d, m, steering_gains(30.0, 1.0; integral=true)).phase[1000:end])) < 1e-3 * off
-        x = copy(p.x); x[500:520] .= NaN
+        x = copy(p.x)
+        x[500:520] .= NaN
         @test count(isnan, steer(PhaseData(x, 1.0), m, g).steered.x) == 21
         @test_throws ArgumentError steer(p, m, steering_gains(30.0, 1.5))
     end
@@ -123,13 +131,15 @@ using Statistics
         sf = steer(pf, fm, c)
         @test rms(Xf[1000:end, 1] .+ (sf.steered.x.-pf.x)[1000:end]) ≈ steer(fm, c).phase rtol=0.1
         @test rms(sf.steers[1000:end]) ≈ steer(fm, c).steers rtol=0.05
-        @test adev(PhaseData(sf.steered.x[1000:end], 1.0), [1]; ci=false).dev ≈ steer(fm, c; tau=[1.0], readings=true).adev rtol=0.02
+        @test adev(PhaseData(sf.steered.x[1000:end], 1.0), [1]; ci=false).dev ≈
+              steer(fm, c; tau=[1.0], readings=true).adev rtol=0.02
         @test steer(m, g).tau == 2.0 .^ (0:9)
         # A loop slower than 10⁶ steps leaves the clock as it is: white FM, random-walk FM and white PM.
         τ = [1.0, 16.0, 256.0]
         w = ClockModel(; tau0=1.0, R=1e-22, q1=1e-24, q2=1e-30)
         for T in (1e6, 1e8, 1e9), (r, R) in ((false, 0.0), (true, 1e-22))
-            @test steer(w, steering_gains(T, 1.0); tau=τ, readings=r).adev ≈ sqrt.(1e-24 ./ τ .+ 1e-30 .* τ ./ 3 .+ 3R ./ τ .^ 2) rtol=1e-3
+            @test steer(w, steering_gains(T, 1.0); tau=τ, readings=r).adev ≈
+                  sqrt.(1e-24 ./ τ .+ 1e-30 .* τ ./ 3 .+ 3R ./ τ .^ 2) rtol=1e-3
         end
         @test_throws ArgumentError steer(m, steering_gains(30.0, 10.0))
         @test_throws ArgumentError steer(m, SteeringGains(1.01, 1.5, 0, 1.0))

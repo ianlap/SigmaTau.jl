@@ -11,7 +11,8 @@ using SigmaTau: _welch_psd, _window, _freq_to_phase
 
 # Least-squares slope of log(psd) vs log(freq) over the given bin range.
 function _loglog_slope(freq, psd, idx)
-    lf = log.(freq[idx]); ls = log.(psd[idx])
+    lf = log.(freq[idx])
+    ls = log.(psd[idx])
     n  = length(lf)
     (n * sum(lf .* ls) - sum(lf) * sum(ls)) / (n * sum(lf .^ 2) - sum(lf)^2)
 end

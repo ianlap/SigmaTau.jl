@@ -57,8 +57,10 @@ using Random
         @test powerlaw_fit(FrequencyData(diff(p.x), 1.0); deviation=:hdev, alphas=0:-1:-4).alphas == [0, -1, -2, -3, -4]
         # Gaps cost terms, not the record: a gap near the start leaves the fit
         # close, for phase and frequency alike.
-        xg = copy(p.x); xg[1000:1100] .= NaN
-        yg = diff(p.x); yg[1000:1100] .= NaN
+        xg = copy(p.x)
+        xg[1000:1100] .= NaN
+        yg = diff(p.x)
+        yg[1000:1100] .= NaN
         @test powerlaw_fit(PhaseData(xg, 1.0)).h[3] ≈ f.h[3] rtol=0.05
         @test powerlaw_fit(FrequencyData(yg, 1.0)).h[3] ≈ f.h[3] rtol=0.05
     end

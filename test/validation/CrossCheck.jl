@@ -39,7 +39,7 @@ relerr(r::Row) = abs(r.got - r.ref) / max(abs(r.ref), r.floor)
 # convention or a reference that has no value there).
 passes(r::Row) = isinf(r.tol) || (isnan(r.ref) && isnan(r.got)) || relerr(r) <= r.tol
 
-# ── data ────────────────────────────────────────────────────────────────────
+# data
 
 _floats(path; header_end=false) = begin
     out = Float64[]
@@ -87,7 +87,7 @@ function _csv(path)
 end
 _f(s) = s == "nan" ? NaN : parse(Float64, s)
 
-# ── allantools σ ────────────────────────────────────────────────────────────
+# allantools σ
 
 # SigmaTau call reproducing each allantools estimator. allantools reports the
 # raw (bias-free) total estimators, so those run with correct_bias=false.
@@ -127,7 +127,11 @@ function _dev_rows(dir, group)
         p = get!(() -> dataset(ds), cache, ds)
         m = parse(Int, r["m"])
         ref = _f(r["dev"])
-        got = try AT_MAP[est](p, m) catch; NaN end
+        got = try
+            AT_MAP[est](p, m)
+        catch
+            NaN
+        end
         tol, note = at_tol(est, ds, m)
         push!(rows, Row(group, ds, est, m, ref, got, tol, note))
     end
@@ -139,7 +143,7 @@ allantools_dev_rows() = _dev_rows(AT, "allantools σ")
 # allantools' estimator names, so the same calls and tolerances hold.
 allandeviations_dev_rows() = _dev_rows(AD, "AllanDeviations.jl σ")
 
-# ── allantools EDF / CI / noise ID / spectra / dynamic ─────────────────────
+# allantools EDF / CI / noise ID / spectra / dynamic
 
 _alpha_sym(a) = a == 2 ? :WPM : a == 1 ? :FPM : a == 0 ? :WFM : a == -1 ? :FFM : :RWFM
 # Stable32's bias factor for its α: the published tables alone.
@@ -148,8 +152,12 @@ s32_bias(α, var, ms, N) = bias_correction(_alpha_sym.(α), var, ms, N; publishe
 function allantools_edf_rows()
     rows = Row[]
     for r in _csv(joinpath(AT, "edf.csv"))
-        fam = r["family"]; a = parse(Int, r["alpha"]); d = parse(Int, r["d"])
-        m = parse(Int, r["m"]); N = parse(Int, r["N"]); ref = _f(r["edf"])
+        fam = r["family"]
+        a = parse(Int, r["alpha"])
+        d = parse(Int, r["d"])
+        m = parse(Int, r["m"])
+        N = parse(Int, r["N"])
+        ref = _f(r["edf"])
         if fam == "overlapping"
             got = _calc_edf_core(a, d, m, m, m, N)
             est = d == 2 ? "oadev" : "ohdev"
@@ -184,10 +192,12 @@ end
 function allantools_ci_rows()
     rows = Row[]
     for r in _csv(joinpath(AT, "ci.csv"))
-        e = _f(r["edf"]); c = _f(r["confidence"])
+        e = _f(r["edf"])
+        c = _f(r["confidence"])
         lo, hi = confidence_intervals([1.0], [e], c)
-        push!(rows, Row("allantools CI", "edf=$(r["edf"][1:6]) c=$(r["confidence"][1:6])", "lo", 0, _f(r["lo_factor"]), lo[1], 1e-9, ""))
-        push!(rows, Row("allantools CI", "edf=$(r["edf"][1:6]) c=$(r["confidence"][1:6])", "hi", 0, _f(r["hi_factor"]), hi[1], 1e-9, ""))
+        tag = "edf=$(r["edf"][1:6]) c=$(r["confidence"][1:6])"
+        push!(rows, Row("allantools CI", tag, "lo", 0, _f(r["lo_factor"]), lo[1], 1e-9, ""))
+        push!(rows, Row("allantools CI", tag, "hi", 0, _f(r["hi_factor"]), hi[1], 1e-9, ""))
     end
     return rows
 end
@@ -196,15 +206,17 @@ function allantools_noiseid_rows()
     rows = Row[]
     cache = Dict{String,PhaseData}()
     for r in _csv(joinpath(AT, "noiseid.csv"))
-        ds = r["dataset"]; p = get!(() -> dataset(ds), cache, ds)
-        m = parse(Int, r["m"]); dmax = parse(Int, r["dmax"])
+        ds = r["dataset"]
+        p = get!(() -> dataset(ds), cache, ds)
+        m = parse(Int, r["m"])
+        dmax = parse(Int, r["dmax"])
         alpha, a_int, d, rho = _noise_id_lag1acf(Vector{Float64}(p.x), m, 0, dmax; detrend=true)
         push!(rows, Row("allantools noise ID", ds, "α (dmax=$dmax)", m, _f(r["alpha"]), alpha, 1e-6, ""))
     end
     return rows
 end
 
-# ── Stable32 (PHASE.DAT runs shipped with allantools' test suite) ─────────
+# Stable32 (PHASE.DAT runs shipped with allantools' test suite)
 
 "Parse a Stable32 results file → rows of (m, n, alpha, lo, sigma, hi) or (m, n, value)."
 function read_s32(file)
@@ -260,7 +272,8 @@ const S32_TOL_CI    = 1e-3
 # CI rows outside the published EDF models: reported, not asserted.
 function s32_ci_tol(est, m)
     if est in ("mtotdev", "ttotdev") && m >= 16
-        return (Inf, "Stable32's MTOT EDF at τ = 16τ0 follows no published table (implied EDF 81; Howe & Peppler 2001 Table 2 gives 65)")
+        return (Inf, "Stable32's MTOT EDF at τ = 16τ0 follows no published table " *
+                     "(implied EDF 81; Howe & Peppler 2001 Table 2 gives 65)")
     elseif est == "totdev" && m == 1
         return (Inf, "at τ0 TOTVAR is AVAR and SigmaTau takes ADEV's EDF; Stable32 applies SP1065 Table 7")
     elseif est == "htotdev" && m < 16
@@ -271,7 +284,8 @@ end
 
 function stable32_rows()
     p = phasedat()
-    N = length(p.x); T = (N - 1) * p.tau0
+    N = length(p.x)
+    T = (N - 1) * p.tau0
     rows = Row[]
     for (file, est, f, method, scale, note) in S32_RUNS
         s = read_s32(file)
@@ -285,7 +299,8 @@ function stable32_rows()
             σ, σnote = res.dev[k], note
             var = est == "totdev" ? :totvar : est == "htotdev" ? :htot : nothing
             if var !== nothing
-                σ *= sqrt(bias_correction([res.noise_type[k]], var, [r.m], N)[1] / s32_bias([r.alpha], var, [r.m], N)[1])
+                σ *= sqrt(bias_correction([res.noise_type[k]], var, [r.m], N)[1] /
+                          s32_bias([r.alpha], var, [r.m], N)[1])
             end
             push!(rows, Row("Stable32 σ", "PHASE.DAT", est, r.m, r.sigma, σ, S32_TOL_SIGMA, σnote))
             push!(rows, Row("Stable32 α", "PHASE.DAT", est, r.m, r.alpha, a_st, 0.0, ""))
@@ -321,7 +336,8 @@ end
 "Stable32 CI recomputed with Stable32's own α, isolating the EDF model from noise ID."
 function stable32_ci_forced_alpha_rows()
     p = phasedat()
-    N = length(p.x); T = (N - 1) * p.tau0
+    N = length(p.x)
+    T = (N - 1) * p.tau0
     rows = Row[]
     for (file, est, f, method, scale, note) in S32_RUNS
         for r in read_s32(file)
@@ -337,7 +353,7 @@ function stable32_ci_forced_alpha_rows()
     return rows
 end
 
-# ── Stable32 on a flicker PM frequency record (stable32_flickerpm/) ───────
+# Stable32 on a flicker PM frequency record (stable32_flickerpm/)
 
 # Stable32 bias-corrects TOTDEV and HTOTDEV for the α it identifies, with no
 # factor on PM, where SigmaTau applies its own. The rows take the raw kernel
@@ -361,7 +377,10 @@ function stable32_flickerpm_rows()
     tables = Pair{String,Vector{Vector{SubString{String}}}}[]   # Sigma Type => rows, in file order
     for ln in eachline(joinpath(dir, "flickerpm_8192_tables.txt"))
         t = match(r"Sigma Type: (.+)", ln)
-        t === nothing || (push!(tables, strip(t[1]) => []); continue)
+        if t !== nothing
+            push!(tables, strip(t[1]) => [])
+            continue
+        end
         v = split(ln)          # AF, τ, #, α, min, σ, max
         length(v) == 7 && tryparse(Int, v[1]) !== nothing && push!(last(tables[end]), v)
     end
@@ -371,13 +390,14 @@ function stable32_flickerpm_rows()
         ms = parse.(Int, getindex.(tab, 1))
         got = f(d, ms, parse.(Int, getindex.(tab, 4)))
         for (k, v) in enumerate(tab)
-            push!(rows, Row("Stable32 flicker PM σ", "flickerpm_8192", name, ms[k], parse(Float64, v[6]), got[k], S32_TOL_SIGMA, ""))
+            push!(rows, Row("Stable32 flicker PM σ", "flickerpm_8192", name, ms[k],
+                            parse(Float64, v[6]), got[k], S32_TOL_SIGMA, ""))
         end
     end
     return rows
 end
 
-# ── 1000-point test suite, published values (SP1065 §12.4, Table 31; allantools nbs14 test) ──
+# 1000-point test suite, published values (SP1065 §12.4, Table 31; allantools nbs14 test)
 
 # (estimator, call, m values, values, note). m = τ/τ0 on the frequency record.
 const NBS14_TABLE = [
@@ -394,7 +414,8 @@ const NBS14_TABLE = [
         "Stable32 1.60, uncorrected (SP1065 Table 31 lists the values divided by √0.73)"),
     ("ttotdev", (d, m) -> ttotdev(d, m; correct_bias=false), [1, 10, 100], [1.1930e-01, 3.2060e-01, 1.1285e+00],
         "Stable32 1.60, uncorrected"),
-    ("theo1",   (d, m) -> theo1(d, m; ci=false, correct_bias=false), [10, 100, 1000], [1.0757e-01, 3.1789e-02, 5.0524e-03],
+    ("theo1",   (d, m) -> theo1(d, m; ci=false, correct_bias=false),
+        [10, 100, 1000], [1.0757e-01, 3.1789e-02, 5.0524e-03],
         "Stable32, uncorrected Thêo1 at AF = m (τ = 0.75 m)"),
     ("pdev",    (d, m) -> pdev(d, m; ci=false),   [1, 2, 4, 8, 16, 32, 64, 128, 256],
         [2.9223187810675200e-01, 2.1445233564252639e-01, 1.5618112158618463e-01, 1.1709745745448434e-01,
@@ -402,12 +423,17 @@ const NBS14_TABLE = [
          1.2447414341332683e-02], "SigmaTheta 3.0 PDev, from the allantools test"),
     ("linear slope", (d, m) -> _averaged_drift(d, m, f -> drift_fit(f).coef[2]),
         [1, 10, 100], [6.490910e-06, 5.979804e-05, 1.056376e-03], "per sample of the record averaged by m"),
-    ("linear intercept", (d, m) -> _averaged_drift(d, m, f -> (c = drift_fit(f).coef; c[1] - c[2])),
-        [1, 10, 100], [4.865258e-01, 4.867547e-01, 4.839644e-01], "one sample before the first: the table counts the samples from 1"),
+    ("linear intercept", (d, m) -> _averaged_drift(d, m, f -> begin
+            c = drift_fit(f).coef
+            c[1] - c[2]
+        end),
+        [1, 10, 100], [4.865258e-01, 4.867547e-01, 4.839644e-01],
+        "one sample before the first: the table counts the samples from 1"),
     ("bisection slope", (d, m) -> _averaged_drift(d, m, f -> drift_fit(f; method=:bisection).coef[2]),
         [1, 10, 100], [-6.104214e-06, -6.104214e-05, -6.104214e-04], "per sample of the record averaged by m"),
     ("1st difference slope", (d, m) -> _averaged_drift(d, m, f -> drift_fit(f; method=:second_difference).coef[2]),
-        [1, 10, 100], [1.517561e-04, 9.648320e-04, 1.011791e-03], "mean second difference of the phase, per sample of the record averaged by m"),
+        [1, 10, 100], [1.517561e-04, 9.648320e-04, 1.011791e-03],
+        "mean second difference of the phase, per sample of the record averaged by m"),
 ]
 
 # A drift quantity of the record averaged in blocks of each m, with τ0 = 1.
@@ -428,7 +454,7 @@ function nbs14_rows()
     return rows
 end
 
-# ── scipy Welch spectra and per-window allantools (dynamic maps) ────────────
+# scipy Welch spectra and per-window allantools (dynamic maps)
 
 function welch_rows()
     rows = Row[]
@@ -456,7 +482,8 @@ function dynamic_rows()
     cache = Dict{Tuple{String,String},DynamicStabilityResult}()
     ms = [1, 2, 4, 16, 64, 256]
     for r in _csv(joinpath(AT, "dynamic.csv"))
-        ds = r["dataset"]; kind = r["kind"]
+        ds = r["dataset"]
+        kind = r["kind"]
         res = get!(cache, (ds, kind)) do
             p = dataset(ds)
             kind == "dadev" ? dadev(p, ms; window=1024, step=512) : dhdev(p, ms; window=1024, step=512)
@@ -468,7 +495,7 @@ function dynamic_rows()
     return rows
 end
 
-# ── allantools gradev on records with gaps ──────────────────────────────────
+# allantools gradev on records with gaps
 
 # Samples blanked before both programs run; the same spans are in
 # tools/validation/gen_allantools.py.
@@ -495,7 +522,7 @@ function gap_rows()
     return rows
 end
 
-# ── scipy least-squares drift fits ──────────────────────────────────────────
+# scipy least-squares drift fits
 
 function drift_rows()
     rows = Row[]
@@ -518,15 +545,18 @@ function drift_rows()
         # their parameters agree to ~1e-8 rather than to the last digit.
         tol = model in ("linear", "quadratic") ? 1e-12 : 1e-7
         push!(rows, Row("scipy least squares", "alpha_+0", model, 0, _f(r["value"]), f.coef[k], tol, r["param"]))
-        push!(rows, Row("scipy least squares", "alpha_+0", model, 0, _f(r["stderr"]), f.stderr[k], tol, "σ(" * r["param"] * ")"))
+        push!(rows, Row("scipy least squares", "alpha_+0", model, 0,
+                        _f(r["stderr"]), f.stderr[k], tol, "σ(" * r["param"] * ")"))
     end
     return rows
 end
 
 "Every comparison row, in report order."
-all_rows() = vcat(allantools_dev_rows(), allandeviations_dev_rows(), nbs14_rows(), stable32_rows(), stable32_ci_forced_alpha_rows(),
-                  stable32_flickerpm_rows(),
-                  allantools_edf_rows(), allantools_ci_rows(), allantools_noiseid_rows(),
-                  welch_rows(), dynamic_rows(), gap_rows(), drift_rows())
+all_rows() = vcat(
+    allantools_dev_rows(), allandeviations_dev_rows(), nbs14_rows(), stable32_rows(),
+    stable32_ci_forced_alpha_rows(), stable32_flickerpm_rows(), allantools_edf_rows(),
+    allantools_ci_rows(), allantools_noiseid_rows(), welch_rows(), dynamic_rows(),
+    gap_rows(), drift_rows(),
+)
 
 end # module

@@ -5,7 +5,7 @@
 
 module ReferenceKernels
 
-# ── detrend_linear! ──
+# detrend_linear!
 
 function detrend_linear!(x::AbstractVector{T}) where T<:Real
     n = length(x)
@@ -27,27 +27,30 @@ function detrend_linear!(x::AbstractVector{T}) where T<:Real
     return x
 end
 
-# ── ADEV / MDEV (allan.jl) ────────────────────────────────────────────────────
+# ADEV / MDEV (allan.jl)
 
 function adev_var(x::AbstractVector{<:Real}, m::Int, tau0::Real)
-    N = length(x); L = N - 2m
+    N = length(x)
+    L = N - 2m
     L <= 0 && return NaN
     d2 = @view(x[1+2m:end]) .- 2 .* @view(x[1+m:end-m]) .+ @view(x[1:L])
     return sum(abs2, d2) / (L * 2.0 * Float64(m)^2 * tau0^2)
 end
 
 function mdev_var(x::AbstractVector{<:Real}, m::Int, tau0::Real, x_cs::AbstractVector{<:Real})
-    N = length(x); Ne = N - 3m + 1
+    N = length(x)
+    Ne = N - 3m + 1
     Ne <= 0 && return NaN
     d = @view(x_cs[1+3m:Ne+3m]) .- 3 .* @view(x_cs[1+2m:Ne+2m]) .+
         3 .* @view(x_cs[1+m:Ne+m]) .- @view(x_cs[1:Ne])
     return sum(abs2, d) / (Ne * 2.0 * Float64(m)^4 * tau0^2)
 end
 
-# ── HDEV / MHDEV (hadamard.jl) ────────────────────────────────────────────────
+# HDEV / MHDEV (hadamard.jl)
 
 function hdev_var(x::AbstractVector{<:Real}, m::Int, tau0::Real)
-    N = length(x); L = N - 3m
+    N = length(x)
+    L = N - 3m
     L <= 0 && return NaN
     d3 = @view(x[1+3m:end]) .- 3 .* @view(x[1+2m:end-m]) .+
          3 .* @view(x[1+m:end-2m]) .- @view(x[1:L])
@@ -55,7 +58,8 @@ function hdev_var(x::AbstractVector{<:Real}, m::Int, tau0::Real)
 end
 
 function mhdev_var(x::AbstractVector{<:Real}, m::Int, tau0::Real, x_cs::AbstractVector{<:Real})
-    N = length(x); Ne = N - 4m + 1
+    N = length(x)
+    Ne = N - 4m + 1
     Ne <= 0 && return NaN
     d = @view(x_cs[1+4m:Ne+4m]) .- 4 .* @view(x_cs[1+3m:Ne+3m]) .+
         6 .* @view(x_cs[1+2m:Ne+2m]) .- 4 .* @view(x_cs[1+m:Ne+m]) .+
@@ -63,24 +67,34 @@ function mhdev_var(x::AbstractVector{<:Real}, m::Int, tau0::Real, x_cs::Abstract
     return sum(abs2, d) / (Ne * 6.0 * Float64(m)^4 * tau0^2)
 end
 
-# ── TOTDEV (total.jl) ─────────────────────────────────────────────────────────
+# TOTDEV (total.jl)
 
 function totdev_var(x::AbstractVector{<:Real}, m::Int, tau0::Real)
     N = length(x)
-    xd = copy(x); detrend_linear!(xd)
+    xd = copy(x)
+    detrend_linear!(xd)
 
     x_star = Vector{Float64}(undef, 3N - 4)
-    for i in 1:N-2; x_star[i]         = 2xd[1] - xd[i+1]; end
-    for i in 1:N;   x_star[N-2+i]     = xd[i];             end
-    for i in 1:N-2; x_star[2N-2+i]    = 2xd[N] - xd[N-i];  end
+    for i in 1:N-2
+        x_star[i] = 2xd[1] - xd[i+1]
+    end
+    for i in 1:N
+        x_star[N-2+i] = xd[i]
+    end
+    for i in 1:N-2
+        x_star[2N-2+i] = 2xd[N] - xd[N-i]
+    end
 
     off = N - 2
-    D = 0.0; count = 0
+    D = 0.0
+    count = 0
     for i in 1:N
-        lo = off + i; hi = off + i + 2m
+        lo = off + i
+        hi = off + i + 2m
         hi > length(x_star) && continue
         d2 = x_star[hi] - 2x_star[off + i + m] + x_star[lo]
-        D += d2^2; count += 1
+        D += d2^2
+        count += 1
     end
     count == 0 && return NaN
     return D / (2 * (N - 2) * (m * tau0)^2)
@@ -93,7 +107,8 @@ end
 function totdev_var_howe(x::AbstractVector{<:Real}, m::Int, tau0::Real)
     N = length(x)
     N <= 2 && return NaN
-    x1 = x[1]; xN = x[N]
+    x1 = x[1]
+    xN = x[N]
     star(k) = k < 1 ? 2x1 - x[2 - k] : (k > N ? 2xN - x[2N - k] : Float64(x[k]))
 
     D = 0.0
@@ -104,10 +119,11 @@ function totdev_var_howe(x::AbstractVector{<:Real}, m::Int, tau0::Real)
     return D / (2 * (N - 2) * (m * tau0)^2)
 end
 
-# ── MTOTDEV (total.jl) ────────────────────────────────────────────────────────
+# MTOTDEV (total.jl)
 
 function mtotdev_var(x::AbstractVector{<:Real}, m::Int, tau0::Real)
-    N = length(x); nsubs = N - 3m + 1
+    N = length(x)
+    nsubs = N - 3m + 1
     nsubs < 1 && return NaN
 
     seg_len = 3m
@@ -156,19 +172,21 @@ function mtotdev_var(x::AbstractVector{<:Real}, m::Int, tau0::Real)
     return outer_sum / (2 * (m * tau0)^2 * nsubs)
 end
 
-# ── HTOTDEV (total.jl) ────────────────────────────────────────────────────────
+# HTOTDEV (total.jl)
 
 function htotdev_var(x::AbstractVector{<:Real}, m::Int, tau0::Real)
     N = length(x)
     if m == 1
-        L = N - 3; L <= 0 && return NaN
+        L = N - 3
+        L <= 0 && return NaN
         d3 = @view(x[4:end]) .- 3 .* @view(x[3:end-1]) .+
              3 .* @view(x[2:end-2]) .- @view(x[1:L])
         return sum(abs2, d3) / (L * 6 * tau0^2)
     end
 
     y  = diff(x) ./ tau0
-    Ny = length(y); n_iter = Ny - 3m + 1
+    Ny = length(y)
+    n_iter = Ny - 3m + 1
     n_iter < 1 && return NaN
 
     seg_len = 3m
@@ -219,14 +237,17 @@ function htotdev_var(x::AbstractVector{<:Real}, m::Int, tau0::Real)
     return dev_sum / (6 * n_iter)
 end
 
-# ── MHTOTDEV (total.jl) ───────────────────────────────────────────────────────
+# MHTOTDEV (total.jl)
 
 function mhtotdev_var(x::AbstractVector{<:Real}, m::Int, tau0::Real)
     m >= 1 || throw(ArgumentError("averaging factor m must be >= 1"))
-    N = length(x); nsubs = N - 4m + 1
+    N = length(x)
+    nsubs = N - 4m + 1
     nsubs < 1 && return NaN
 
-    Lp = 4m; ext_len = 3Lp; L3 = ext_len - 3m
+    Lp = 4m
+    ext_len = 3Lp
+    L3 = ext_len - 3m
     pd     = Vector{Float64}(undef, Lp)
     ext    = Vector{Float64}(undef, ext_len)
     d3_vec = Vector{Float64}(undef, L3)
@@ -274,10 +295,13 @@ end
 # differences, where the kernel uses an orthogonal basis and prefix sums.
 function mhtotdev_var_greenhall(x::AbstractVector{<:Real}, m::Int, tau0::Real)
     m >= 1 || throw(ArgumentError("averaging factor m must be >= 1"))
-    N = length(x); nsubs = N - 4m + 1
+    N = length(x)
+    nsubs = N - 4m + 1
     nsubs < 1 && return NaN
 
-    Lp = 4m; ext_len = 3Lp; L3 = ext_len - 3m
+    Lp = 4m
+    ext_len = 3Lp
+    L3 = ext_len - 3m
     pd     = Vector{Float64}(undef, Lp)
     ext    = Vector{Float64}(undef, ext_len)
     d3_vec = Vector{Float64}(undef, L3)

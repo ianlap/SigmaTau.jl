@@ -35,7 +35,8 @@ using SigmaTau: _gen_powerlaw_y, _pvar_edf
 
         for k in eachindex(ms)
             m       = ms[k]
-            meanV   = mean(@view V[k, :]); varV = var(@view V[k, :])
+            meanV   = mean(@view V[k, :])
+            varV    = var(@view V[k, :])
             edf     = 2 * meanV^2 / varV
             edf_pred = _pvar_edf(alpha, m, N)
 

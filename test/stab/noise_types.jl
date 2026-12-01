@@ -6,11 +6,6 @@ using Random
 using SigmaTau
 
 @testset "Estimators across noise types" begin
-    # Mock data equivalent to NIST SP1065 sample
-    x = collect(1.0:100.0) .^ 2  # simple quadratic
-    m_values = [1, 2, 4]
-    tau0 = 1.0
-
     @testset "MTOTDEV across all 5 power-law noise types" begin
         # Verify kernel parity + end-to-end pipeline on every SP1065 noise
         # type (WPM α=2, FPM α=1, WFM α=0, FFM α=-1, RWFM α=-2). Synthesis
@@ -123,7 +118,6 @@ using SigmaTau
         # polynomial to a record cannot change the result — exactly, up to
         # roundoff. The kernel's per-window quadratic removal is drift-immune
         # by itself as well; lock in both facts.
-        using Random
         N    = 512
         tau0 = 1.0
         ms   = [1, 2, 4, 8, 16, 32]

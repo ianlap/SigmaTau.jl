@@ -23,7 +23,8 @@ using SigmaTau
 
     @testset "gaps are skipped and phase is differenced" begin
         y = 1e-9 .+ 3e-16 .* t .+ 1e-12 .* sin.(t ./ 7000)
-        yg = copy(y); yg[300:400] .= NaN
+        yg = copy(y)
+        yg[300:400] .= NaN
         f = drift_fit(FrequencyData(yg, tau0))
         keep = .!isnan.(yg)
         X = hcat(ones(count(keep)), t[keep])
@@ -83,7 +84,8 @@ using SigmaTau
     @testset "detrend by a fit" begin
         f = drift_fit(p; method=:phase_fit)
         r = detrend(p, f).x
-        @test r .- r[1] ≈ (q = detrend(p; method=:quadratic).x; q .- q[1]) atol=1e-15
+        q = detrend(p; method=:quadratic).x
+        @test r .- r[1] ≈ q .- q[1] atol=1e-15
         @test detrend(fd, f).y ≈ f.y .- f.fit
         # The second difference that the three-point estimator takes is zero afterwards.
         r = detrend(p, drift_fit(p; method=:bisection)).x
@@ -99,12 +101,14 @@ using SigmaTau
         @test rate(FrequencyData(yg, tau0), :second_difference) ≈ 3e-16 rtol=1e-9
         @test_throws ArgumentError drift_fit(FrequencyData(yg, tau0); method=:phase_fit)
         @test_throws ArgumentError drift_fit(FrequencyData(yg, tau0); method=:four_point)
-        xg = copy(x); xg[[50, 300]] .= NaN
+        xg = copy(x)
+        xg[[50, 300]] .= NaN
         keep = isfinite.(xg)
         X = hcat(ones(count(keep)), k[keep] .* tau0, (k[keep] .* tau0) .^ 2)
         @test rate(PhaseData(xg, tau0), :phase_fit) ≈ 2 * ((X' * X) \ (X' * x[keep]))[3] rtol=1e-6
         @test_throws ArgumentError drift_fit(PhaseData(xg, tau0); method=:four_point)
         @test_throws ArgumentError drift_fit(FrequencyData([NaN, NaN, NaN, 1.0, 2.0, 3.0, 4.0], 1.0); method=:bisection)
-        @test_throws ArgumentError drift_fit(FrequencyData([1.0, NaN, 2.0, NaN, 3.0, NaN, 4.0], 1.0); method=:second_difference)
+        @test_throws ArgumentError drift_fit(
+            FrequencyData([1.0, NaN, 2.0, NaN, 3.0, NaN, 4.0], 1.0); method=:second_difference)
     end
 end

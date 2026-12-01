@@ -22,7 +22,8 @@ using SigmaTau
         :LiveStability, :SimulatedSource, :InstrumentSource, :read_reading,
         :psd_y, :psd_x, :ssb_phase_noise, :integrated_jitter, :spectrum_sigma, :noise_gen,
         :cross_psd_y, :cross_psd_x, :cross_adev, :CrossSpectralResult, :CrossStabilityResult,
-        :read_phase, :read_frequency, :read_data, :detect_format, :INPUT_FORMATS, :start_time, :TELECOM_MASKS, :telecom_mask, :mask_check,
+        :read_phase, :read_frequency, :read_data, :detect_format, :INPUT_FORMATS,
+        :start_time, :TELECOM_MASKS, :telecom_mask, :mask_check,
         :save, :load,
         :detrend, :fillgaps, :find_outliers, :remove_outliers,
         :drift_fit, :DriftFit,
@@ -32,7 +33,8 @@ using SigmaTau
         :KalmanResult, :kalman_filter, :kalman_smooth, :holdover_error, :innovation_check, :simulate_clock,
         :prediction_error, :tune_q, :holdover, :HoldoverResult, :HoldoverPrediction,
         :SteeringGains, :steering_gains, :lqg_gains, :steering_poles, :steer, :SteeringResult, :SteeringPrediction,
-        :ClockComparisons, :simulate_ensemble, :clock_models, :TimescaleResult, :timescale, :timescale_phase, :implicit_mean])
+        :ClockComparisons, :simulate_ensemble, :clock_models,
+        :TimescaleResult, :timescale, :timescale_phase, :implicit_mean])
     @test setdiff(Set(names(SigmaTau)), [:SigmaTau]) == public
     # The kernels stay internal but reachable as SigmaTau._adev_core etc.
     @test isdefined(SigmaTau, :_adev_core)

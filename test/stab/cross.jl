@@ -16,7 +16,9 @@
         @test cross_adev(a, a, m).covar ≈ adev(a, m; ci=false).dev .^ 2 rtol=1e-12
         c = cross_psd_y(a, a)
         @test c.psd ≈ psd_y(a).psd rtol=1e-12
-        @test c.floor ≈ c.psd ./ sqrt(SigmaTau._independent_averages(:hann, c.nperseg, c.nperseg - c.noverlap, c.nseg)) rtol=1e-12
+        @test c.floor ≈
+              c.psd ./ sqrt(SigmaTau._independent_averages(:hann, c.nperseg,
+                                                           c.nperseg - c.noverlap, c.nseg)) rtol=1e-12
         # Overlap adds segments, not independent averages: at 90 % the floor
         # stays near the one without overlap.
         k0 = cross_psd_y(a, a; nperseg=256, noverlap=0)

@@ -16,7 +16,8 @@ using Statistics
 
     @testset "errors match the covariance" begin
         for (r, s) in ((kf, 1), (kf, 2), (ks, 1), (ks, 2))
-            @test rms(r.x[late, s] .- X[late, s]) ≈ sqrt(mean(r.P[s, s, late])) rtol=0.25   # frequency errors are slow, so few independent
+            # frequency errors are slow, so few independent
+            @test rms(r.x[late, s] .- X[late, s]) ≈ sqrt(mean(r.P[s, s, late])) rtol=0.25
         end
         @test mean(ks.P[1, 1, late]) < mean(kf.P[1, 1, late])
         @test ks.smoothed && ks.innovation == kf.innovation
@@ -33,7 +34,8 @@ using Statistics
         P = kf.P[:, :, end]
         τ = 100.0
         @test holdover_error(kf, [τ])[1] ≈ sqrt(P[1, 1] + 2τ * P[1, 2] + τ^2 * P[2, 2] + 1e-22τ + 1e-28τ^3 / 3)
-        g = copy(p.x); g[2000:2100] .= NaN
+        g = copy(p.x)
+        g[2000:2100] .= NaN
         kg = kalman_filter(PhaseData(g, 1.0), m)
         @test all(isnan, kg.innovation[2000:2100]) && kg.P[1, 1, 2100] > kf.P[1, 1, 2100]
         @test kg.P[1, 1, 3000] ≈ kf.P[1, 1, 3000] rtol=1e-3       # the filter recovers
@@ -54,9 +56,13 @@ using Statistics
         @test prediction_error(kalman_filter(line, m), line, [1, 10]; burnin=100) ≈ [0, 0] atol=1e-18
         # From starts ten times too far apart either way and a hundred times
         # too large the search ends on one optimum, and no other level moves.
-        nll(mm) = (kf = kalman_filter(p, mm); k = length(p.x) ÷ 10 + 1:length(p.x);
-                   sum(i -> log(kf.innovation_var[i]) + kf.innovation[i]^2 / kf.innovation_var[i], k))
-        starts = [ClockModel(; tau0=1.0, R=1e-20, q1=a, q2=b) for (a, b) in ((1e-21, 1e-29), (1e-23, 1e-27), (1e-20, 1e-28))]
+        function nll(mm)
+            kf = kalman_filter(p, mm)
+            k = length(p.x) ÷ 10 + 1:length(p.x)
+            return sum(i -> log(kf.innovation_var[i]) + kf.innovation[i]^2 / kf.innovation_var[i], k)
+        end
+        starts = [ClockModel(; tau0=1.0, R=1e-20, q1=a, q2=b)
+                  for (a, b) in ((1e-21, 1e-29), (1e-23, 1e-27), (1e-20, 1e-28))]
         ends = tune_q.(Ref(p), starts)
         @test all(t -> t.converged && t.model.R == 1e-20, ends)
         @test all(t -> isapprox([t.model.q1, t.model.q2], [ends[1].model.q1, ends[1].model.q2]; rtol=0.05), ends)
@@ -90,7 +96,8 @@ using Statistics
         ms = ClockModel(; tau0=1.0, flicker_fm=1e-26)
         ps, Xs = simulate_clock(ms, 2^17; rng=MersenneTwister(3))
         @test size(Xs, 2) == 9
-        @test adev(ps, [1, 16, 256]; ci=false).dev ≈ powerlaw_sigma(Dict(-1 => 1e-26), [1.0, 16.0, 256.0]; tau0=1.0) rtol=0.1
+        @test adev(ps, [1, 16, 256]; ci=false).dev ≈
+              powerlaw_sigma(Dict(-1 => 1e-26), [1.0, 16.0, 256.0]; tau0=1.0) rtol=0.1
         @test cor(vec(sum(kalman_filter(ps, ms).x[:, 2:9]; dims=2)), vec(sum(Xs[:, 2:9]; dims=2))) > 0.85
     end
 

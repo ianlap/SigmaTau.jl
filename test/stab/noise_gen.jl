@@ -2,6 +2,8 @@
 # its d-th difference for α ≤ −1, which makes it stationary) matches
 # h_α (sin(πfτ₀)/(πτ₀))^α (2 sin(πfτ₀))^(2d) across the band, at every α.
 
+using Statistics: var, median
+
 @testset "noise_gen spectrum matches theory" begin
     τ₀, N, K, nperseg = 0.5, 4096, 40, 256
     band = 8:120                                  # bins well away from DC and Nyquist
@@ -81,12 +83,13 @@ end
     end
 
     @testset "h-mode: the generated spectrum carries the requested coefficient" begin
-        using Statistics: var, median
         # An `h` component is scaled analytically on the Kasdin–Walter
         # filter's low-frequency PSD, 2τ₀(2πτ₀f)^α per unit innovation.
         # Exact discrete checks for the three integer-order processes
         # (sample variances, so a few percent of spread at N = 65536):
-        τ0 = 1.0; h = 1e-24; N = 65536
+        τ0 = 1.0
+        h = 1e-24
+        N = 65536
         y_rw = noise_gen(FrequencyData, N, τ0; h = Dict(-2 => h), rng = Xoshiro(3)).y
         @test isapprox(var(diff(y_rw)), 2π^2 * τ0 * h; rtol = 0.05)      # random-walk innovations
         x_wp = noise_gen(PhaseData, N, τ0; h = Dict(2 => h), rng = Xoshiro(3)).x
@@ -107,7 +110,6 @@ end
         # For the sampled random walk the innovation variance is q = 2π²τ₀h
         # and ADEV²(τ₀) = q/2 = π²τ₀h, not the continuous-time (2π²/3)hτ₀
         # (the latter holds for τ ≫ τ₀). Sample estimate at N = 65536.
-        using Statistics: var
         tau0 = 0.5
         h_m2 = 1e-26
         p = noise_gen(FrequencyData, 65536, tau0; h = Dict(-2 => h_m2), rng = Xoshiro(13))

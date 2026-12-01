@@ -100,7 +100,11 @@ using SigmaTau: _theo1_core, _theobr_ratio, _theoh_theo_m, _theoh_is_adev,
         # The mean of AVAR(9+3i)/Theo1(12+4i) over i = 0…⌊N/6 − 3⌋ (SP1065 eq. 33),
         # or over i = 0…⌊N/30 − 3⌋ (Howe 2006 eq. 6) for :published.
         x = _f64(p.x)
-        ladder(n) = (i = 0:n; mean(adev(p, collect(9 .+ 3i); ci=false).dev .^ 2 ./ _theo1_core(x, collect(12 .+ 4i), 1.0) .^ 2))
+        function ladder(n)
+            i = 0:n
+            mean(adev(p, collect(9 .+ 3i); ci=false).dev .^ 2 ./
+                 _theo1_core(x, collect(12 .+ 4i), 1.0) .^ 2)
+        end
         @test _theobr_ratio(x, 1.0; exact=true) ≈ ladder(2048 ÷ 6 - 3)
         @test _theobr_ratio(x, 1.0; exact=true, howe=true) ≈ ladder(2048 ÷ 30 - 3)
         @test theo1(p, ms; ci=false, correct_bias=:published).dev ≈ raw.dev .* sqrt(_theobr_ratio(x, 1.0; howe=true))
@@ -205,7 +209,8 @@ using SigmaTau: _theo1_core, _theobr_ratio, _theoh_theo_m, _theoh_is_adev,
         # The model by hand for white FM at m = 256, N = 1024 (τ = 0.1875 T):
         # c = 0.30, ρ between its values at 0.15 T and 0.2 T.
         ν = _theo1_edf(0, 256, 1024)
-        sR = log1p(0.30^2 * (1 + (55 / 1024)^1.5)); sT = log1p(2 / ν)
+        sR = log1p(0.30^2 * (1 + (55 / 1024)^1.5))
+        sT = log1p(2 / ν)
         ρ = 0.15 + (0.27 - 0.15) * (0.1875 - 0.15) / 0.05
         @test _theobr_edf(0, 256, 1024) ≈ 2 / expm1(sR + sT + 2ρ * sqrt(sR * sT))
         # At short τ the ratio sets the EDF, near 2/c², whatever Thêo1 has.
@@ -216,7 +221,8 @@ using SigmaTau: _theo1_core, _theobr_ratio, _theoh_theo_m, _theoh_is_adev,
         @test _theo1_edf(-2, 900, 1024) == 1.0
 
         # Each bias mode takes the EDF of its own ratio, and ThêoH that of ThêoBR.
-        N = 256; ms = [12, 128]
+        N = 256
+        ms = [12, 128]
         p = noise_gen(PhaseData, N, 1.0; h = Dict(0 => 1.0), rng = Xoshiro(11))
         edf(mode) = theo1(p, ms; noise = :WFM, correct_bias = mode).edf
         @test edf(true) == edf(:stable32) == _theobr_edf.(0, ms, N) ==
@@ -228,7 +234,9 @@ using SigmaTau: _theo1_core, _theobr_ratio, _theoh_theo_m, _theoh_is_adev,
         # Measured on 2000 white FM records as 2·mean²/var of the corrected
         # variance. The model is on the low side: 21 other seed sets gave 1.01
         # to 1.28 times it, where Thêo1's own EDF is 5.8 and 2.6 times it.
-        V = reduce(vcat, (theo1(noise_gen(PhaseData, N, 1.0; h = Dict(0 => 1.0), rng = Xoshiro(s)), ms; ci = false).dev' .^ 2 for s in 1:2000))
+        V = reduce(vcat,
+                   (theo1(noise_gen(PhaseData, N, 1.0; h = Dict(0 => 1.0), rng = Xoshiro(s)),
+                          ms; ci = false).dev' .^ 2 for s in 1:2000))
         @test all(0.9 .< 2 .* vec(mean(V, dims = 1)) .^ 2 ./ vec(var(V, dims = 1)) ./ edf(true) .< 1.4)
     end
 

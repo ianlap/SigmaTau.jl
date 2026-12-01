@@ -56,9 +56,14 @@ end
     rng = MersenneTwister(20261108)
     N, tau0 = 1500, 0.5
     x = cumsum(randn(rng, N)) .* 1e-9 .+ randn(rng, N) .* 1e-9 .+ 1e-12 .* (1:N) .^ 2
-    xg = copy(x); xg[90:130] .= NaN; xg[400] = NaN; xg[1001:1006] .= NaN
+    xg = copy(x)
+    xg[90:130] .= NaN
+    xg[400] = NaN
+    xg[1001:1006] .= NaN
     y = diff(x) ./ tau0
-    yg = copy(y); yg[50:70] .= NaN; yg[700] = NaN
+    yg = copy(y)
+    yg[50:70] .= NaN
+    yg[700] = NaN
     ybad = isnan.(yg)
     xy = [0.0; cumsum(replace(yg, NaN => 0.0))] .* tau0
     ms = [1, 2, 3, 8, 30, 100]
@@ -79,7 +84,10 @@ end
         @test mtie(pg, ms).dev ≈ [_bf_mtie(xg, m) for m in ms]
         @test mtie(fg, ms).dev ≈ [_bf_mtie(xy, m; ybad=ybad) for m in ms]
         # A run shorter than the window adds nothing, however large its swing.
-        ys = copy(yg); ys[300:303] .= NaN; ys[305:307] .= NaN; ys[304] = 1.0
+        ys = copy(yg)
+        ys[300:303] .= NaN
+        ys[305:307] .= NaN
+        ys[304] = 1.0
         sbad = isnan.(ys)
         xs = [0.0; cumsum(replace(ys, NaN => 0.0))] .* tau0
         @test mtie(FrequencyData(ys, tau0), ms).dev ≈ [_bf_mtie(xs, m; ybad=sbad) for m in ms]
@@ -112,7 +120,9 @@ end
     end
 
     @testset "too few terms give NaN" begin
-        short = fill(NaN, 40); short[1:5] .= 1.0:5.0; short[30:32] .= 0.0
+        short = fill(NaN, 40)
+        short[1:5] .= 1.0:5.0
+        short[30:32] .= 0.0
         r = adev(PhaseData(short, 1.0), [1, 2, 4])
         @test r.neff == [4, 0, 0]
         @test isnan(r.dev[2]) && isnan(r.dev[3])

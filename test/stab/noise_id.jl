@@ -4,13 +4,9 @@
 using Test
 using Random
 using SigmaTau
+import SigmaTau as S
 
 @testset "Noise identification" begin
-    # Mock data equivalent to NIST SP1065 sample
-    x = collect(1.0:100.0) .^ 2  # simple quadratic
-    m_values = [1, 2, 4]
-    tau0 = 1.0
-
     @testset "flicker PM at long τ" begin
         # Decimated flicker-PM phase has too little lag-1 correlation left to
         # tell it from white PM; R(n) does, and leaves white PM alone.
@@ -38,8 +34,9 @@ using SigmaTau
         @test fm(-2) == [:RWFM, :RWFM]
         @test SigmaTau._lag1_label(-1.73, 1, -2) == -2    # not decimated: nearest integer
         # The readings follow from the generalized autocovariances the EDF uses.
-        r1(alpha) = (s = t -> SigmaTau._compute_sw(Float64(t), alpha + 2);
-                     (s(3) - 4s(2) + 7s(1)) / (2s(2) - 8s(1)))
+        r1(alpha) = let s = t -> SigmaTau._compute_sw(Float64(t), alpha + 2)
+            (s(3) - 4s(2) + 7s(1)) / (2s(2) - 8s(1))
+        end
         @test SigmaTau._LAG1_FFM ≈ SigmaTau._lag1_reading(r1(-1), 2)
         @test SigmaTau._LAG1_RWFM ≈ SigmaTau._lag1_reading(r1(-2), 2) ≈ -2.4
     end
@@ -53,8 +50,9 @@ using SigmaTau
         @test h3(-3) == fill(:FWFM, 3)
         @test h3(-4) == fill(:RRFM, 3)
         @test hdev(record(-3), [16]).noise_type == [:FWFM]
-        r1(alpha) = (s = t -> SigmaTau._compute_sw(Float64(t), alpha + 2);
-                     (s(4) - 6s(3) + 16s(2) - 26s(1)) / (2s(3) - 12s(2) + 30s(1)))
+        r1(alpha) = let s = t -> SigmaTau._compute_sw(Float64(t), alpha + 2)
+            (s(4) - 6s(3) + 16s(2) - 26s(1)) / (2s(3) - 12s(2) + 30s(1))
+        end
         @test SigmaTau._LAG1_RWFM3 ≈ SigmaTau._lag1_reading(r1(-2), 3) ≈ -3
         @test SigmaTau._LAG1_FWFM ≈ SigmaTau._lag1_reading(r1(-3), 3)
         @test SigmaTau._LAG1_RRFM ≈ SigmaTau._lag1_reading(r1(-4), 3)
@@ -69,7 +67,6 @@ using SigmaTau
         # below ~√eps ≈ 1.5e-8 (i.e. all real-world records, in seconds).
         # Same WPM+RWFM fixture used by the ADEV example: every
         # m must classify to a real power-law noise, never :unknown.
-        using Random
         Random.seed!(20260509)
         N    = 4096
         tau0 = 1.0
@@ -92,7 +89,6 @@ using SigmaTau
     end
 
     @testset "noise ID never returns :unknown" begin
-        using Random
         known = (:WPM, :FPM, :WFM, :FFM, :RWFM)
 
         # Lag-1 estimates outside the labeled range clamp to the nearest end.
@@ -172,7 +168,6 @@ using SigmaTau
         # Drift in any constant here changes which noise type the
         # B1 fallback picks at every m where lag-1 ACF can't run, so
         # the table is checked at machine precision.
-        import SigmaTau as S
 
         # Canonical reference: allantools/ci.py b1_theory(N, mu).
         # mu ∈ {1, 0, -1, -2} are the values actually consumed by
@@ -197,7 +192,6 @@ using SigmaTau
         # WFM-shape (also covers WPM via slope ratio); b=-1 is the
         # FFM-shape (also covers FPM). All other b values fall
         # through to the af⁰ = 1 branch.
-        import SigmaTau as S
 
         # b=0 branch: R(n) = 1/af for every af ≥ 1.
         afs = (1, 2, 4, 16, 64, 256, 1024)

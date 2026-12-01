@@ -1,3 +1,5 @@
+# test/io/read.jl — read_phase and read_frequency parsing, headers, and error paths.
+
 @testset "read_phase / read_frequency" begin
 
     @testset "basic 2-column TSV round-trip" begin
@@ -52,8 +54,10 @@
             pd = read_phase(path; detrend=:linear)
             @test abs(sum(pd.x) / N) < 1e-12              # zero mean
             ns    = collect(0:N-1)
-            sx    = sum(ns); sxx = sum(abs2, ns)
-            sy    = sum(pd.x); sxy = sum(ns .* pd.x)
+            sx    = sum(ns)
+            sxx   = sum(abs2, ns)
+            sy    = sum(pd.x)
+            sxy   = sum(ns .* pd.x)
             slope = (N * sxy - sx * sy) / (N * sxx - sx * sx)
             @test abs(slope) < 1e-15                      # zero residual slope
         end

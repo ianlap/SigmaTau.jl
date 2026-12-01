@@ -32,7 +32,8 @@ using SigmaTau
     @test adev(p, ms; noise=model).noise_type == [:WPM, :WPM, :WFM, :WFM]
 
     # A record with gaps, a frequency record and the name-keyed calls take it too.
-    x = copy(p.x); x[100:120] .= NaN
+    x = copy(p.x)
+    x[100:120] .= NaN
     @test adev(PhaseData(x, 1.0), ms; noise=:FFM).noise_type == fill(:FFM, 4)
     @test hdev(FrequencyData(diff(p.x), 1.0), ms; noise=:WFM).noise_type == fill(:WFM, 4)
     @test deviation(:tdev, p, ms; noise=:FPM).noise_type == fill(:FPM, 4)

@@ -1,3 +1,5 @@
+# test/io/formats.jl — format detection and reading across instrument and clock logs.
+
 using Dates
 
 const FMT = joinpath(@__DIR__, "..", "fixtures", "formats")
@@ -156,11 +158,13 @@ fmt(f) = joinpath(FMT, f)
         @test read_data(units; column="osc (ms)") isa PhaseData
         @test read_data(units; column="freq (ns/s)").y ≈ [1e-9, 2e-9, 4e-9]
         @test_throws ArgumentError read_data(units; column="drift ppm", kind=:phase)
-        write(units, "time (ms),phase (ns)\n2026-11-08T12:00:00Z,1\n2026-11-08T12:00:01Z,2\n2026-11-08T12:00:02Z,4\n")
+        write(units, "time (ms),phase (ns)\n" *
+                     "2026-11-08T12:00:00Z,1\n2026-11-08T12:00:01Z,2\n2026-11-08T12:00:02Z,4\n")
         @test read_data(units).tau0 == 1.0                            # not for ISO timestamps
         # A time column found by its ISO timestamps rather than its name.
         iso = tempname() * ".csv"
-        write(iso, "measurement_time,phase (ns)\n2026-11-08T12:00:00Z,1\n2026-11-08T12:00:01Z,2\n2026-11-08T12:00:03Z,4\n")
+        write(iso, "measurement_time,phase (ns)\n" *
+                   "2026-11-08T12:00:00Z,1\n2026-11-08T12:00:01Z,2\n2026-11-08T12:00:03Z,4\n")
         @test length(read_data(iso; fillgaps=true)) == 4
     end
 
@@ -210,7 +214,8 @@ fmt(f) = joinpath(FMT, f)
         @test read_data(tbl).tau0 == 0.5
         # A column sampled every third row keeps its own step; a lone column
         # beside the time column is the clock.
-        write(tbl, "MJD,a (ns),b (ns)\n" * join(["$(60000 + i / 86400),$(i % 3 == 0 ? i : NaN),$i" for i in 0:29], "\n"))
+        write(tbl, "MJD,a (ns),b (ns)\n" *
+                   join(["$(60000 + i / 86400),$(i % 3 == 0 ? i : NaN),$i" for i in 0:29], "\n"))
         r = read_data(tbl; column="a (ns)")
         @test r.tau0 ≈ 3.0 && r.x ≈ (0:3:27) .* 1e-9
         write(tbl, "MJD,UTC-UTC(k) (ns)\n60000,1\n60005,2\n60010,4\n")

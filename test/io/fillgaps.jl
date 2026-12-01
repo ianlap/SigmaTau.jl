@@ -1,6 +1,12 @@
+# test/io/fillgaps.jl — Howe-Schlossberger gap filling across phase and frequency records.
+
 @testset "fillgaps (Howe and Schlossberger)" begin
     N, gap = 4096, 1401:2600                      # a 30 % gap
-    holed(v) = (w = copy(v); w[gap] .= NaN; w)
+    function holed(v)
+        w = copy(v)
+        w[gap] .= NaN
+        return w
+    end
     # Over 300 seeds the ratios bounded below run from 0.95 to 1.05 and the
     # flicker FM contrast from 1.09 to 1.37; the bounds stand clear of both.
     ratio(f, o, ms) = adev(f, ms; ci=false).dev ./ adev(o, ms; ci=false).dev
@@ -51,7 +57,9 @@
 
     @testset "gaps at the record ends join the data they touch" begin
         x = cumsum(randn(Xoshiro(8), 1000))
-        x[1:30] .= NaN; x[500:520] .= NaN; x[961:1000] .= NaN
+        x[1:30] .= NaN
+        x[500:520] .= NaN
+        x[961:1000] .= NaN
         for form in (:phase, :frequency)
             f = fillgaps(PhaseData(x, 1.0); form=form).x
             @test all(isfinite, f)
@@ -68,7 +76,9 @@
 
     @testset "outward from the longest run: the gap after it from the left, the gap before it from the right" begin
         x = randn(Xoshiro(2), 512)
-        d = copy(x); d[61:100] .= NaN; d[401:440] .= NaN          # runs of 60, 300 and 72
+        d = copy(x)
+        d[61:100] .= NaN
+        d[401:440] .= NaN                                   # runs of 60, 300 and 72
         f = fillgaps(PhaseData(d, 1.0); form=:phase).x
         @test bend(f[401:440], x[361:400]) < 1e-9
         @test bend(f[61:100], x[101:140]) < 1e-9
@@ -76,7 +86,8 @@
 
     @testset "the longest run may be the first, and a fill serves the next gap" begin
         d = randn(Xoshiro(2), 305)
-        d[101:160] .= NaN; d[211:265] .= NaN                      # runs of 100, 50 and 40
+        d[101:160] .= NaN
+        d[211:265] .= NaN                                   # runs of 100, 50 and 40
         f = fillgaps(PhaseData(d, 1.0); form=:phase).x
         @test bend(f[101:160], d[41:100]) < 1e-9
         @test bend(f[211:265], f[156:210]) < 1e-9                 # 5 filled samples and the run of 50
@@ -92,7 +103,9 @@
 
     @testset "an unfillable layout throws instead of hanging" begin
         # Neither gap has enough data on either side to mirror.
-        x = fill(NaN, 40); x[1:5] .= 1.0:5.0; x[30:32] .= 0.0
+        x = fill(NaN, 40)
+        x[1:5] .= 1.0:5.0
+        x[30:32] .= 0.0
         @test_throws ErrorException fillgaps(PhaseData(x, 1.0))
     end
 end

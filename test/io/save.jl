@@ -1,7 +1,6 @@
+# test/io/save.jl — save(data) round-trip, comment headers, tau0 pickup, and source propagation.
+
 using Dates
-# test/io/save.jl — save(data) two-column text format, comment-header
-# round-trip through read_phase/read_frequency, tau0 pickup, source
-# propagation. Result/suite files are in results.jl.
 
 @testset "save / data round-trip" begin
 
@@ -99,7 +98,8 @@ using Dates
             pdr = read_phase(path)
             @test pdr.source == path
             @test detrend(pdr; method=:quadratic).source == path
-            xg = copy(pdr.x); xg[20:22] .= NaN
+            xg = copy(pdr.x)
+            xg[20:22] .= NaN
             @test fillgaps(PhaseData(xg, 1.0; source=pdr.source)).source == path
 
             fdr = read_frequency(path)

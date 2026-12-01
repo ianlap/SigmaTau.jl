@@ -34,7 +34,14 @@ using Test, Random, SigmaTau
     end
 
     @testset "m below 1 and gaps an estimator cannot skip are errors" begin
-        rejects(f, data, m) = try f(data, m); false catch e; e isa ArgumentError end
+        function rejects(f, data, m)
+            try
+                f(data, m)
+                return false
+            catch e
+                return e isa ArgumentError
+            end
+        end
         fns = (adev, mdev, tdev, hdev, mhdev, htdev, totdev, mtotdev, ttotdev,
                htotdev, mhtotdev, mtie, tierms, pdev, theo1, theoh, dadev, dhdev,
                identify_noise)
@@ -67,7 +74,12 @@ using Test, Random, SigmaTau
         s = stability(pd; devs=[:adev, :mtie, :tierms], confidence=0.95)
         @test s[:adev].ci == adev(pd; confidence=0.95).ci
         @test s[:tierms].dev == tierms(pd).dev
-        err = try stability(pd; devs=[:dadev]); nothing catch e; e end
+        err = try
+            stability(pd; devs=[:dadev])
+            nothing
+        catch e
+            e
+        end
         @test err isa ArgumentError
         @test occursin("dynamic", sprint(showerror, err))
         @test stability(pd; devs=[:adev], m=1:4)[:adev].tau == adev(pd, 1:4).tau

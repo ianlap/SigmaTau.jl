@@ -2,7 +2,8 @@
 
 @testset "_nnls_exact" begin
     # Feasible unconstrained solution is returned as is.
-    A = [1.0 0.0; 0.0 1.0; 1.0 1.0]; b = [1.0, 2.0, 3.0]
+    A = [1.0 0.0; 0.0 1.0; 1.0 1.0]
+    b = [1.0, 2.0, 3.0]
     a, rss = SigmaTau._nnls_exact(A, b)
     @test a ≈ A \ b
     @test rss ≈ sum(abs2, A * (A \ b) .- b) atol = 1e-14
@@ -19,8 +20,12 @@
     A = rand(rng, 12, 3) .+ 0.1
     b = A * [1.0, 0.0, 2.0] .+ 0.01 .* randn(rng, 12)
     a, rss = SigmaTau._nnls_exact(A, b)
-    best = minimum(begin s = A[:, S] \ b; all(>=(0.0), s) ? sum(abs2, A[:, S] * s .- b) : Inf end
-                   for S in ([1], [2], [3], [1, 2], [1, 3], [2, 3], [1, 2, 3]))
+    best = minimum(
+        begin
+            s = A[:, S] \ b
+            all(>=(0.0), s) ? sum(abs2, A[:, S] * s .- b) : Inf
+        end for S in ([1], [2], [3], [1, 2], [1, 3], [2, 3], [1, 2, 3])
+    )
     @test all(>=(0.0), a)
     @test rss ≈ sum(abs2, A * a .- b) atol = 1e-12
     @test rss <= best + 1e-12
@@ -40,7 +45,8 @@ end
         # The Allan family stops at α = −2, the Hadamard family reaches −4 and
         # an unmodified basis carries one PM column.
         @test SigmaTau._nnls_default_alphas(:mdev) == [2, 1, 0, -1, -2]
-        @test SigmaTau._nnls_default_alphas(:mhdev) == SigmaTau._nnls_default_alphas(:mhtotdev) == [2, 1, 0, -1, -2, -3, -4]
+        @test SigmaTau._nnls_default_alphas(:mhdev) ==
+              SigmaTau._nnls_default_alphas(:mhtotdev) == [2, 1, 0, -1, -2, -3, -4]
         @test SigmaTau._nnls_default_alphas(:hdev) == [2, 0, -1, -2, -3, -4]
     end
 

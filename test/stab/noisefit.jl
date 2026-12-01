@@ -32,20 +32,23 @@ using Random
     # The model covers the τ the fit saw: flicker states end at its longest τ.
     fl = NoiseFit(r, :mhdev, [(alpha=0, h=1e-24, range=1:3), (alpha=-1, h=1e-26, range=10:14)])
     hl = Dict(0 => 1e-24, -1 => 1e-26)
-    @test clock_model(fl).fm_band == clock_model(hl; tau0=1.0, tau_max=8192.0).fm_band != clock_model(hl; tau0=1.0).fm_band
+    @test clock_model(fl).fm_band == clock_model(hl; tau0=1.0, tau_max=8192.0).fm_band !=
+          clock_model(hl; tau0=1.0).fm_band
 
     # Undo drops the last component and refits the rest.
     before = noise_residual(f)
     undo!(f)
     @test length(f.components) == 2 && noise_residual(f)[14] > before[14]
-    @test [c.h for c in f.components] ≈ [c.h for c in add_component!(add_component!(noise_fit(r), :WPM, 1:2), 0, 6:9).components]
+    @test [c.h for c in f.components] ≈
+          [c.h for c in add_component!(add_component!(noise_fit(r), :WPM, 1:2), 0, 6:9).components]
     @test noise_fit(mhtotdev(p)).response == :mhdev
     a = add_component!(noise_fit(adev(p; ci=false)), :WPM, 1:2)    # no intervals: equal weights
     @test add_component!(a, 0, 4:7).components[2].h ≈ 1e-24 rtol=0.1
 
     @test_throws ArgumentError add_component!(f, 0, 6:9)          # already in
     @test_throws ArgumentError add_component!(noise_fit(adev(p)), -4, 1:3)
-    @test_throws "unknown noise type :PINK; use an integer α or one of WPM," add_component!(noise_fit(adev(p)), :PINK, 1:3)
+    @test_throws "unknown noise type :PINK; use an integer α or one of WPM," add_component!(
+        noise_fit(adev(p)), :PINK, 1:3)
     over = add_component!(noise_fit(r), 0, 12:14)                 # white FM fitted on random walk
     @test_throws ArgumentError add_component!(over, 2, 6:9)       # residual ≤ 0 there
     @test_throws ArgumentError noise_fit(tdev(p))

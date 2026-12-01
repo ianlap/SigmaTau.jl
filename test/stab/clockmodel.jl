@@ -19,7 +19,8 @@ using LinearAlgebra
         @test Q ≈ [3e-24*2 + 2e-30*8/3 + 5e-40*32/20   2e-30*2 + 5e-40*16/8   5e-40*8/6
                    2e-30*2 + 5e-40*16/8                 2e-30*2 + 5e-40*8/3    5e-40*2
                    5e-40*8/6                            5e-40*2                5e-40*2]
-        @test process_noise(m2, 2.0) ≈ process_noise(ClockModel(; tau0=1.0, q1=3e-24, q2=2e-30, drift=true), 2.0)[1:2, 1:2]
+        @test process_noise(m2, 2.0) ≈
+              process_noise(ClockModel(; tau0=1.0, q1=3e-24, q2=2e-30, drift=true), 2.0)[1:2, 1:2]
         for m in (m2, m3)    # Q composes over steps
             Φ = state_transition(m, 3.0)
             @test process_noise(m, 5.0) ≈ Φ * process_noise(m, 2.0) * Φ' + process_noise(m, 3.0)
@@ -31,11 +32,14 @@ using LinearAlgebra
         m = clock_model(h; tau0=0.1)
         @test (m.R, m.q1, m.q2, m.q3) == (1e-22 / (8π^2 * 0.1), 0.5e-24, 2π^2 * 1e-30, 8π^4 * 1e-40)
         @test clock_model(Dict(:WFM => 1e-24); tau0=1.0).q1 == 0.5e-24
-        @test powerlaw_sigma(m, [0.1, 10.0]; deviation=:hdev) ≈ powerlaw_sigma(h, [0.1, 10.0]; deviation=:hdev, tau0=0.1)
+        @test powerlaw_sigma(m, [0.1, 10.0]; deviation=:hdev) ≈
+              powerlaw_sigma(h, [0.1, 10.0]; deviation=:hdev, tau0=0.1)
         # A drift state without random-run FM adds no noise: the deviation is that of the model without it.
         d0 = ClockModel(; tau0=1.0, q1=1e-24, q2=1e-30)
-        @test powerlaw_sigma(ClockModel(; tau0=1.0, q1=1e-24, q2=1e-30, drift=true), [1.0, 100.0]) == powerlaw_sigma(d0, [1.0, 100.0])
-        @test powerlaw_sigma(clock_model(Dict(0 => 2e-24, -2 => 1e-30 / 2π^2); tau0=1.0, drift=true), [1.0, 100.0]) ≈ powerlaw_sigma(d0, [1.0, 100.0])
+        @test powerlaw_sigma(ClockModel(; tau0=1.0, q1=1e-24, q2=1e-30, drift=true), [1.0, 100.0]) ==
+              powerlaw_sigma(d0, [1.0, 100.0])
+        @test powerlaw_sigma(clock_model(Dict(0 => 2e-24, -2 => 1e-30 / 2π^2); tau0=1.0, drift=true), [1.0, 100.0]) ≈
+              powerlaw_sigma(d0, [1.0, 100.0])
         @test powerlaw_psd(m2, [1e-3, 1.0]) ≈ 2 * 3e-24 .+ 2e-30 / (2π^2) ./ [1e-3, 1.0] .^ 2
         # Without flicker states, flicker PM folds into R: the white PM with
         # the PM's Allan variance at the last lag where the PM still leads the FM.
@@ -111,7 +115,8 @@ using LinearAlgebra
         # for the phase states, against the power law; exact at τ₀.
         τ = [1.0, 4.0, 16.0, 256.0, 4096.0]
         fm = ClockModel(; tau0=1.0, flicker_fm=hf, fm_band=(2, 2e5))
-        avf(τ) = sum(hf * log(10) * SigmaTau._markov_g(τ / T) / (τ / T)^2 for T in SigmaTau._fm_taus(fm)) + SigmaTau._fm_q1(fm) / τ
+        avf(τ) = sum(hf * log(10) * SigmaTau._markov_g(τ / T) / (τ / T)^2 for T in SigmaTau._fm_taus(fm)) +
+                 SigmaTau._fm_q1(fm) / τ
         @test sqrt.(avf.(τ)) ≈ powerlaw_sigma(fm, τ) rtol=0.03
         @test avf(1.0) ≈ 2hf rtol=1e-12
         pm = ClockModel(; tau0=1.0, flicker_pm=hp, pm_band=(1, 1e4))

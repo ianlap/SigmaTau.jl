@@ -19,15 +19,18 @@ _nch_mk(devs; taus = Float64.(eachindex(devs)), kind = :adev,
 # Var(σ̂²) = 2σ̂⁴/edf, for three clocks of one power-law noise type.
 function ensemble_scatter(α, ms; N=1024, R=200, rng=Xoshiro(20261108))
     σ = [1.0, 1.5, 0.8]
-    est = [Float64[] for _ in 1:2, _ in ms]; sd = [Float64[] for _ in 1:2, _ in ms]
-    gl1 = zeros(length(ms)); truth = zeros(length(ms))
+    est = [Float64[] for _ in 1:2, _ in ms]
+    sd = [Float64[] for _ in 1:2, _ in ms]
+    gl1 = zeros(length(ms))
+    truth = zeros(length(ms))
     for _ in 1:R
         x = [σ[i] .* noise_gen(PhaseData, N, 1.0; h=Dict(α => 1.0), rng=rng).x for i in 1:3]
         d(i, j) = PhaseData(x[i] .- x[j], 1.0)
         h = ncornered_hat(adev(d(1, 2), ms), adev(d(2, 3), ms), adev(d(3, 1), ms))[2]
         g = groslambert(d(1, 2), d(2, 3), d(3, 1), ms)[2]
         for (e, r) in enumerate((h, g)), k in eachindex(ms)
-            push!(est[e, k], r.dev[k]^2); push!(sd[e, k], r.dev[k]^2 * sqrt(2 / r.edf[k]))
+            push!(est[e, k], r.dev[k]^2)
+            push!(sd[e, k], r.dev[k]^2 * sqrt(2 / r.edf[k]))
         end
         gl1 .+= g.dev .^ 2 ./ R
         truth .+= adev(PhaseData(x[2], 1.0), ms; ci=false).dev .^ 2 ./ R
@@ -102,8 +105,14 @@ end
             @test r.neff == min.(a12.neff, a13.neff, a23.neff)
         end
         # Matrix form, upper or lower triangle, agrees exactly.
-        P = Matrix{StabilityResult}(undef, 3, 3); P[1, 2] = a12; P[1, 3] = a13; P[2, 3] = a23
-        Q = Matrix{StabilityResult}(undef, 3, 3); Q[2, 1] = a12; Q[3, 1] = a13; Q[3, 2] = a23
+        P = Matrix{StabilityResult}(undef, 3, 3)
+        P[1, 2] = a12
+        P[1, 3] = a13
+        P[2, 3] = a23
+        Q = Matrix{StabilityResult}(undef, 3, 3)
+        Q[2, 1] = a12
+        Q[3, 1] = a13
+        Q[3, 2] = a23
         @test all(isequal(a.dev, b.dev) for (a, b) in zip(clocks, ncornered_hat(P)))
         @test isequal(ncornered_hat(Q)[1].dev, clocks[1].dev)
         # Recovered deviation tracks the truth at the well-populated short τ end.
@@ -144,9 +153,12 @@ end
     @testset "argument validation" begin
         good = _nch_mk([1.0, 2.0])
         @test_throws ArgumentError ncornered_hat(Matrix{StabilityResult}(undef, 3, 4))
-        P2 = Matrix{StabilityResult}(undef, 2, 2); P2[1, 2] = good
+        P2 = Matrix{StabilityResult}(undef, 2, 2)
+        P2[1, 2] = good
         @test_throws ArgumentError ncornered_hat(P2)
-        P = Matrix{StabilityResult}(undef, 3, 3); P[1, 2] = good; P[1, 3] = good
+        P = Matrix{StabilityResult}(undef, 3, 3)
+        P[1, 2] = good
+        P[1, 3] = good
         @test_throws ArgumentError ncornered_hat(P)                        # (2,3) missing
         P[2, 3] = _nch_mk([1.0, 2.0]; kind = :hdev)
         @test_throws ArgumentError ncornered_hat(P)                        # mixed type
@@ -173,7 +185,9 @@ end
     d(i, j) = PhaseData(x[i] .- x[j], 1.0)
     g3 = groslambert(d(1, 2), d(2, 3), d(3, 1), [1, 2, 4])
     P = Matrix{PhaseData}(undef, 3, 3)
-    P[1, 2] = d(1, 2); P[3, 2] = d(3, 2); P[1, 3] = d(1, 3)   # mixed orientation
+    P[1, 2] = d(1, 2)
+    P[3, 2] = d(3, 2)   # mixed orientation
+    P[1, 3] = d(1, 3)
     @test all(groslambert(P, [1, 2, 4])[i].dev ≈ g3[i].dev for i in 1:3)
     P[1, 1] = PhaseData(zeros(16), 1.0)                         # ignored, also for the grid
     @test groslambert(P)[1].tau == groslambert(d(1, 2), d(2, 3), d(3, 1))[1].tau
@@ -203,12 +217,15 @@ end
         W[i, j] = PhaseData(z[i] .- z[j], 1.0)
     end
     @test groslambert(W, [1]; weighted=true)[1].dev[1] ≈ adev(PhaseData(z[1], 1.0), [1]; ci=false).dev[1] rtol=0.15
-    @test groslambert(W, [4, 1]; weighted=true)[1].dev == reverse(groslambert(W, [1, 4]; weighted=true)[1].dev)   # the order of τ does not matter
+    # The order of τ does not matter.
+    @test groslambert(W, [4, 1]; weighted=true)[1].dev ==
+          reverse(groslambert(W, [1, 4]; weighted=true)[1].dev)
     # Missing samples: a term that reads one is left out. One missing reading
     # of clock 1 costs each of its records three terms, so its own couples
     # lose three each and two of the three couples of another clock; records
     # that begin late give what the records cut to their readings give.
-    y = copy(x[1]); y[700] = NaN
+    y = copy(x[1])
+    y[700] = NaN
     for j in 2:4
         Q[1, j] = PhaseData(y .- x[j], 1.0)
     end
@@ -221,7 +238,8 @@ end
     gc = groslambert(cut(1, 2), cut(2, 3), cut(3, 1), [1, 2, 4])
     @test all(gl[i].dev ≈ gc[i].dev && gl[i].edf ≈ gc[i].edf && gl[i].neff == gc[i].neff for i in 1:3)
     @test_throws ArgumentError groslambert(late(1, 2), late(2, 3), late(3, 1), [1]; interval=:klts)
-    P2 = Matrix{PhaseData}(undef, 2, 2); P2[1, 2] = d(1, 2)
+    P2 = Matrix{PhaseData}(undef, 2, 2)
+    P2[1, 2] = d(1, 2)
     @test_throws ArgumentError groslambert(P2, [1])
     @test_throws ArgumentError groslambert(d(1, 2), d(2, 3), PhaseData(x[3][1:100], 1.0), [1])
     # KLTS: the χ² interval for the dominant clock; a lower bound of 0 for the
@@ -242,7 +260,8 @@ end
     # one for a negative covariance; the closure-noise deviation; the EDF) and
     # its KLTS 97.7 % bounds, with the lower bound of the noisiest clock.
     function st(g, noise, ν)
-        a, b, c = (sign(v) * v^2 for v in g); vN = noise^2
+        a, b, c = (sign(v) * v^2 for v in g)
+        vN = noise^2
         S = [a+b+vN -b -a; -b b+c+vN -c; -a -c c+a+vN]
         q, zero_lower = SigmaTau._klts(S, vN, ν, (0.023, 0.977))
         return sqrt.(q), zero_lower

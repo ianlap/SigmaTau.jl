@@ -1,3 +1,5 @@
+# test/io/detrend.jl — detrend methods, gap preservation, and argument validation.
+
 @testset "detrend" begin
     Random.seed!(20260510)
 
@@ -13,8 +15,10 @@
         # After OLS detrend, both the residual mean and the residual best-fit
         # slope must be zero to machine precision.
         ns      = collect(0:N-1)
-        sx      = sum(ns); sxx = sum(abs2, ns)
-        sy      = sum(pd_d.x); sxy = sum(ns .* pd_d.x)
+        sx      = sum(ns)
+        sxx     = sum(abs2, ns)
+        sy      = sum(pd_d.x)
+        sxy     = sum(ns .* pd_d.x)
         slope   = (N * sxy - sx * sy) / (N * sxx - sx * sx)
         @test abs(sum(pd_d.x) / N) < 1e-12
         @test abs(slope) < 1e-15

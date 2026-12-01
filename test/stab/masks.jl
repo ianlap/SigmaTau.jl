@@ -1,3 +1,5 @@
+# masks.jl — ITU-T telecom MTIE/TDEV mask breakpoints and mask_check validation.
+
 @testset "telecom masks" begin
     # Breakpoints from the recommendations' tables, in ns.
     ns(m, s, τ) = telecom_mask(m, s, τ) * 1e9
@@ -16,7 +18,8 @@
     @test ns(:G8272_PRTC_A, :mtie, 273.0) ≈ 100.075 && ns(:G8272_PRTC_A, :mtie, 1e5) ≈ 100
     @test ns(:G8272_PRTC_B, :mtie, 54.5) ≈ 39.9875 && ns(:G8272_PRTC_B, :mtie, 1e5) ≈ 40
     @test ns(:G8272_PRTC_A, :tdev, 500.0) ≈ 15 && ns(:G8272_PRTC_B, :tdev, 500.0) ≈ 5
-    @test ns(:G8272_1, :mtie, 100.0) ≈ 15.004 && ns(:G8272_1, :mtie, 4e5) ≈ 30 && ns(:G8272_1, :tdev, 6e4) ≈ 3.33333e-5 * 6e4
+    @test ns(:G8272_1, :mtie, 100.0) ≈ 15.004 && ns(:G8272_1, :mtie, 4e5) ≈ 30 &&
+          ns(:G8272_1, :tdev, 6e4) ≈ 3.33333e-5 * 6e4
     # τ < 10 000 s in G.811 and for PRTC-A, τ ≤ 10 000 s at the G.823 PRC interface.
     @test isnan(ns(:G811, :tdev, 1e4)) && isnan(ns(:G8272_PRTC_A, :tdev, 1e4)) && ns(:G823_PRC, :tdev, 1e4) ≈ 30
     @test isnan(ns(:G8272_PRTC_B, :tdev, 1e5)) && isnan(ns(:G8272_1, :tdev, 1e6)) && ns(:G8272_1, :tdev, 999_999.0) ≈ 10
@@ -29,6 +32,7 @@
     @test c.pass && c.margin > 3 && length(c.limit) == length(c.tau)
     @test !mask_check(tdev(PhaseData(10 .* x, 1 / 30); ci=false), :G8262_opt1).pass
     @test mask_check(mtie(PhaseData(10 .* x, 1 / 30)), :G811).margin < 1   # ~80 ns p-p > 25 ns
-    @test mask_check(mtie(PhaseData(x, 1 / 30)), :G8272_PRTC_B).pass && !mask_check(mtie(PhaseData(10 .* x, 1 / 30)), :G8272_PRTC_A).pass
+    @test mask_check(mtie(PhaseData(x, 1 / 30)), :G8272_PRTC_B).pass &&
+          !mask_check(mtie(PhaseData(10 .* x, 1 / 30)), :G8272_PRTC_A).pass
     @test_throws ArgumentError mask_check(adev(PhaseData(x, 1.0)), :G811)
 end

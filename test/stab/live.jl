@@ -72,7 +72,8 @@ using SigmaTau
         sock = Sockets.connect(port)
         scpi = InstrumentSource(sock; query="READ?")
         @test [read_reading(scpi) for _ in 1:3] == [0.25, 0.5, 0.75]
-        close(sock); close(server)
+        close(sock)
+        close(server)
         @test fetch(replies) == 3
     end
 
