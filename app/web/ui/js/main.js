@@ -21,7 +21,7 @@ import { openHelpMenu } from "./helpmenu.js";
 import { buildReport } from "./report.js";
 import { sessionText, parseSession, applySession, isSession } from "./session.js";
 import { loadPlotly, css } from "./plot.js";
-import { thousands, num, duration, interval, hertz, share, FILL_TESTED, escapeHtml as h } from "./format.js";
+import { thousands, num, duration, interval, hertz, share, FILL_TESTED, formatTable, escapeHtml as h } from "./format.js";
 
 const PAGES = { data, synthesis, stability, spectrum, dynamic: dynamicPage, holdover, steering, ensemble, live, help };
 const ORDER = [...document.querySelectorAll(".tabs a")].map((a) => a.dataset.page);   // the keys 1 to 9 follow the tabs
@@ -431,7 +431,8 @@ exportBtn.addEventListener("click", () => {
 // A page with no results of its own (Data, Synthesis, Live, Help) has none.
 function nameResults() {
   const r = page?.results?.();
-  for (const [kind, fmt] of [["tsv", "TSV"], ["json", "JSON"]]) {
+  const delimLabel = state.delim === "csv" ? "CSV" : "TSV";
+  for (const [kind, fmt] of [["tsv", delimLabel], ["json", "JSON"]]) {
     const b = exportMenu.querySelector(`[data-export=${kind}]`);
     b.textContent = `${r?.what ?? "Results"} as ${fmt}`;
     b.disabled = !r;
@@ -475,7 +476,25 @@ exportMenu.addEventListener("click", async (e) => {
     if (!r) return;
     if (!r.rows.length) return ctx.status("warn", r.none ?? "Nothing to export on this page yet.");
     if (kind === "json") saveFile(`sigmatau-${r.file}.json`, new Blob([JSON.stringify(r.json, null, 2)], { type: "application/json" }));
-    else saveFile(`sigmatau-${r.file}.tsv`, new Blob([[r.columns, ...r.rows].map((row) => row.map((v) => v ?? "").join("\t")).join("\n") + "\n"], { type: "text/tab-separated-values" }));
+    else {
+      const delim = state.delim === "csv" ? "csv" : "tsv";
+      const mime = delim === "csv" ? "text/csv" : "text/tab-separated-values";
+      saveFile(`sigmatau-${r.file}.${delim}`, new Blob([formatTable(r.columns, r.rows, delim)], { type: mime }));
+    }
+  }
+});
+
+// One-click copy of the active page's result table in the chosen delimiter (TSV or CSV).
+document.addEventListener("click", async (e) => {
+  if (!e.target.closest?.("[data-copy-results]")) return;
+  const r = page?.results?.();
+  if (!r || !r.rows.length) { ctx.status("warn", r?.none ?? "Nothing to copy on this page yet."); return; }
+  const delim = state.delim === "csv" ? "csv" : "tsv";
+  try {
+    await navigator.clipboard.writeText(formatTable(r.columns, r.rows, delim));
+    ctx.status("good", `Copied ${r.what.toLowerCase()} as ${delim.toUpperCase()} (${r.rows.length} rows).`);
+  } catch {
+    ctx.status("error", "Could not copy to the clipboard.");
   }
 });
 

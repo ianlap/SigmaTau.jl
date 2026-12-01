@@ -69,6 +69,7 @@ function options() {
       <span class="muted">–</span><input type="number" min="0" step="any" placeholder="max" data-opt="tauMax" value="${state.tauMax ?? ""}" aria-label="Largest τ in seconds"></span></div>
     <label class="opt" title="Bias correction of TOTDEV, MTOTDEV, HTOTDEV, MHTOTDEV, TTOTDEV and Thêo1 for the identified noise type: exact, the published tables only, what Stable32 applies to each, or none"><span>Bias correction</span><select class="wide" data-opt="bias">${BIASES.map(([v, l]) => `<option value="${v}" ${v === state.bias ? "selected" : ""}>${l}</option>`).join("")}</select></label>
     <label class="opt" title="Noise type that sets the intervals and the bias factors: identified at each τ, the strongest term of the power-law model fitted to MHDEV, or one type you state for every τ"><span>Noise type</span><select class="wide" data-opt="noise">${NOISES.map(([v, l]) => `<option value="${v}" ${v === state.noise ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="opt" title="Default delimiter for copied and exported result tables"><span>Table delimiter</span><select class="wide" data-opt="delim"><option value="tsv" ${state.delim === "tsv" ? "selected" : ""}>TSV (tab)</option><option value="csv" ${state.delim === "csv" ? "selected" : ""}>CSV (comma)</option></select></label>
   </div>`;
 }
 
@@ -167,6 +168,7 @@ function onChange(e) {
     if (opt === "ci") { s.ci = v; markStale(s, "inputs"); }
     if (opt === "bias" || opt === "noise") { s[opt] = v; markStale(s, "inputs"); }
     if (opt === "tauMin" || opt === "tauMax") { s[opt] = Number(v) > 0 ? Number(v) : null; markStale(s, "inputs"); }
+    if (opt === "delim") { s.delim = v === "csv" ? "csv" : "tsv"; try { localStorage.setItem("sigmatau-delimiter", s.delim); } catch {} }
   });
   // A typed value changes as the field is left: redraw once the focus has moved on.
   if (e.target.type === "number") setTimeout(apply);

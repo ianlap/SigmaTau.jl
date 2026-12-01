@@ -2,9 +2,12 @@
 // `state` directly and changes it through update(); listeners re-render.
 
 const listeners = new Set();
+let savedDelim = "tsv";
+try { if (localStorage.getItem("sigmatau-delimiter") === "csv") savedDelim = "csv"; } catch {}
 
 export const state = {
   page: "stability",
+  delim: savedDelim,       // default table delimiter for copy/export: "tsv" | "csv"
   core: { ok: false, name: null },
   clocks: [],              // see newClock()
   activeClock: null,       // id of the clock the Data page shows

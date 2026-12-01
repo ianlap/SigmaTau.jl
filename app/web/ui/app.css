@@ -190,11 +190,14 @@ button.row-main { flex: 1; align-self: stretch; padding: 0; border: 0; backgroun
 .side-card { width: 360px; flex: none; display: flex; flex-direction: column; overflow: hidden; }
 .card-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; gap: 10px; }
 .card-head select { height: 30px; }
+.head-acts { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .tbl { font-family: var(--font-mono); font-size: 11.5px; display: flex; flex-direction: column; overflow: auto; min-height: 0; }
 .tbl-row { display: grid; padding: 6px 16px; align-items: center; }
 .tbl-head { padding: 7px 16px; background: var(--table-head); font-family: var(--font-sans); font-size: 11px; font-weight: 600; color: var(--ink-2); position: sticky; top: 0; }
 .tbl-body:nth-child(even) { background: var(--table-zebra); }
 .tbl-body:hover { background: var(--accent-soft); }
+.per-tau .tbl-body { cursor: pointer; }
+.per-tau .tbl-body.selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .per-tau .tbl-row { grid-template-columns: 52px 1fr 64px 70px; }
 .badge { justify-self: start; font-family: var(--font-sans); font-size: 10.5px; padding: 1px 8px; border: 1px solid var(--line-strong); border-radius: 9px; }
 .model-box { border-top: 1px solid var(--line-soft); padding: 10px 16px 12px; font-size: 11.5px; }
@@ -374,12 +377,13 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .spec-card { padding-top: 14px; }
 .spec-note { margin: 0; }
 .spec-note:empty { display: none; }
+.spec-run { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .plot-card .card-row { display: flex; justify-content: space-between; align-items: baseline; }
 
 /* ── Dynamic ── */
 .dyn-area { flex: 1; min-height: 0; display: flex; gap: 14px; }
 .dyn-area > .card { flex: 1; }
-.dyn-grid { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(150px, 1fr)); gap: 14px; overflow-x: auto; }
+.dyn-grid { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(var(--cols, var(--n)), minmax(200px, 1fr)); grid-auto-rows: minmax(220px, 1fr); gap: 14px; overflow-y: auto; overflow-x: hidden; align-content: start; }
 .dyn-card { display: flex; flex-direction: column; padding: 14px 12px 6px; min-width: 0; min-height: 0; position: relative; }
 .dyn-card h3 { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .dyn-card .plot { flex: 1; min-height: 0; }
@@ -446,7 +450,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 
 /* Dynamic: σ(t) at one τ across clocks */
 .dyn-multi { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
-.dyn-row { flex: 1; min-height: 260px; display: flex; gap: 14px; }
+.dyn-row { flex: 1; min-height: 260px; overflow: hidden; display: flex; gap: 14px; }
 .dyn-slice { flex: none; padding: 14px 16px 6px; }
 .dyn-slice .grow-right { margin-left: auto; }
 .dyn-slice.waiting { opacity: 0.55; }
@@ -495,7 +499,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .ens-table .cross-tbl .tbl-row { grid-template-columns: 0.8fr 1fr 1fr 1fr; }
 .seg.ens-view { align-self: stretch; display: flex; min-width: 0; }
 .ens-view button { flex: 1 1 auto; min-width: 0; height: auto; min-height: 28px; padding: 2px 3px; white-space: normal; line-height: 1.2; }   /* three names in the panel's column; a narrower one wraps them */
-.ens-table .card-row { padding: 14px 16px 8px; }
+.ens-table .card-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 16px 8px; }
 .ens-note { padding: 8px 16px 14px; }
 .ens-warn { color: var(--warn); }
 

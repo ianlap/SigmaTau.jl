@@ -25,7 +25,7 @@ const MASKS = MASK_GROUPS.flatMap(([, masks]) => masks);
 const AXES = { sigma_y: "Frequency σ<sub>y</sub>(τ)", sigma_x: "Time σ<sub>x</sub>(τ)" };
 const Y_TITLE = { sigma_y: "σ<sub>y</sub>(τ)", sigma_x: "σ<sub>x</sub>(τ) (s)" };
 
-let root, plotEl, Plotly, clickBound = false;
+let root, plotEl, Plotly, clickBound = false, selectedTau = null;
 
 export function mount(el, ctx) {
   root = el;
@@ -60,6 +60,12 @@ export function mount(el, ctx) {
     if (act) editModel(act, ctx);
     const un = e.target.closest("[data-unpin]")?.dataset.unpin;
     if (un) update((s) => { s.pins = s.pins.filter((p) => p.id !== Number(un)); });
+    const row = e.target.closest(".per-tau .tbl-body[data-tau]");
+    if (row) {
+      const t = Number(row.dataset.tau);
+      selectedTau = selectedTau !== null && sameTau(selectedTau, t) ? null : t;
+      refresh();
+    }
   });
   root.addEventListener("change", (e) => {
     const tog = e.target.dataset.tog;
@@ -290,21 +296,32 @@ export function figure(clocks, devs, axis = state.axis) {
 
 function draw(clocks, devs) {
   const { data, layout } = figure(clocks, devs);
-  if (multi() && state.compareTau) {
+  const markTau = multi() ? state.compareTau : selectedTau;
+  if (markTau) {
     const accent = css("--accent");
-    layout.shapes.push({ type: "line", xref: "x", yref: "paper", x0: state.compareTau, x1: state.compareTau, y0: 0, y1: 1, line: { color: accent, width: 1.2, dash: "dash" } });
-    layout.annotations.push({ xref: "x", yref: "paper", x: Math.log10(state.compareTau), y: 1, xanchor: "left", yanchor: "top", showarrow: false, text: `τ = ${num(state.compareTau, 4)} s`, font: { color: accent, size: 11.5 } });
+    layout.shapes.push({ type: "line", xref: "x", yref: "paper", x0: markTau, x1: markTau, y0: 0, y1: 1, line: { color: accent, width: 1.2, dash: "dash" } });
+    layout.annotations.push({ xref: "x", yref: "paper", x: Math.log10(markTau), y: 1, xanchor: "left", yanchor: "top", showarrow: false, text: `τ = ${num(markTau, 4)} s`, font: { color: accent, size: 11.5 } });
   }
   Plotly.react(plotEl, data, layout, CONFIG);
   if (!clickBound) {
     clickBound = true;
     plotEl.on("plotly_click", (ev) => {
-      if (!multi()) return;
       const x = ev.points?.[0]?.x;
-      const taus = compareTaus(visibleClocks(), devsOnAxis());
-      if (!Number.isFinite(x) || !taus.length) return;
+      if (!Number.isFinite(x)) return;
+      if (multi()) {
+        const taus = compareTaus(visibleClocks(), devsOnAxis());
+        if (!taus.length) return;
+        const best = taus.reduce((a, b) => (Math.abs(Math.log(b / x)) < Math.abs(Math.log(a / x)) ? b : a));
+        update((s) => { s.compareTau = best; });
+        return;
+      }
+      const c = visibleClocks().find((k) => k.result);
+      const taus = c ? resultOf(c, state.tableDev)?.tau ?? [] : [];
+      if (!taus.length) return;
       const best = taus.reduce((a, b) => (Math.abs(Math.log(b / x)) < Math.abs(Math.log(a / x)) ? b : a));
-      update((s) => { s.compareTau = best; });
+      selectedTau = selectedTau !== null && sameTau(selectedTau, best) ? null : best;
+      refresh();
+      root.querySelector(".per-tau .tbl-body.selected")?.scrollIntoView({ block: "nearest" });
     });
   }
 }
@@ -439,19 +456,23 @@ function renderTable(clocks, devs) {
   const c = withResult[0];
   if (!devs.includes(state.tableDev)) state.tableDev = devs[0];
   const r = resultOf(c, state.tableDev);
+  if (selectedTau !== null && !(r?.tau ?? []).some((t) => sameTau(t, selectedTau))) selectedTau = null;
+  const delimLabel = state.delim === "csv" ? "CSV" : "TSV";
   const rows = (r?.tau ?? []).map((t, i) => {
     const tip = r.below ? tableTip(r, i, c.record.table.band[1])
       : r.ci_lo.length ? `${sci(r.ci_lo[i], 4)} … ${sci(r.ci_hi[i], 4)} (${(state.confidence * 100).toFixed(1)} %), n_eff ${r.neff[i] ?? "–"}` : `n_eff ${r.neff[i] ?? "–"}`;
-    return `<div class="tbl-row tbl-body" title="${tip}"><span>${num(t, 5)}</span><span>${sci(r.sigma[i])}</span><span>${r.edf.length ? num(r.edf[i], 4) : "–"}</span>${r.noise[i] ? `<span class="badge" title="${noiseTitle(r.noise[i])}">${r.noise[i]}</span>` : "<span></span>"}</div>`;
+    const sel = selectedTau !== null && sameTau(t, selectedTau) ? " selected" : "";
+    return `<div class="tbl-row tbl-body${sel}" data-tau="${t}" title="${tip}"><span>${num(t, 5)}</span><span>${sci(r.sigma[i])}</span><span>${r.edf.length ? num(r.edf[i], 4) : "–"}</span>${r.noise[i] ? `<span class="badge" title="${noiseTitle(r.noise[i])}">${r.noise[i]}</span>` : "<span></span>"}</div>`;
   }).join("");
   box.className = "card side-card per-tau";
   box.innerHTML = `
     <div class="card-head"><h2>Per-τ results</h2>
-      <select data-ref="table-dev" aria-label="Estimator">${devs.map((d) => `<option value="${d}" ${d === state.tableDev ? "selected" : ""}>${label(d)}</option>`).join("")}</select></div>
+      <span class="head-acts"><select data-ref="table-dev" aria-label="Estimator">${devs.map((d) => `<option value="${d}" ${d === state.tableDev ? "selected" : ""}>${label(d)}</option>`).join("")}</select>
+      <button class="btn btn-sm" type="button" data-copy-results title="Copy table as ${delimLabel}">Copy</button></span></div>
     <div class="tbl"><div class="tbl-row tbl-head"><span>τ (s)</span><span>σ</span><span>EDF</span><span>noise</span></div>${rows || `<div class="tbl-row muted">No result for ${label(state.tableDev)}.</div>`}</div>
     ${state.axis === "sigma_x" ? maskBox(c, devs) : ""}
     ${state.fit ? modelBox(c) : ""}
-    <div class="card-foot">Hover a row for its confidence interval. Every value is in the TSV and JSON exports.</div>`;
+    <div class="card-foot">Click a row or plot point to highlight τ. Hover a row for its confidence interval.</div>`;
 }
 
 // The power-law model on MHDEV: the h_α it found and the ADEV it gives at
@@ -531,9 +552,11 @@ function renderCompare(box, clocks, devs) {
   }));
   box.className = "card side-card cmp";
   box.style.setProperty("--ncols", cols.length);
+  const delimLabel = state.delim === "csv" ? "CSV" : "TSV";
   box.innerHTML = `
     <div class="card-head"><h2>Compare at τ</h2>
-      <select data-ref="cmp-tau" aria-label="τ">${taus.map((t) => `<option value="${t}" ${sameTau(t, state.compareTau) ? "selected" : ""}>${num(t, 4)} s</option>`).join("")}</select></div>
+      <span class="head-acts"><select data-ref="cmp-tau" aria-label="τ">${taus.map((t) => `<option value="${t}" ${sameTau(t, state.compareTau) ? "selected" : ""}>${num(t, 4)} s</option>`).join("")}</select>
+      <button class="btn btn-sm" type="button" data-copy-results title="Copy table as ${delimLabel}">Copy</button></span></div>
     <div class="tbl">
       <div class="tbl-row tbl-head"><span>Clock</span>${cols.map((d) => `<span>${label(d)}</span>`).join("")}</div>
       ${clocks.map((c) => `<div class="tbl-row"><span class="name"><span class="clock-dot" style="background:${seriesColor(c.slot)};width:9px;height:9px"></span>${h(c.name)}</span>${cols.map((d) => {

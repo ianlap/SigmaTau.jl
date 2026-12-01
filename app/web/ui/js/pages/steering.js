@@ -104,7 +104,7 @@ function renderSide(box, clocks) {
   if (!clocks.length) return;
   if (clocks.length > 1) {
     box.className = "card side-card hold-cmp";
-    box.innerHTML = `<div class="card-head"><h2>Steered clocks</h2></div>
+    box.innerHTML = `<div class="card-head"><h2>Steered clocks</h2><button class="btn btn-sm" type="button" data-copy-results title="Copy table as ${state.delim === "csv" ? "CSV" : "TSV"}">Copy</button></div>
       <div class="tbl"><div class="tbl-row tbl-head"><span>Clock</span><span>Phase RMS</span><span>Steer RMS</span></div>
       ${clocks.map((c) => `<div class="tbl-row tbl-body"><span class="name"><span class="clock-dot" style="background:${seriesColor(c.slot)}"></span>${h(c.name)}</span>
         <span>${sci(c.steer.phase_rms, 3)} s</span><span>${sci(c.steer.steers_rms, 3)}</span></div>`).join("")}</div>`;
@@ -116,7 +116,7 @@ function renderSide(box, clocks) {
   const kv = (name, value, title = "") => `<div class="kv" ${title ? `title="${title}"` : ""}><span>${name}</span><span class="mono">${value}</span></div>`;
   const both = (measured, predicted, unit) => `${sci(measured, 3)}${unit}${p ? ` <span class="muted">(${sci(predicted, 3)})</span>` : ""}`;
   box.className = "card side-card steer-card";
-  box.innerHTML = `<div class="card-head"><h2>Steering loop</h2></div>
+  box.innerHTML = `<div class="card-head"><h2>Steering loop</h2><button class="btn btn-sm" type="button" data-copy-results title="Copy table as ${state.delim === "csv" ? "CSV" : "TSV"}">Copy</button></div>
     <div class="cell-kv">
       ${kv("Phase gain", `${sci(g.phase, 4)} s⁻¹`, "Frequency steer per second of estimated phase")}
       ${kv("Frequency gain", num(g.frequency, 4), "Share of the estimated frequency taken out at each steer")}

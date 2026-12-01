@@ -340,7 +340,8 @@ function refreshHat(r, req) {
   root.querySelector(".ens-weights").hidden = true;
   const tau = col(res.clocks[0], "tau"), resolved = (c) => c.points.filter((p) => p.dev !== null).length;
   const first = (p) => (p.dev === null && p.ci_upper !== null ? `&lt; ${sci(p.ci_upper, 3)}` : sci(p.dev, 3));
-  root.querySelector("[data-ref=table]").innerHTML = `<div class="card-row"><h2>Clocks</h2></div>
+  const copyBtn = () => `<button class="btn btn-sm" type="button" data-copy-results title="Copy table as ${state.delim === "csv" ? "CSV" : "TSV"}">Copy</button>`;
+  root.querySelector("[data-ref=table]").innerHTML = `<div class="card-row"><h2>Clocks</h2>${copyBtn()}</div>
     <div class="tbl hat-tbl"><div class="tbl-row tbl-head"><span>Clock</span><span>${e.label} at ${num(tau[0], 4)} s</span><span>Resolved</span></div>
     ${res.clocks.map((c, i) => `<div class="tbl-row tbl-body"><span class="ens-name"><span class="clock-dot" style="background:${color(i)}"></span>${h(names[i])}</span>
       <span>${first(c.points[0])}</span><span>${resolved(c)} of ${tau.length} τ</span></div>`).join("")}</div>
@@ -388,7 +389,7 @@ function refreshCross(r, { a, b }) {
   wcard.hidden = false;
   root.querySelector("[data-ref=title2]").innerHTML = "Cross-spectrum S<sub>y</sub>(f)";
   const row = (i) => `<div class="tbl-row tbl-body"><span>${num(x.tau[i], 4)}</span><span>${x.covar[i] > 0 ? sci(x.dev[i], 3) : "–"}</span><span>${sci(x.dev_a[i], 3)}</span><span>${sci(x.dev_b[i], 3)}</span></div>`;
-  root.querySelector("[data-ref=table]").innerHTML = `<div class="card-row"><h2>Per-τ results</h2></div>
+  root.querySelector("[data-ref=table]").innerHTML = `<div class="card-row"><h2>Per-τ results</h2><button class="btn btn-sm" type="button" data-copy-results title="Copy table as ${state.delim === "csv" ? "CSV" : "TSV"}">Copy</button></div>
     <div class="tbl cross-tbl"><div class="tbl-row tbl-head"><span>τ (s)</span><span>Cross</span><span>A</span><span>B</span></div>${x.tau.map((_, i) => row(i)).join("")}</div>
     ${filledNote(r.record.n, a, b)}<p class="muted small ens-note">The device is resolved at ${resolved} of ${x.tau.length} τ, where the covariance is above its uncertainty. Elsewhere the channels' own noise dominates. The cross-spectrum averages ${sp.nseg} segments of ${sp.nperseg} samples; its floor is the residual of the noise the channels do not share.</p>`;
   if (!Plotly) return;
@@ -451,7 +452,7 @@ export function refresh() {
   // A Kalman scale shows the white FM of each clock's model; a fit without any takes nearly all of the weight.
   const fitted = r.models, bare = (r.fitted ? fitted : []).flatMap((m, i) => (m.q1 === 0 && m.flicker_fm === 0 ? [names[i]] : []));
   const unresolved = bare.length ? `The fit finds no white FM in ${bare.map(h).join(", ")}: the record does not resolve ${bare.length > 1 ? "them" : "it"}, and the scale follows ${bare.length > 1 ? "them" : "it"}. AT1 takes no model. ` : "";
-  table.innerHTML = `<div class="card-row"><h2>Clocks</h2></div>
+  table.innerHTML = `<div class="card-row"><h2>Clocks</h2><button class="btn btn-sm" type="button" data-copy-results title="Copy table as ${state.delim === "csv" ? "CSV" : "TSV"}">Copy</button></div>
     <div class="tbl${fitted ? " fitted" : ""}"><div class="tbl-row tbl-head"><span>Clock</span><span>Weight</span><span>Mean</span><span>RMS error</span>${fitted ? "<span>White FM</span>" : ""}</div>
     ${names.map((n, i) => `<div class="tbl-row tbl-body"><span class="ens-name"><span class="clock-dot" style="background:${color(i)}"></span>${h(n)}</span>
       <span>${weight(r.weight[i])}</span><span>${weight(r.weight_mean[i])}</span><span>${sci(r.error_rms[i], 2)} s</span>${fitted ? `<span>${sci(fitted[i].q1, 2)}</span>` : ""}</div>`).join("")}</div>

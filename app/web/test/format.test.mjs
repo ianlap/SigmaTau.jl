@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-const { inWords, startText, duration, interval, timeAxisUnit, sciHtml, hertz } = await import("../ui/js/format.js");
+const { inWords, startText, duration, interval, timeAxisUnit, sciHtml, hertz, formatTable } = await import("../ui/js/format.js");
 
 test("the core's refusals are said without flags and function names", () => {
   assert.equal(inWords("--algorithm greenhall fits a model per clock and needs three or more clocks"), "Greenhall fits a model to each clock and needs three or more clocks.");
@@ -41,4 +41,11 @@ test("a long record is told in days and years, a sample interval in seconds up t
 
 test("a frequency is said in its unit", () => {
   assert.deepEqual([10e6, 1e5, 2.5e9, 1, 0.01, 0].map(hertz), ["10 MHz", "100 kHz", "2.5 GHz", "1 Hz", "0.01 Hz", "–"]);
+});
+
+test("tables format as TSV or RFC 4180 CSV", () => {
+  const cols = ["clock", "tau_s", "sigma"];
+  const rows = [["Clock A, 1", 1, 1e-12], ['"B"', 2, null]];
+  assert.equal(formatTable(cols, rows, "tsv"), "clock\ttau_s\tsigma\nClock A, 1\t1\t1e-12\n\"B\"\t2\t\n");
+  assert.equal(formatTable(cols, rows, "csv"), 'clock,tau_s,sigma\n"Clock A, 1",1,1e-12\n"""B""",2,\n');
 });

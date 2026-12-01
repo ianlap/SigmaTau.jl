@@ -87,3 +87,13 @@ export function startText(iso) {
   const frac = String(us % 1e6).padStart(6, "0").replace(/0+$/, "");
   return `${t}${frac ? `.${frac}` : ""}${m[4]}`;
 }
+
+// Format a table of columns and rows as TSV (default) or RFC 4180 CSV.
+export function formatTable(columns, rows, delim = "tsv") {
+  const sep = delim === "csv" ? "," : "\t";
+  const cell = (v) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return delim === "csv" && /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [columns, ...rows].map((row) => row.map(cell).join(sep)).join("\n") + "\n";
+}

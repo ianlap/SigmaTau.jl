@@ -223,7 +223,8 @@ export function refresh() {
   const ids = clocks.map((c) => c.id).join(",");
   if (area.dataset.ids !== ids) {
     area.dataset.ids = ids;
-    area.innerHTML = `<div class="dyn-multi"><p class="dyn-note muted small" data-ref="dyn-note" hidden></p><div class="dyn-row"><div class="dyn-grid" style="--n:${clocks.length}">${clocks.map((c) => `
+    const cols = clocks.length <= 3 ? clocks.length : clocks.length === 4 ? 2 : 3;
+    area.innerHTML = `<div class="dyn-multi"><p class="dyn-note muted small" data-ref="dyn-note" hidden></p><div class="dyn-row"><div class="dyn-grid" style="--n:${clocks.length};--cols:${cols}">${clocks.map((c) => `
       <div class="card dyn-card" data-clock="${c.id}"><h3><span class="clock-dot" style="background:${seriesColor(c.slot)}"></span>${h(c.name)}</h3>
         <div class="plot"></div><div class="empty" hidden></div></div>`).join("")}</div>
       <div class="dyn-scale"><div class="plot" data-ref="scale"></div></div></div>

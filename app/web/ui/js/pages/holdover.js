@@ -115,7 +115,7 @@ function renderSide(box, clocks) {
   if (!clocks.length) return;
   if (clocks.length > 1) {
     box.className = "card side-card hold-card hold-cmp";
-    box.innerHTML = `<div class="card-head"><h2>Time within the limit</h2></div>
+    box.innerHTML = `<div class="card-head"><h2>Time within the limit</h2><button class="btn btn-sm" type="button" data-copy-results title="Copy table as ${state.delim === "csv" ? "CSV" : "TSV"}">Copy</button></div>
       <div class="tbl"><div class="tbl-row tbl-head"><span>Clock</span><span>${pct(state.hold.confidence)} of trials</span><span>RMS at longest τ</span></div>
       ${clocks.map((c) => `<div class="tbl-row tbl-body"><span class="name"><span class="clock-dot" style="background:${seriesColor(c.slot)}"></span>${h(c.name)}</span>
         <span>${limitText(c.holdover)}</span><span>${sci(c.holdover.rms[c.holdover.rms.length - 1], 3)} s</span></div>`).join("")}</div>
@@ -126,7 +126,7 @@ function renderSide(box, clocks) {
   const model = p && !p.error;
   const shares = model ? p.alphas.map((_, j) => [p.noise_types[j], p.budget[j][last] / (p.sigma[last] ** 2)]).filter(([, s]) => s >= 0.005) : [];
   box.className = "card side-card hold-card";
-  box.innerHTML = `<div class="card-head"><h2>Holdover</h2></div>
+  box.innerHTML = `<div class="card-head"><h2>Holdover</h2><button class="btn btn-sm" type="button" data-copy-results title="Copy table as ${state.delim === "csv" ? "CSV" : "TSV"}">Copy</button></div>
     <div class="cell-kv">
       <div class="kv"><span>Training stretch</span><span class="mono">${hd.grow ? `${hd.grow}τ` : duration(hd.train)}</span></div>
       <div class="kv" title="Holdover time at which the error that ${pct(hd.confidence)} of the trials stayed within reaches the limit"><span>Within ${hd.limit === null ? "the limit" : `${sci(hd.limit, 3)} s`} for</span><span class="mono">${limitText(hd)}</span></div>

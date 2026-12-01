@@ -20,7 +20,12 @@ export function controls() {
       <button type="button" data-ctl="phase" data-v="Sx" class="${sp.phase === "Sx" ? "on" : ""}">S<sub>x</sub>(f)</button></div>`;
   const avg = `<select data-ctl="avg" aria-label="Averaging"><option value="log" ${sp.avg === "log" ? "selected" : ""}>Log-binned</option><option value="raw" ${sp.avg === "raw" ? "selected" : ""}>Welch, every bin</option></select>`;
   const guides = `<label class="check" title="Power-law slope guides on both plots (one clock)"><input type="checkbox" data-ctl="guides" ${sp.guides ? "checked" : ""}>Slope guides</label>`;
-  return `<label class="tool-field">Carrier for ℒ(f) ${carrier} Hz</label>${phase}${avg}${multi() ? "" : guides}`;
+  const running = state.run.state === "running";
+  const stale = state.run.stale && state.clocks.some((c) => c.record);
+  const runBtn = !multi() && (running || stale)
+    ? `<button class="btn btn-sm ${running ? "" : "btn-primary"} spec-run" type="button" data-act="run" title="${running ? "Stop the analysis (F5 or Esc)" : "Run the analysis (F5)"}">${stale && !running ? '<span class="stale-dot" aria-hidden="true"></span>' : ""}${running ? "Cancel" : "Run analysis"}</button>`
+    : "";
+  return `<label class="tool-field">Carrier for ℒ(f) ${carrier} Hz</label>${phase}${avg}${multi() ? "" : guides}${runBtn}`;
 }
 
 export function onControl(e) {
