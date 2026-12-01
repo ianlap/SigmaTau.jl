@@ -126,3 +126,40 @@ bias_b1
 bias_b2
 bias_b3
 ```
+
+## Checked examples
+
+These examples are run by `doctest = true`, so the numbers are checked on every docs build.
+
+```jldoctest
+julia> using SigmaTau
+
+julia> using Random
+
+julia> p = noise_gen(PhaseData, 4096, 1.0; sigma1=Dict(:WFM => 1e-12), rng=Xoshiro(1));
+
+julia> adev(p, [1]; ci=false).dev[1] ≈ 1e-12
+true
+```
+
+```jldoctest
+julia> using SigmaTau
+
+julia> bias_b1(4, 1, :RWFM)          # N/2 without dead time
+2.0
+
+julia> round(bias_b1(8, 2, 0.2); sigdigits=4)
+1.629
+
+julia> bias_b2(36, :RWFM)            # 100 s measured once an hour
+53.5
+
+julia> round(sqrt(bias_b2(36, :FFM)); digits=3)
+1.915
+
+julia> bias_b3(2, 8, 36, :WPM)
+8.0
+
+julia> round(bias_b3(2, 4, 2, :FFM); sigdigits=4)
+0.7052
+```

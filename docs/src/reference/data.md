@@ -327,3 +327,29 @@ kind of data, ``τ_0``, the number of samples, the confidence level, the
 save
 load
 ```
+
+## Checked examples
+
+These examples are run by `doctest = true`, so the numbers are checked on every docs build.
+
+```jldoctest
+julia> using SigmaTau
+
+julia> s = sample_statistics(FrequencyData([1.0, 3.0, 2.0, NaN, 6.0], 1.0));
+
+julia> (s.n, s.gaps, s.min, s.max, s.mean, s.median)
+(4, 1, 1.0, 6.0, 3.0, 2.5)
+
+julia> s.adev ≈ sqrt(((3 - 1)^2 + (2 - 3)^2) / 4)
+true
+
+julia> h = sample_histogram(FrequencyData([0.0, 1.0, 1.5, 2.0, 4.0], 1.0); bins = 2);
+
+julia> (h.edges, h.counts)
+([0.0, 2.0, 4.0], [3, 2])
+
+julia> a = acf(FrequencyData([1.0, -1.0, 1.0, -1.0, 1.0, -1.0], 1.0); lags = 2);
+
+julia> a.r ≈ [1.0, -5 / 6, 4 / 6]
+true
+```

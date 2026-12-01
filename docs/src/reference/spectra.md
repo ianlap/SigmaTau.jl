@@ -188,3 +188,76 @@ cross_psd_y
 cross_psd_x
 CrossSpectralResult
 ```
+
+## Checked examples
+
+These examples are run by `doctest = true`, so the numbers are checked on every docs build.
+
+```jldoctest
+julia> using SigmaTau
+
+julia> h = Dict(:WFM => 2e-24, :RWFM => 1e-30);
+
+julia> print(round.(powerlaw_sigma(h, [1.0, 100.0, 1e4]; tau0=1.0); sigdigits=4))
+[1.0e-12, 1.032e-13, 2.567e-13]
+
+julia> L = powerlaw_psd(Dict(:WFM => 2e-24), [1.0, 10.0, 100.0]; quantity=:L, f_carrier=10e6);
+
+julia> print(round.(L; digits=2))
+[-100.0, -120.0, -140.0]
+```
+
+```jldoctest
+julia> using SigmaTau
+
+julia> y = FrequencyData([sinpi(k / 4) for k in 0:1023], 1.0);
+
+julia> s = psd_y(y);
+
+julia> (s.nperseg, s.noverlap, length(s.freq))
+(256, 128, 129)
+
+julia> sum(s.psd) * (s.freq[2] - s.freq[1]) ≈ 0.5
+true
+
+julia> s.freq[argmax(s.psd)]
+0.125
+```
+
+```jldoctest
+julia> using SigmaTau
+
+julia> j = integrated_jitter([1e3, 1e4, 1e5], [-100.0, -110.0, -120.0]; f_carrier=10e6);
+
+julia> r4(v) = round(v; sigdigits=4);
+
+julia> r4(j.phase), r4(j.time * 1e12), r4(j.residual_fm)
+(0.0009597, 15.27, 31.62)
+
+julia> r = spectrum_sigma([0.01, 1e5], [-40.0, -180.0], [0.01, 1.0, 100.0]; f_carrier=10e6);
+
+julia> print(round.(r.dev; sigdigits=4))
+[9.999e-11, 1.0e-11, 3.799e-13]
+
+julia> print(round.(r.below; sigdigits=2))
+[1.3e-11, 1.3e-5, 5.9]
+```
+
+```jldoctest
+julia> using SigmaTau
+
+julia> m = ClockModel(; tau0 = 1.0, q1 = 1e-24, q3 = 1e-40);
+
+julia> state_transition(m, 10.0)
+3×3 Matrix{Float64}:
+ 1.0  10.0  50.0
+ 0.0   1.0  10.0
+ 0.0   0.0   1.0
+
+julia> h = Dict(2 => 8π^2 * 1e-22, 0 => 2e-24, -2 => 1e-30 / 2π^2);
+
+julia> m = clock_model(h; tau0 = 1.0);
+
+julia> (m.R, m.q1, m.q2) .≈ (1e-22, 1e-24, 1e-30)
+(true, true, true)
+```

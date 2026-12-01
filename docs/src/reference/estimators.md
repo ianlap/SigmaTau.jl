@@ -411,3 +411,44 @@ applies and what it cannot remove. The cross-spectra are on the
 cross_adev
 CrossStabilityResult
 ```
+
+## Checked examples
+
+These examples are run by `doctest = true`, so the numbers are checked on every docs build.
+
+```jldoctest
+julia> using SigmaTau
+
+julia> p = PhaseData(collect(1.0:10.0), 1.0);   # constant frequency offset
+
+julia> round.(adev(p, [1, 2]; ci=false).dev; sigdigits=4)
+2-element Vector{Float64}:
+ 0.0
+ 0.0
+
+julia> round.(mdev(p, [1, 2]; ci=false).dev; sigdigits=4)
+2-element Vector{Float64}:
+ 0.0
+ 0.0
+
+julia> round.(pdev(p, [1, 2]; ci=false).dev; sigdigits=4)
+2-element Vector{Float64}:
+ 0.0
+ 0.0
+```
+
+```jldoctest
+julia> using SigmaTau
+
+julia> p = PhaseData([0.0, 1.0, 0.5, 2.0, 1.5], 1.0);
+
+julia> mtie(p, [1, 3]).dev
+2-element Vector{Float64}:
+ 1.5
+ 2.0
+
+julia> round.(tierms(p, [1, 3]).dev; sigdigits=4)
+2-element Vector{Float64}:
+ 0.9682
+ 1.458
+```

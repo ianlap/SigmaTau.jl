@@ -226,3 +226,26 @@ A `PhaseData` record is differenced to frequency first, except for
 drift_fit
 DriftFit
 ```
+
+## Checked examples
+
+These examples are run by `doctest = true`, so the numbers are checked on every docs build.
+
+```jldoctest
+julia> using SigmaTau
+
+julia> y = FrequencyData(1e-9 .+ 2e-15 .* (0:999), 1.0);
+
+julia> round(drift_fit(y).rate; sigdigits=4)
+1.728e-10
+
+julia> round(drift_fit(y; method=:four_point).rate; sigdigits=4)
+1.728e-10
+
+julia> x = PhaseData([2.0 + 3k + 0.5k^2 for k in 0:10], 1.0);
+
+julia> r = detrend(x, drift_fit(x; method=:bisection));
+
+julia> maximum(abs, r.x .- 2.0) < 1e-12
+true
+```
