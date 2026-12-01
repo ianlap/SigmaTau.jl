@@ -63,6 +63,14 @@ N-cornered hat separation (`N >= 3` clocks); `dev` is `NaN` where separated vari
 - `reference=true`: include the common reference of `cc` as an additional clock.
 - `confidence=DEFAULT_CONFIDENCE`: confidence level in `(0, 1)` (CIs require `edf >= 1`).
 """
+function _shared_clock(a::Tuple{Int, Int}, b::Tuple{Int, Int})
+    i1, j1 = a
+    i2, j2 = b
+    (i1 == i2 || i1 == j2) && return i1
+    (j1 == i2 || j1 == j2) && return j1
+    return 0
+end
+
 function ncornered_hat(pairwise::AbstractMatrix{StabilityResult};
                        names::AbstractVector{<:AbstractString}=["clock $i" for i in axes(pairwise, 1)])
     n_clocks, n_cols = size(pairwise)
@@ -90,8 +98,12 @@ function ncornered_hat(pairwise::AbstractMatrix{StabilityResult};
     w(i, (j, k)) = ((i == j || i == k) - 1 / (n_clocks - 1)) / (n_clocks - 2)
     var = [sum(w(i, pairs[p]) * s2[p, k] for p in eachindex(pairs)) for i in 1:n_clocks, k in 1:n_tau]
     with_ci = !any(isnan, nu)
-    nbrs = [[(q, only(intersect(pairs[p], pairs[q]))) for q in eachindex(pairs)
-             if q != p && !isempty(intersect(pairs[p], pairs[q]))] for p in eachindex(pairs)]
+    nbrs = [Tuple{Int, Int}[] for _ in eachindex(pairs)]
+    for p in eachindex(pairs), q in eachindex(pairs)
+        p == q && continue
+        c = _shared_clock(pairs[p], pairs[q])
+        c > 0 && push!(nbrs[p], (q, c))
+    end
     confidence = isnan(ref.confidence) ? DEFAULT_CONFIDENCE : ref.confidence
     results = Vector{StabilityResult}(undef, n_clocks)
     for i in 1:n_clocks
@@ -170,6 +182,38 @@ Groslambert covariance ADEV separation (`N >= 3` clocks); skips `NaN` gaps in `P
 - `names`: clock names (default `["clock 1", ...]` or `["A", "B", "C"]`).
 - `reference=true`: include the common reference of `cc` as an additional clock.
 """
+function _gl_pair_idx(a::Int, b::Int, n::Int)
+    lo, hi = minmax(a, b)
+    return (lo - 1) * n - (lo * (lo - 1)) ÷ 2 + (hi - lo) # 1-based index of unordered pair (lo, hi)
+end
+
+function _gl_weights!(weights::Matrix{Float64}, q::Int, b::Int, i::Int,
+                      couples::Vector{Tuple{Int, Int}}, s2::Matrix{Vector{Float64}})
+    wmax = 0.0
+    @inbounds for c in eachindex(couples)
+        j, k = couples[c]
+        v = 1 / (s2[i, j][b] * s2[i, k][b])
+        weights[c, q] = v
+        isfinite(v) && v > wmax && (wmax = v)
+    end
+    @inbounds for c in eachindex(couples)
+        v = weights[c, q] / wmax
+        weights[c, q] = isfinite(v) ? v : 0.0
+    end
+end
+
+function _gl_dot(d_buf::Matrix{Float64}, p1::Int, p2::Int, len::Int, sign_prod::Float64)
+    dot_jk = 0.0
+    n_valid = 0
+    @inbounds for t in 1:len
+        v = d_buf[t, p1] * d_buf[t, p2]
+        isnan(v) && continue
+        dot_jk += v
+        n_valid += 1
+    end
+    return dot_jk * sign_prod, n_valid
+end
+
 function groslambert(pairwise::AbstractMatrix{<:AbstractTimingData}, m_values::Vector{Int};
                      confidence::Real=DEFAULT_CONFIDENCE, interval::Symbol=:chi2, weighted::Bool=false,
                      names::AbstractVector{<:AbstractString}=["clock $i" for i in axes(pairwise, 1)])
@@ -179,19 +223,24 @@ function groslambert(pairwise::AbstractMatrix{<:AbstractTimingData}, m_values::V
     interval in (:chi2, :klts) || throw(ArgumentError("groslambert: interval must be :chi2 or :klts, got :$interval"))
     interval === :klts && n_clocks != 3 &&
         throw(ArgumentError("groslambert: interval = :klts is defined for 3 clocks, got $n_clocks"))
-    x = Matrix{Vector{Float64}}(undef, n_clocks, n_clocks)
+    n_pairs = (n_clocks * (n_clocks - 1)) ÷ 2
+    x_pair = Vector{Vector{Float64}}(undef, n_pairs)
+    pair_sign = Vector{Float64}(undef, n_pairs)
     ref = nothing
-    for i in 1:n_clocks, j in 1:n_clocks
-        i == j && continue
-        d = isassigned(pairwise, i, j) ? pairwise[i, j] :
-            isassigned(pairwise, j, i) ? pairwise[j, i] :
-            throw(ArgumentError("groslambert: no record for clocks ($i, $j)"))
+    for i in 1:n_clocks, j in (i + 1):n_clocks
+        has_ij, has_ji = isassigned(pairwise, i, j), isassigned(pairwise, j, i)
+        (has_ij || has_ji) || throw(ArgumentError("groslambert: no record for clocks ($i, $j)"))
+        d = has_ij ? pairwise[i, j] : pairwise[j, i]
         ref === nothing && (ref = d)
         _cross_pair(ref, d; gaps=d isa PhaseData && interval === :chi2)
-        xi = _f64(_as_phase(d).x)
-        x[i, j] = isassigned(pairwise, i, j) ? xi : -xi
+        if has_ij && has_ji
+            _cross_pair(ref, pairwise[j, i]; gaps=pairwise[j, i] isa PhaseData && interval === :chi2)
+        end
+        p = _gl_pair_idx(i, j, n_clocks)
+        x_pair[p] = _f64(_as_phase(d).x)
+        pair_sign[p] = has_ij ? 1.0 : -1.0
     end
-    tau0, N = Float64(ref.tau0), length(x[1, 2])
+    tau0, N = Float64(ref.tau0), length(x_pair[1])
     all(m -> 1 <= m && 2m < N, m_values) ||
         throw(ArgumentError("groslambert: every m must satisfy 1 ≤ m < N/2 (N = $N)"))
     K = length(m_values)
@@ -199,41 +248,70 @@ function groslambert(pairwise::AbstractMatrix{<:AbstractTimingData}, m_values::V
     nu = Matrix{Vector{Float64}}(undef, n_clocks, n_clocks)
     own = Matrix{Vector{Int}}(undef, n_clocks, n_clocks)
     for i in 1:n_clocks, j in (i + 1):n_clocks
-        r = adev(PhaseData(x[i, j], tau0), m_values)
+        r = adev(PhaseData(x_pair[_gl_pair_idx(i, j, n_clocks)], tau0), m_values)
         s2[i, j] = s2[j, i] = r.dev .^ 2
         nu[i, j] = nu[j, i] = r.edf
         own[i, j] = own[j, i] = r.neff
     end
-    conf = Float64(confidence)
-    klts = interval === :klts ? _gl_klts(x, s2, nu, m_values, tau0, conf) : nothing
-    results = Vector{StabilityResult}(undef, n_clocks)
-    for i in 1:n_clocks
-        others = [j for j in 1:n_clocks if j != i]
-        couples = [(j, k) for j in others for k in others if j < k]
-        covar, terms, weights = zeros(K), zeros(Int, K), ones(length(couples), K)
-        for (q, m) in enumerate(m_values)
-            if weighted
-                b = argmax(p -> m_values[p] < m ? m_values[p] : -(p != q), 1:K) # weights from next shorter τ
-                w = [1 / (s2[i, j][b] * s2[i, k][b]) for (j, k) in couples]
-                wmax = maximum(filter(isfinite, w); init=0.0)
-                weights[:, q] = [isfinite(v) ? v : 0.0 for v in w ./ wmax]
+    d_buf = Matrix{Float64}(undef, N - 2 * minimum(m_values), n_pairs)
+    couples_all = [[(j, k) for j in 1:n_clocks for k in (j + 1):n_clocks if j != i && k != i] for i in 1:n_clocks]
+    covar_all = [zeros(Float64, K) for _ in 1:n_clocks]
+    terms_all = [zeros(Int, K) for _ in 1:n_clocks]
+    weights_all = [ones(Float64, length(couples_all[i]), K) for i in 1:n_clocks]
+    is_klts = interval === :klts
+    vN_vec = is_klts ? Vector{Float64}(undef, K) : Float64[]
+    raw_cov_3 = is_klts ? Matrix{Float64}(undef, 3, K) : Matrix{Float64}(undef, 0, 0)
+    for (q, m) in enumerate(m_values)
+        len = N - 2m
+        denom_scale = 2 * (m * tau0)^2
+        for p in 1:n_pairs
+            xp, sgn = x_pair[p], pair_sign[p]
+            @inbounds for t in 1:len
+                d_buf[t, p] = sgn * (xp[t + 2m] - 2xp[t + m] + xp[t])
             end
-            prod_sum = zeros(N - 2m)
-            weight_sum = 0.0
-            for (c, (j, k)) in enumerate(couples), (t, v) in enumerate(_second_diff_products(x[i, j], x[i, k], m)[1])
-                isnan(v) && continue
-                prod_sum[t] += weights[c, q] * v
-                weight_sum += weights[c, q]
-                terms[q] += 1
-            end
-            covar[q] = sum(prod_sum) / (weight_sum * 2 * (m * tau0)^2)
-            terms[q] ÷= length(couples)
         end
+        if is_klts
+            s_cl = 0.0
+            @inbounds for t in 1:len
+                dc = d_buf[t, 1] + d_buf[t, 3] - d_buf[t, 2] # Δ²(x₁₂ + x₂₃ + x₃₁)
+                s_cl += dc * dc
+            end
+            vN_vec[q] = s_cl / (3 * denom_scale * len)
+        end
+        b = weighted ? argmax(p -> m_values[p] < m ? m_values[p] : -(p != q), 1:K) : 0 # next shorter τ
+        for i in 1:n_clocks
+            couples = couples_all[i]
+            weights = weights_all[i]
+            weighted && _gl_weights!(weights, q, b, i, couples, s2)
+            num = 0.0
+            weight_sum = 0.0
+            term_count = 0
+            for (c, (j, k)) in enumerate(couples)
+                p_ij = _gl_pair_idx(i, j, n_clocks)
+                p_ik = _gl_pair_idx(i, k, n_clocks)
+                s_prod = (i < j ? 1.0 : -1.0) * (i < k ? 1.0 : -1.0)
+                dot_jk, n_valid = _gl_dot(d_buf, p_ij, p_ik, len, s_prod)
+                is_klts && (raw_cov_3[i, q] = dot_jk / (denom_scale * len))
+                w_c = weights[c, q]
+                num += w_c * dot_jk
+                weight_sum += w_c * n_valid
+                term_count += n_valid
+            end
+            covar_all[i][q] = num / (weight_sum * denom_scale)
+            terms_all[i][q] = term_count ÷ length(couples)
+        end
+    end
+    conf = Float64(confidence)
+    klts = is_klts ? _gl_klts(s2, nu, raw_cov_3, vN_vec, m_values, conf) : nothing
+    results = Vector{StabilityResult}(undef, n_clocks)
+    taus = m_values .* tau0
+    for i in 1:n_clocks
+        covar, terms, weights = covar_all[i], terms_all[i], weights_all[i]
         nu_i = [j == i ? Float64[] : nu[i, j] .* (terms ./ own[i, j]) for j in 1:n_clocks]
-        edf = [_gl_edf(i, q, couples, weights[:, q], covar[q], s2, nu_i) for q in 1:K]
+        edf = [_gl_edf(i, q, couples_all[i], view(weights, :, q), covar[q], s2, nu_i) for q in 1:K]
         dev = [v > 0 ? sqrt(v) : NaN for v in covar]
         ci = klts === nothing ? _sep_chi2_ci(dev, edf, conf) : klts[i]
-        results[i] = StabilityResult(:adev, m_values .* tau0, dev, Symbol[], ci, edf, terms, tau0, N, conf)
+        results[i] = StabilityResult(:adev, taus, dev, Symbol[], ci, edf, terms, tau0, N, conf)
     end
     return HatResult(names, results, :groslambert)
 end
@@ -257,18 +335,19 @@ function _sep_chi2_ci(dev, edf, confidence)
     return _zip_ci(lo, hi)
 end
 
-_gl_pair(j) = ((1, 2), (2, 3), (3, 1))[j]
-
-function _gl_klts(x, s2, nu, m_values, tau0, confidence)
-    rec = (x[1, 2], x[2, 3], x[3, 1])
-    closure = rec[1] .+ rec[2] .+ rec[3]
+function _gl_klts(s2, nu, raw_cov_3::Matrix{Float64}, vN_vec::Vector{Float64}, m_values, confidence::Float64)
     probs = ((1 - confidence) / 2, (1 + confidence) / 2)
-    ci = [Vector{_CIBound}(undef, length(m_values)) for _ in 1:3]
-    for (q, m) in enumerate(m_values)
-        w = 2 * (m * tau0)^2 * (length(closure) - 2m)
-        S = [j == k ? s2[_gl_pair(j)...][q] : sum(_second_diff_products(rec[j], rec[k], m)[1]) / w
-             for j in 1:3, k in 1:3]
-        vN = sum(_second_diff_products(closure, closure, m)[1]) / w / 3
+    K = length(m_values)
+    ci = [Vector{_CIBound}(undef, K) for _ in 1:3]
+    S = Matrix{Float64}(undef, 3, 3)
+    for q in 1:K
+        S[1, 1] = s2[1, 2][q]
+        S[2, 2] = s2[2, 3][q]
+        S[3, 3] = s2[1, 3][q]
+        S[1, 2] = S[2, 1] = -raw_cov_3[2, q]
+        S[2, 3] = S[3, 2] = -raw_cov_3[3, q]
+        S[1, 3] = S[3, 1] = -raw_cov_3[1, q]
+        vN = vN_vec[q]
         n_eff = cbrt(nu[1, 2][q] * nu[2, 3][q] * nu[1, 3][q])
         if !(isfinite(n_eff) && all(isfinite, S))
             for i in 1:3
@@ -276,7 +355,7 @@ function _gl_klts(x, s2, nu, m_values, tau0, confidence)
             end
             continue
         end
-        Sk = vN <= 1e-9 * sum(S[k, k] for k in 1:3) / 3 ? S[1:2, 1:2] : S
+        Sk = vN <= 1e-9 * (S[1, 1] + S[2, 2] + S[3, 3]) / 3 ? view(S, 1:2, 1:2) : S
         qs, zero_lower = _klts(Sk, vN, n_eff, probs)
         for i in 1:3
             ci[i][q] = (lo=zero_lower[i] ? 0.0 : sqrt(qs[i, 1]), hi=sqrt(qs[i, 2]))

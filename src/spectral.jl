@@ -1,5 +1,7 @@
 # One-sided Welch PSD estimators (Sy, Sx, L(f)), integrated jitter, and spectrum-to-sigma conversion.
 
+using LinearAlgebra: mul!
+
 function _window(kind::Symbol, n::Int)
     kind === :rectangular && return ones(Float64, n)
     kind === :hann        && return [0.5 - 0.5 * cospi(2 * k / n) for k in 0:n-1]
@@ -12,8 +14,21 @@ function _welch_psd(z::Vector{Float64}, fs::Float64; nperseg::Int, noverlap::Int
     return freq, psd
 end
 
-function _welch(a::Vector{Float64}, b::Vector{Float64}, fs::Float64;
-                nperseg::Int, noverlap::Int, window::Symbol)
+function _welch_taper!(out::Vector{ComplexF64}, plan, seg::Vector{Float64},
+                       win::Vector{Float64}, wsum::Float64, z::Vector{Float64}, off::Int, nperseg::Int)
+    mu = 0.0 # remove taper-weighted mean so DC bin is zero
+    @inbounds for i in 1:nperseg
+        mu += win[i] * z[off + i]
+    end
+    mu /= wsum
+    @inbounds for i in 1:nperseg
+        seg[i] = (z[off + i] - mu) * win[i]
+    end
+    return mul!(out, plan, seg)
+end
+
+function _welch_core(a::Vector{Float64}, b::Vector{Float64}, fs::Float64;
+                     nperseg::Int, noverlap::Int, window::Symbol)
     same, N = a === b, length(a)
     length(b) == N || throw(ArgumentError("spectral: the two signals differ in length ($N vs $(length(b)))"))
     nperseg >= 2 || throw(ArgumentError("spectral: nperseg must be ≥ 2 (got $nperseg)"))
@@ -33,27 +48,18 @@ function _welch(a::Vector{Float64}, b::Vector{Float64}, fs::Float64;
     Sbb = same ? Saa : zeros(Float64, nfreq)
     Sab = zeros(ComplexF64, same ? 0 : nfreq)
     seg = Vector{Float64}(undef, nperseg)
-
-    function taper!(z, off) # remove taper-weighted mean so DC bin is zero
-        mu = 0.0
-        @inbounds for i in 1:nperseg
-            mu += win[i] * z[off + i]
-        end
-        mu /= wsum
-        @inbounds for i in 1:nperseg
-            seg[i] = (z[off + i] - mu) * win[i]
-        end
-        return rfft(seg)
-    end
+    plan = plan_rfft(seg)
+    A = Vector{ComplexF64}(undef, nfreq)
+    B = same ? A : Vector{ComplexF64}(undef, nfreq)
 
     for s in 0:nseg-1
-        A = taper!(a, s * step)
+        _welch_taper!(A, plan, seg, win, wsum, a, s * step, nperseg)
         if same
             @inbounds for k in 1:nfreq
                 Saa[k] += abs2(A[k])
             end
         else
-            B = taper!(b, s * step)
+            _welch_taper!(B, plan, seg, win, wsum, b, s * step, nperseg)
             @inbounds for k in 1:nfreq
                 Saa[k] += abs2(A[k])
                 Sbb[k] += abs2(B[k])
@@ -71,6 +77,12 @@ function _welch(a::Vector{Float64}, b::Vector{Float64}, fs::Float64;
         Sab[k] *= c
     end
     freq = [(k - 1) * fs / nperseg for k in 1:nfreq]
+    return freq, Saa, Sbb, Sab, nseg, win, U
+end
+
+function _welch(a::Vector{Float64}, b::Vector{Float64}, fs::Float64;
+                nperseg::Int, noverlap::Int, window::Symbol)
+    freq, Saa, Sbb, Sab, nseg, _, _ = _welch_core(a, b, fs; nperseg=nperseg, noverlap=noverlap, window=window)
     return freq, Saa, Sbb, Sab, nseg
 end
 
@@ -146,8 +158,9 @@ function ssb_phase_noise(data::AbstractTimingData; f_carrier::Real,
     f_carrier > 0 || throw(ArgumentError("ssb_phase_noise: f_carrier must be > 0 Hz (got $f_carrier)"))
     sx = psd_x(data; nperseg=nperseg, noverlap=noverlap, taper=taper)
     freq = sx.freq[2:end]
-    sphi = (2π * f_carrier)^2 .* sx.psd[2:end]
-    return SpectralResult(:L, freq, 10 .* log10.(0.5 .* sphi), :dBc_per_Hz, sx.nperseg, sx.noverlap, taper)
+    w0_sq = (2π * f_carrier)^2
+    L = @views @. 10 * log10(0.5 * (w0_sq * sx.psd[2:end]))
+    return SpectralResult(:L, freq, L, :dBc_per_Hz, sx.nperseg, sx.noverlap, taper)
 end
 
 """

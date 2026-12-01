@@ -45,8 +45,9 @@ end
 function _cross_psd(kind::Symbol, za::Vector{Float64}, zb::Vector{Float64}, tau0::Float64,
                     nperseg, noverlap, taper::Symbol)
     np, no = _welch_params(length(za), nperseg, noverlap)
-    freq, Saa, Sbb, Sab, nseg = _welch(za, zb, 1 / tau0; nperseg=np, noverlap=no, window=taper)
-    floor = sqrt.(Saa .* Sbb ./ _independent_averages(taper, np, np - no, nseg))
+    freq, Saa, Sbb, Sab, nseg, win, U = _welch_core(za, zb, 1 / tau0; nperseg=np, noverlap=no, window=taper)
+    k_ind = _independent_averages(win, U, np - no, nseg)
+    floor = sqrt.(Saa .* Sbb ./ k_ind)
     psd = za === zb ? copy(Saa) : real.(Sab)
     return CrossSpectralResult(kind, freq, psd, floor, Saa, Sbb, nseg, np, no, taper)
 end
@@ -82,21 +83,42 @@ function cross_psd_x(a::AbstractTimingData, b::AbstractTimingData;
                      nperseg=nothing, noverlap=nothing, taper::Symbol=:hann)
     np, no = _sx_welch_params(a, nperseg, noverlap)
     c = cross_psd_y(a, b; nperseg=np, noverlap=no, taper=taper)
-    resp = _difference_response(c.freq, a.tau0)
-    return CrossSpectralResult(:Sx, c.freq, c.psd ./ resp, c.floor ./ resp, c.psd_a ./ resp, c.psd_b ./ resp,
-                               c.nseg, np, no, taper)
+    tau0 = Float64(a.tau0)
+    tau0_sq = tau0^2
+    n = length(c.freq)
+    psd = Vector{Float64}(undef, n)
+    floor = Vector{Float64}(undef, n)
+    psd_a = Vector{Float64}(undef, n)
+    psd_b = Vector{Float64}(undef, n)
+    @inbounds for k in 1:n
+        f = c.freq[k]
+        r = f > 0 ? 4 * sinpi(f * tau0)^2 / tau0_sq : NaN # |1 - e^(-2πifτ₀)|² / τ₀²
+        psd[k] = c.psd[k] / r
+        floor[k] = c.floor[k] / r
+        psd_a[k] = c.psd_a[k] / r
+        psd_b[k] = c.psd_b[k] / r
+    end
+    return CrossSpectralResult(:Sx, c.freq, psd, floor, psd_a, psd_b, c.nseg, np, no, taper)
 end
 
-function _independent_averages(taper::Symbol, L::Int, step::Int, nseg::Int) # Welch (1967) effective averages
-    w = _window(taper, L)
-    U = sum(abs2, w)
+function _independent_averages(w::Vector{Float64}, U::Float64, step::Int, nseg::Int) # Welch (1967) effective averages
+    L = length(w)
     s = 0.0
-    for k in 1:nseg-1
+    @inbounds for k in 1:nseg-1
         k * step >= L && break
-        rho = sum(w[i] * w[i + k * step] for i in 1:L-k*step) / U
+        dot_k = 0.0
+        for i in 1:(L - k * step)
+            dot_k += w[i] * w[i + k * step]
+        end
+        rho = dot_k / U
         s += (1 - k / nseg) * rho^2
     end
     return nseg / (1 + 2s)
+end
+
+function _independent_averages(taper::Symbol, L::Int, step::Int, nseg::Int)
+    w = _window(taper, L)
+    return _independent_averages(w, sum(abs2, w), step, nseg)
 end
 
 """
@@ -142,32 +164,39 @@ function cross_adev(a::AbstractTimingData, b::AbstractTimingData, m_values::Vect
     K = length(m_values)
     covar, va, vb, neff = zeros(K), zeros(K), zeros(K), zeros(Int, K)
     for (j, m) in enumerate(m_values)
-        n = N - 2m
-        prod_ab, saa, sbb = _second_diff_products(xa, xb, m)
+        saa, sbb, sab, n = _second_diff_sums(xa, xb, m)
         c = 2 * (m * tau0)^2
-        covar[j] = sum(prod_ab) / (c * n)
+        covar[j] = sab / (c * n)
         va[j] = saa / (c * n)
         vb[j] = sbb / (c * n)
         neff[j] = n
     end
-    nu = sqrt.(adev(PhaseData(xa, tau0), m_values).edf .* adev(PhaseData(xb, tau0), m_values).edf)
+    taus = m_values .* tau0
+    T = (N - 1) * tau0
+    dev_a, dev_b = sqrt.(va), sqrt.(vb)
+    edf_a = calculate_edf(:adev, dev_a, identify_noise(xa, m_values, dmin=0, dmax=2), m_values, taus, N, T)
+    edf_b = calculate_edf(:adev, dev_b, identify_noise(xb, m_values, dmin=0, dmax=2), m_values, taus, N, T)
+    nu = sqrt.(edf_a .* edf_b)
     unc = sqrt.((va .* vb .+ covar .^ 2) ./ nu)
     dev = [v > 0 ? sqrt(v) : NaN for v in covar]
-    return CrossStabilityResult(m_values .* tau0, covar, dev, unc, sqrt.(va), sqrt.(vb), neff, tau0, N)
+    return CrossStabilityResult(taus, covar, dev, unc, dev_a, dev_b, neff, tau0, N)
 end
 
-function _second_diff_products(xa::Vector{Float64}, xb::Vector{Float64}, m::Int)
+function _second_diff_sums(xa::Vector{Float64}, xb::Vector{Float64}, m::Int)
     n = length(xa) - 2m
-    prod_ab = Vector{Float64}(undef, n)
-    saa = sbb = 0.0
+    saa = sbb = sab = 0.0
+    n_valid = 0
     @inbounds for i in 1:n
         da = xa[i + 2m] - 2xa[i + m] + xa[i]
         db = xb[i + 2m] - 2xb[i + m] + xb[i]
-        prod_ab[i] = da * db
+        p = da * db
+        isnan(p) && continue
         saa += da * da
         sbb += db * db
+        sab += p
+        n_valid += 1
     end
-    return prod_ab, saa, sbb
+    return saa, sbb, sab, n_valid
 end
 
 cross_adev(a::AbstractTimingData, b::AbstractTimingData, taus::TauMode) =
