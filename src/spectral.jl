@@ -18,7 +18,8 @@ function _welch(a::Vector{Float64}, b::Vector{Float64}, fs::Float64;
     length(b) == N || throw(ArgumentError("spectral: the two signals differ in length ($N vs $(length(b)))"))
     nperseg >= 2 || throw(ArgumentError("spectral: nperseg must be ≥ 2 (got $nperseg)"))
     nperseg <= N || throw(ArgumentError("spectral: nperseg=$nperseg exceeds signal length $N"))
-    0 <= noverlap < nperseg || throw(ArgumentError("spectral: noverlap must be in [0, nperseg) (got $noverlap, nperseg=$nperseg)"))
+    0 <= noverlap < nperseg || throw(ArgumentError(
+        "spectral: noverlap must be in [0, nperseg) (got $noverlap, nperseg=$nperseg)"))
     fs > 0 || throw(ArgumentError("spectral: fs must be > 0 (got $fs)"))
 
     win = _window(window, nperseg)
@@ -87,8 +88,14 @@ function _welch_params(n::Int, nperseg, noverlap)
 end
 
 """
-One-sided Welch PSD of fractional frequency `S_y(f)` [1/Hz] -> `SpectralResult`.
-Removes the taper-weighted mean per segment (`taper` ∈ `:hann`, `:hamming`, `:rectangular`); any `NaN` inside a segment makes the spectrum `NaN`.
+    psd_y(data; nperseg=nothing, noverlap=nothing, taper=:hann) -> SpectralResult
+
+One-sided Welch PSD of fractional frequency `S_y(f)` in `1/Hz`
+([Welch (1967)](@cite welch-1967-psd)); any `NaN` inside a segment makes the spectrum `NaN`.
+
+- `nperseg=nothing`: segment length in samples (default power of two `<= N ÷ 4`).
+- `noverlap=nothing`: overlap between segments in samples (default `nperseg ÷ 2`).
+- `taper=:hann`: window taper (`:hann`, `:hamming`, or `:rectangular`).
 """
 function psd_y(data::FrequencyData; nperseg=nothing, noverlap=nothing, taper::Symbol=:hann)
     y = _f64(data.y)
@@ -109,7 +116,13 @@ function _sx_welch_params(data::AbstractTimingData, nperseg, noverlap)
 end
 
 """
-One-sided Welch PSD of time fluctuations `S_x(f) = S_y(f) * τ₀² / (4 sin²(πfτ₀))` [s²/Hz] -> `SpectralResult` (`NaN` at `f = 0`).
+    psd_x(data; nperseg=nothing, noverlap=nothing, taper=:hann) -> SpectralResult
+
+One-sided Welch PSD of time fluctuations `S_x(f) = S_y(f) * τ₀² / (4 sin²(πfτ₀))` in `s²/Hz` (`NaN` at `f = 0`).
+
+- `nperseg=nothing`: segment length in samples.
+- `noverlap=nothing`: segment overlap in samples (default `nperseg ÷ 2`).
+- `taper=:hann`: window taper (`:hann`, `:hamming`, or `:rectangular`).
 """
 function psd_x(data::AbstractTimingData; nperseg=nothing, noverlap=nothing, taper::Symbol=:hann)
     np, no = _sx_welch_params(data, nperseg, noverlap)
@@ -119,9 +132,17 @@ function psd_x(data::AbstractTimingData; nperseg=nothing, noverlap=nothing, tape
 end
 
 """
-Single-sideband phase noise `ℒ(f) = 10 log10(S_φ(f) / 2)` [dBc/Hz] at `f_carrier` [Hz] -> `SpectralResult` (drops `f = 0`).
+    ssb_phase_noise(data; f_carrier, nperseg=nothing, noverlap=nothing, taper=:hann) -> SpectralResult
+
+Single-sideband phase noise `ℒ(f) = 10 log10(S_φ(f) / 2)` in `dBc/Hz` at `f_carrier` in Hz (drops `f = 0`).
+
+- `f_carrier`: carrier frequency in Hz (required, `> 0`).
+- `nperseg=nothing`: segment length in samples.
+- `noverlap=nothing`: segment overlap in samples (default `nperseg ÷ 2`).
+- `taper=:hann`: window taper (`:hann`, `:hamming`, or `:rectangular`).
 """
-function ssb_phase_noise(data::AbstractTimingData; f_carrier::Real, nperseg=nothing, noverlap=nothing, taper::Symbol=:hann)
+function ssb_phase_noise(data::AbstractTimingData; f_carrier::Real,
+                         nperseg=nothing, noverlap=nothing, taper::Symbol=:hann)
     f_carrier > 0 || throw(ArgumentError("ssb_phase_noise: f_carrier must be > 0 Hz (got $f_carrier)"))
     sx = psd_x(data; nperseg=nperseg, noverlap=noverlap, taper=taper)
     freq = sx.freq[2:end]
@@ -130,8 +151,16 @@ function ssb_phase_noise(data::AbstractTimingData; f_carrier::Real, nperseg=noth
 end
 
 """
-Integrate phase spectrum over `band = (f1, f2)` [Hz] -> `(phase [rad], time [s], residual_fm [Hz])` rms.
-Accepts `SpectralResult` or `(f, S; quantity=:L|:Sphi|:Sx|:Sy, f_carrier)` using piecewise log-log power-law integration.
+    integrated_jitter(s::SpectralResult; f_carrier, band=nothing) -> NamedTuple
+    integrated_jitter(f, S; quantity=:L, f_carrier, band=nothing) -> NamedTuple
+
+Integrate phase spectrum over `band = (f1, f2)` in Hz via piecewise log-log power laws
+(cf. [Howe and Tasset (2003)](@cite howe-2003-clock-jitter) for delay-domain jitter);
+returns `(phase, time, residual_fm)` rms in rad, s, and Hz.
+
+- `f_carrier`: carrier frequency in Hz (required, `> 0`).
+- `quantity=:L`: input density for `(f, S)` (`:L`, `:Sphi`, `:Sx`, or `:Sy`).
+- `band=nothing`: `(f1, f2)` integration limits in Hz (default full spectrum).
 """
 function integrated_jitter(s::SpectralResult; f_carrier::Real, band=nothing)
     tau0 = 1 / (s.nperseg * (s.freq[2] - s.freq[1]))
@@ -144,7 +173,8 @@ integrated_jitter(f::AbstractVector{<:Real}, S::AbstractVector{<:Real};
 
 function _jitter(f::Vector{Float64}, S::Vector{Float64}, quantity::Symbol,
                  f_carrier::Real, band, tau0::Float64)
-    length(f) == length(S) || throw(DimensionMismatch("integrated_jitter: $(length(f)) frequencies but $(length(S)) values"))
+    length(f) == length(S) || throw(DimensionMismatch(
+        "integrated_jitter: $(length(f)) frequencies but $(length(S)) values"))
     f_carrier > 0 || throw(ArgumentError("integrated_jitter: f_carrier must be > 0 Hz (got $f_carrier)"))
     w0_sq = (2π * f_carrier)^2
     Sphi = quantity === :L    ? 2 .* exp10.(S ./ 10) :
@@ -179,15 +209,23 @@ _powerlaw_segment(c::Float64, slope::Float64, a::Float64, b::Float64) =
     abs(slope + 1) < 1e-9 ? c * log(b / a) : c * (b^(slope + 1) - a^(slope + 1)) / (slope + 1)
 
 """
-Integrate tabulated spectrum `(f [Hz], S)` through stability transfer function (`:adev`, `:mdev`, `:hdev`, `:mhdev`) at `tau` [s].
-Returns `(dev, below, above, band)` where `below`/`above` are fractional extrapolated variance outside `band` (`Inf` if divergent).
+    spectrum_sigma(f, S, tau; quantity=:L, f_carrier=nothing, deviation=:adev, band=nothing) -> NamedTuple
+
+Integrate tabulated spectrum `(f, S)` through the stability transfer function at `tau` in s;
+returns `(dev, below, above, band)` where `below`/`above` are fractional extrapolated variance (`Inf` if divergent).
+
+- `quantity=:L`: input spectral density (`:L`, `:Sphi`, `:Sx`, or `:Sy`).
+- `f_carrier=nothing`: carrier frequency in Hz (required for `:L` and `:Sphi`).
+- `deviation=:adev`: stability measure (`:adev`, `:mdev`, `:hdev`, or `:mhdev`).
+- `band=nothing`: `(f1, f2)` integration limits in Hz (default full spectrum).
 """
 function spectrum_sigma(f::AbstractVector{<:Real}, S::AbstractVector{<:Real},
                         tau::AbstractVector{<:Real}; quantity::Symbol=:L, f_carrier=nothing,
                         deviation::Symbol=:adev, band=nothing)
     deviation in POWERLAW_DEVIATIONS || throw(ArgumentError(
         "spectrum_sigma: deviation must be one of $(join(POWERLAW_DEVIATIONS, ", ")), got :$deviation"))
-    length(f) == length(S) || throw(DimensionMismatch("spectrum_sigma: $(length(f)) frequencies but $(length(S)) values"))
+    length(f) == length(S) || throw(DimensionMismatch(
+        "spectrum_sigma: $(length(f)) frequencies but $(length(S)) values"))
     all(t -> isfinite(t) && t > 0, tau) || throw(ArgumentError("spectrum_sigma: every τ must be positive"))
     fv = Float64.(f)
     fk, Sk, lo, hi = _spectrum_points("spectrum_sigma", fv,
@@ -240,7 +278,10 @@ function _lobe_integral(x::Float64, p::Int, q::Int, u0::Float64, a::Float64, b::
     while a < min(b, cap)
         k += 1
         h = min(k * π, b)
-        h > a && (total += _gl(g, a, h); a = h)
+        if h > a
+            total += _gl(g, a, h)
+            a = h
+        end
     end
     a < b || return total
     z1 = min(ceil(a / π) * π, b)

@@ -23,10 +23,16 @@ _noise_symbol(α::Integer) = -4 <= α <= 2 ? _NOISE_SYMBOLS[α + 5] : :unknown
 _noise_symbol(s::Symbol) = _noise_symbol(_noise_alpha(s))
 
 """
-    identify_noise(data, m_values; dmin=0, dmax=2, remove_drift=true, b1_length=:averaged, b1=true) -> Vector{Symbol}
+    identify_noise(data, m_values=Octave; dmin=0, dmax=2, remove_drift=true,
+                   b1_length=:averaged, b1=true) -> Vector{Symbol}
 
-Dominant power-law noise label at each `m` (`:WPM`..`:RWFM`, plus `:FWFM`/`:RRFM` for `dmax=3`).
-Uses lag-1 ACF (Riley & Greenhall 2004) for `N ÷ m >= 30` and `B1`/`R(n)` below; falls back to nearest valid `log(m)` or `:WFM`.
+Dominant power-law noise label at each `m` (`:WPM`..`:RWFM`, plus `:FWFM`/`:RRFM` for `dmax=3`),
+using lag-1 ACF (Riley & Greenhall 2004) for `N ÷ m >= 30` and `B1`/`R(n)` below.
+
+- `dmin=0`, `dmax=2`: minimum and maximum differencing order (`dmax=3` enables Hadamard noises).
+- `remove_drift=true`: remove quadratic phase drift before differencing.
+- `b1_length=:averaged`: sample count convention for the `B1` test (`:averaged` or `:record`).
+- `b1=true`: enable the `B1`/`R(n)` fallback when decimated points are below 30.
 """
 function identify_noise(x::Vector{Float64}, m_values::Vector{Int}; dmin::Int=0, dmax::Int=2,
                         remove_drift::Bool=true, b1_length::Symbol=:averaged, b1::Bool=true)
@@ -43,7 +49,8 @@ identify_noise(data::FrequencyData, m_values::AbstractVector{<:Integer}; kwargs.
     identify_noise(_freq_to_phase(data), m_values; kwargs...)
 
 """
-Per-`m` integer noise slopes `(alphas, ok)`: lag-1 ACF for `N ÷ m >= 30`, anchored `B1`/`R(n)` below (`few` anchors at `N ÷ 30` and uses `R(n)` to retain PM).
+Per-`m` integer noise slopes `(alphas, ok)`: lag-1 ACF for `N ÷ m >= 30`, anchored `B1`/`R(n)` below
+(`few` anchors at `N ÷ 30` and uses `R(n)` to retain PM).
 """
 function _noise_alphas(x_clean::Vector{Float64}, m_values::Vector{Int}, dmin::Int, dmax::Int,
                        remove_drift::Bool, b1_length::Symbol, b1::Bool)
@@ -149,7 +156,10 @@ function _preprocess(x::Vector{Float64})
     nkeep == length(x) && return x
     out, j = Vector{Float64}(undef, nkeep), 1
     @inbounds for v in x
-        abs(v - mu) < thr && (out[j] = v; j += 1)
+        if abs(v - mu) < thr
+            out[j] = v
+            j += 1
+        end
     end
     return out
 end
@@ -160,14 +170,17 @@ function _noise_detrend(x::Vector{Float64}) # closed-form centered quadratic det
     mu, S2, S4 = (N - 1) / 2, 0.0, 0.0
     @inbounds @simd for i in 1:N
         t2 = ((i - 1) - mu)^2
-        S2 += t2; S4 += t2 * t2
+        S2 += t2
+        S4 += t2 * t2
     end
     det, r = N * S4 - S2^2, copy(x)
     for _ in 1:2
         a = b = c = 0.0
         @inbounds @simd for i in 1:N
             t = (i - 1) - mu
-            a += r[i]; b += t * r[i]; c += t * t * r[i]
+            a += r[i]
+            b += t * r[i]
+            c += t * t * r[i]
         end
         c0, c1, c2 = (S4 * a - S2 * c) / det, b / S2, (N * c - S2 * a) / det
         @inbounds @simd for i in 1:N
@@ -199,12 +212,15 @@ function _lag1_acf(x::Vector{Float64})
     N = length(x)
     N < 2 && return NaN
     s = 0.0
-    @inbounds @simd for v in x; s += v; end
+    @inbounds @simd for v in x
+        s += v
+    end
     mu = s / N
     ssx = raw = 0.0
     @inbounds @simd for v in x
         d = v - mu
-        ssx += d * d; raw += v * v
+        ssx += d * d
+        raw += v * v
     end
     (ssx == 0.0 || (raw > 0 && ssx <= eps(Float64) * raw)) && return NaN
     num = 0.0
@@ -305,8 +321,14 @@ function _noise_gen_y(N::Int, tau0::Float64, sigma1::AbstractDict, h::AbstractDi
 end
 
 """
-Synthesize power-law clock noise `S_y(f) = Σ h_α f^α` (`α ∈ -4..2`) via Kasdin-Walter filtering -> `PhaseData` or `FrequencyData`.
-Specify either `sigma1` (exact `σ_y(tau0)` per component) or `h` (PSD coefficients), keyed by `α` or noise `Symbol`.
+    noise_gen(::Type{PhaseData}, N, tau0; sigma1=Dict(), h=Dict(), rng=nothing) -> PhaseData
+    noise_gen(::Type{FrequencyData}, N, tau0; sigma1=Dict(), h=Dict(), rng=nothing) -> FrequencyData
+
+Synthesize power-law clock noise `S_y(f) = Σ h_α f^α` (`α ∈ -4..2`) via Kasdin-Walter filtering.
+
+- `sigma1=Dict()`: exact `σ_y(tau0)` per component, keyed by `α` or noise `Symbol`.
+- `h=Dict()`: PSD coefficients `h_α`, keyed by `α` or noise `Symbol` (pass `sigma1` or `h`, not both).
+- `rng=nothing`: optional random number generator.
 """
 function noise_gen(::Type{PhaseData}, N::Int, tau0::Real;
                    sigma1::AbstractDict=Dict{Int,Float64}(), h::AbstractDict=Dict{Int,Float64}(), rng=nothing)
@@ -323,13 +345,18 @@ end
 function _nnls_exact(A::AbstractMatrix{<:Real}, b::AbstractVector{<:Real}) # exact active-set enumeration (n <= 20)
     n = size(A, 2)
     n <= 20 || throw(ArgumentError("_nnls_exact: $n columns exceeds the exhaustive-enumeration cap of 20"))
-    size(A, 1) == length(b) || throw(DimensionMismatch("_nnls_exact: A has $(size(A, 1)) rows but b has $(length(b)) entries"))
+    size(A, 1) == length(b) || throw(DimensionMismatch(
+        "_nnls_exact: A has $(size(A, 1)) rows but b has $(length(b)) entries"))
     Af, bf = Matrix{Float64}(A), Vector{Float64}(b)
     best_a, best_r = zeros(n), sum(abs2, bf)
     for mask in 1:((1 << n) - 1)
         S = [j for j in 1:n if (mask >> (j - 1)) & 1 == 1]
         AS = Af[:, S]
-        aS = try AS \ bf catch; continue end
+        aS = try
+            AS \ bf
+        catch
+            continue
+        end
         (all(isfinite, aS) && all(>=(0.0), aS)) || continue
         r = sum(abs2, AS * aS .- bf)
         if r < best_r
@@ -389,8 +416,12 @@ end
 """
     noise_id_nnls(data, m_values=Int[]; deviation=:mhdev, alphas=..., weights=:edf) -> NamedTuple
 
-Nonnegative least-squares decomposition of `σ²(τ) ≈ Σ a_i (τ/τ₀)^μ(α_i)` over `deviation` ∈ `:mdev`, `:mhdev`, `:hdev`, `:mhtotdev`.
+Nonnegative least-squares decomposition of `σ²(τ) ≈ Σ a_i (τ/τ₀)^μ(α_i)`.
 Returns `(deviation, tau, var, fit, alphas, noise_types, amplitudes, contributions, dominant, residual, weights)`.
+
+- `deviation=:mhdev`: deviation family (`:mdev`, `:mhdev`, `:hdev`, or `:mhtotdev`).
+- `alphas`: integer power-law exponents `α` (default all convergent exponents for `deviation`).
+- `weights=:edf`: `:edf` (χ² variance weights), `:relative` (`1/σ⁴`), or an explicit positive vector.
 """
 function noise_id_nnls(data::PhaseData, m_values::AbstractVector{<:Integer}=Int[];
                        deviation::Symbol=:mhdev,
@@ -399,7 +430,8 @@ function noise_id_nnls(data::PhaseData, m_values::AbstractVector{<:Integer}=Int[
     x, t0 = _f64(data.x), data.tau0
     ms = isempty(m_values) ? filter(>=(NNLS_M_MIN), _default_m_values(length(x), deviation)) : collect(Int, m_values)
     isempty(ms) && throw(ArgumentError(
-        "noise_id_nnls: record of $(length(x)) samples is too short for the default m ≥ $NNLS_M_MIN grid; pass `m_values` explicitly"))
+        "noise_id_nnls: record of $(length(x)) samples is too short for the default " *
+        "m ≥ $NNLS_M_MIN grid; pass `m_values` explicitly"))
     fam = _nnls_family(deviation)
     αs = Int.(collect(alphas))
     isempty(αs) && throw(ArgumentError("noise_id_nnls: `alphas` is empty"))
@@ -407,17 +439,20 @@ function noise_id_nnls(data::PhaseData, m_values::AbstractVector{<:Integer}=Int[
     for α in αs
         α <= 2 || throw(ArgumentError("noise_id_nnls: α = $α exceeds the α = 2 ceiling"))
         α >= αmin || throw(ArgumentError(
-            "noise_id_nnls: $deviation does not converge at α = $α — its $(_nnls_diff_order(deviation))-difference kernel requires α ≥ $αmin. " *
+            "noise_id_nnls: $deviation does not converge at α = $α — its " *
+            "$(_nnls_diff_order(deviation))-difference kernel requires α ≥ $αmin. " *
             "Use a Hadamard-family estimator (:hdev, :mhdev, :mhtotdev) for α < -2."))
     end
     μs = [_nnls_mu(fam, α) for α in αs]
     length(unique(μs)) == length(μs) || throw(ArgumentError(
-        "noise_id_nnls: the requested basis is degenerate for $deviation — α = $αs map to response exponents μ = $μs. " *
-        "The unmodified family cannot separate WPM (α=2) from FPM (α=1); drop one of them."))
+        "noise_id_nnls: the requested basis is degenerate for $deviation — α = $αs map to " *
+        "response exponents μ = $μs. The unmodified family cannot separate WPM (α=2) from FPM (α=1); " *
+        "drop one of them."))
     res = _nnls_deviation(deviation, PhaseData(x, t0), ms)
     keep = findall(k -> isfinite(res.dev[k]) && res.dev[k] > 0, eachindex(res.dev))
     length(keep) >= length(αs) || throw(ArgumentError(
-        "noise_id_nnls: only $(length(keep)) usable τ points for a $(length(αs))-column basis; shorten `alphas` or lengthen the record"))
+        "noise_id_nnls: only $(length(keep)) usable τ points for a $(length(αs))-column basis; " *
+        "shorten `alphas` or lengthen the record"))
     taus, v = res.tau[keep], res.dev[keep] .^ 2
     K = [(taus[k] / t0)^μs[j] for k in eachindex(taus), j in eachindex(μs)]
     w = if weights isa AbstractVector

@@ -54,8 +54,14 @@ end
 _nonoverlapped_edf(d::Int, noises::Vector{Symbol}, m_values::Vector{Int}, N::Int) =
     Float64[_calc_edf_core(_alpha_from_noise(n), d, m, m, 1, N) for (n, m) in zip(noises, m_values)]
 
-_nonoverlapped_counts(d::Int, N::Int, m_values::Vector{Int}) =
-    Int[(n = N - d * m >= 1 ? (N - d * m - 1) ÷ m + 1 : 0; n >= 2 ? n : 0) for m in m_values]
+function _nonoverlapped_counts(d::Int, N::Int, m_values::Vector{Int})
+    counts = Vector{Int}(undef, length(m_values))
+    for (k, m) in enumerate(m_values)
+        n = N - d * m >= 1 ? (N - d * m - 1) ÷ m + 1 : 0
+        counts[k] = n >= 2 ? n : 0
+    end
+    return counts
+end
 
 function _gapfree(est::Symbol, data::PhaseData, m_values::Vector{Int})
     _check_m(est, m_values)
@@ -78,8 +84,16 @@ _unbias(raw, mode::Symbol, noises, var_type::Symbol, m_values, N::Int) = mode ==
     raw ./ _unbias_divisor(bias_correction(noises, var_type, m_values, N; published=mode === :published))
 
 """
-Overlapping (or non-overlapped) Allan deviation `σ_y(τ)` [dimensionless] -> `StabilityResult`.
-Skips `NaN` gaps when `overlapping=true`; `dead_time` applies to `FrequencyData` with explicit `noise=`.
+    adev(data, m=Octave; ci=true, overlapping=true, noise=:auto,
+         confidence=DEFAULT_CONFIDENCE, dead_time=0) -> StabilityResult
+
+Overlapping (or non-overlapped) Allan deviation `σ_y(τ)` (skips `NaN` gaps when `overlapping=true`).
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `overlapping=true`: use overlapping stride (`false` uses non-overlapped stride, gap-free only).
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
+- `dead_time=0`: dead time in s between `FrequencyData` readings (requires gap-free data and explicit `noise=`).
 """
 function adev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, overlapping::Bool=true,
               noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE, dead_time::Real=0)
@@ -103,7 +117,12 @@ end
 """
     mdev(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
 
-Modified Allan deviation `Mod σ_y(τ)` [dimensionless] (separates WPM and FPM; skips `NaN` gaps).
+Modified Allan deviation `Mod σ_y(τ)` ([Allan and Barnes (1981)](@cite allan-1981-modified));
+separates WPM and FPM and skips `NaN` gaps.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function mdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
               confidence::Float64=DEFAULT_CONFIDENCE)
@@ -123,7 +142,13 @@ function mdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_Noi
 end
 
 """
-Time deviation `σ_x(τ) = (τ / √3) * Mod σ_y(τ)` [s] -> `StabilityResult` (skips `NaN` gaps).
+    tdev(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Time deviation `σ_x(τ) = (τ / √3) * Mod σ_y(τ)` in s (skips `NaN` gaps).
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function tdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
               confidence::Float64=DEFAULT_CONFIDENCE)
@@ -135,8 +160,17 @@ function tdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_Noi
 end
 
 """
-Overlapping (or non-overlapped) Hadamard deviation `Hσ_y(τ)` [dimensionless] -> `StabilityResult`.
-Rejects linear frequency drift and converges down to RRFM (`α = -4`); skips `NaN` gaps when `overlapping=true`.
+    hdev(data, m=Octave; ci=true, remove_drift=true, overlapping=true,
+         noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Overlapping (or non-overlapped) Hadamard deviation `Hσ_y(τ)`; rejects linear frequency drift
+and converges down to RRFM (`α = -4`). Skips `NaN` gaps when `overlapping=true`.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `remove_drift=true`: remove quadratic phase drift before noise identification (`false` matches Stable32).
+- `overlapping=true`: use overlapping stride (`false` requires gap-free data).
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function hdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_drift::Bool=true,
               overlapping::Bool=true, noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
@@ -159,7 +193,15 @@ function hdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_drif
 end
 
 """
-Modified Hadamard deviation `Mod σ_H(τ)` [dimensionless] -> `StabilityResult` (drift-insensitive, separates WPM/FPM; skips `NaN` gaps).
+    mhdev(data, m=Octave; ci=true, remove_drift=true, noise=:auto,
+          confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Modified Hadamard deviation `Mod σ_H(τ)` (drift-insensitive, separates WPM/FPM; skips `NaN` gaps).
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `remove_drift=true`: remove quadratic phase drift before noise identification.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function mhdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_drift::Bool=true,
                noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
@@ -180,20 +222,36 @@ function mhdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_dri
 end
 
 """
-Hadamard time deviation `σ_{x,H}(τ) = (τ / √(10/3)) * Mod σ_H(τ)` [s] -> `StabilityResult` (drift-insensitive TDEV; skips `NaN` gaps).
+    htdev(data, m=Octave; ci=true, remove_drift=true, noise=:auto,
+          confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Hadamard time deviation `σ_{x,H}(τ) = (τ / √(10/3)) * Mod σ_H(τ)` in s (drift-insensitive; skips `NaN` gaps).
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `remove_drift=true`: remove quadratic phase drift before noise identification.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function htdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_drift::Bool=true,
                noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
     res = mhdev(data, m_values; ci=ci, remove_drift=remove_drift, noise=noise, confidence=confidence)
     factor = res.tau ./ sqrt(10.0 / 3.0)
-    ci || return _result(data, confidence, :htdev, res.tau, res.dev .* factor, Symbol[], _CIBound[], Float64[], res.neff)
+    ci || return _result(data, confidence, :htdev, res.tau, res.dev .* factor,
+                         Symbol[], _CIBound[], Float64[], res.neff)
     return _result(data, confidence, :htdev, res.tau, res.dev .* factor, res.noise_type,
                    _scale_ci(res.ci, factor), res.edf, res.neff)
 end
 
 """
-Total deviation (TOTDEV) [dimensionless] -> `StabilityResult` (requires gap-free data).
-`correct_bias` ∈ `true`, `false`, `:published`, `:stable32` divides by `sqrt(B)` from [`bias_correction`](@ref).
+    totdev(data, m=Octave; ci=true, correct_bias=true, noise=:auto,
+           confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Total deviation (TOTDEV) on gap-free data.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `correct_bias=true`: divide by `sqrt(B)` (`true`, `false`, `:published`, or `:stable32`).
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function totdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                 noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
@@ -215,9 +273,16 @@ function totdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_b
 end
 
 """
-    mtotdev(data, m=Octave; ci=true, correct_bias=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+    mtotdev(data, m=Octave; ci=true, correct_bias=true, noise=:auto,
+            confidence=DEFAULT_CONFIDENCE) -> StabilityResult
 
-Modified total deviation (MTOTDEV) [dimensionless] (requires gap-free data; `:stable32` applies no bias correction).
+Modified total deviation (MTOTDEV) on gap-free data
+([Howe and Vernotte (1999), Eqs. (5) and (7)](@cite howe-1999-modtotvar)).
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `correct_bias=true`: divide by `sqrt(B)` (`true`, `false`, `:published`; `:stable32` applies no correction).
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function mtotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                  noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
@@ -239,7 +304,16 @@ function mtotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_
 end
 
 """
-Hadamard total deviation (HTOTDEV) [dimensionless] -> `StabilityResult` (requires gap-free data).
+    htotdev(data, m=Octave; ci=true, correct_bias=true, remove_drift=true,
+            noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Hadamard total deviation (HTOTDEV) on gap-free data (drift-insensitive).
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `correct_bias=true`: divide by `sqrt(B)` (`true`, `false`, `:published`, or `:stable32`).
+- `remove_drift=true`: remove quadratic phase drift before noise identification.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function htotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                  remove_drift::Bool=true, noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
@@ -261,22 +335,38 @@ function htotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_
 end
 
 """
-Time total deviation `σ_{x,total}(τ) = (τ / √3) * MTOTDEV(τ)` [s] -> `StabilityResult` (requires gap-free data).
+    ttotdev(data, m=Octave; ci=true, correct_bias=true, noise=:auto,
+            confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Time total deviation `σ_{x,total}(τ) = (τ / √3) * MTOTDEV(τ)` in s on gap-free data.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `correct_bias=true`: bias-correction mode passed to [`mtotdev`](@ref).
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function ttotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                  noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
     _gapfree(:ttotdev, data, m_values)
     res = mtotdev(data, m_values; ci=ci, correct_bias=correct_bias, noise=noise, confidence=confidence)
     factor = res.tau ./ sqrt(3.0)
-    ci || return _result(data, confidence, :ttotdev, res.tau, res.dev .* factor, res.noise_type, _CIBound[], Float64[], res.neff)
+    ci || return _result(data, confidence, :ttotdev, res.tau, res.dev .* factor,
+                         res.noise_type, _CIBound[], Float64[], res.neff)
     return _result(data, confidence, :ttotdev, res.tau, res.dev .* factor, res.noise_type,
                    _scale_ci(res.ci, factor), res.edf, res.neff)
 end
 
 """
-    mhtotdev(data, m=Octave; ci=true, correct_bias=true, remove_drift=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+    mhtotdev(data, m=Octave; ci=true, correct_bias=true, remove_drift=true,
+             noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
 
-Modified Hadamard total deviation (MHTOTDEV) [dimensionless] (drift-insensitive, gap-free; `correct_bias=true` uses the exact table).
+Modified Hadamard total deviation (MHTOTDEV) on gap-free data (drift-insensitive).
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `correct_bias=true`: divide by `sqrt(B)` (`true` uses the exact table; also `false`, `:published`, `:stable32`).
+- `remove_drift=true`: remove quadratic phase drift before computing and identifying noise.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function mhtotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                   remove_drift::Bool=true, noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
@@ -299,7 +389,11 @@ function mhtotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct
 end
 
 """
-Maximum time interval error `MTIE(m*τ₀)` [s] -> `StabilityResult` (peak-to-peak in sliding `m+1`-sample windows; no CI).
+    mtie(data, m=Octave; ci=true, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Maximum time interval error `MTIE(m*τ₀)` in s: peak-to-peak phase excursion in sliding `m+1`-sample windows.
+
+- `ci=true`, `confidence=DEFAULT_CONFIDENCE`: accepted for interface uniformity and ignored (MTIE has no CI).
 """
 function mtie(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, confidence::Float64=DEFAULT_CONFIDENCE)
     _has_gaps(data) && return _gap_result(:mtie, _gap_record(data), m_values; ci=ci, confidence=confidence)
@@ -310,7 +404,11 @@ function mtie(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, confidence:
 end
 
 """
-RMS time interval error `TIE_rms(m*τ₀) = rms(x[i+m] - x[i])` [s] -> `StabilityResult` (skips `NaN` gaps; no CI).
+    tierms(data, m=Octave; ci=true, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+RMS time interval error `TIE_rms(m*τ₀) = rms(x[i+m] - x[i])` in s (skips `NaN` gaps).
+
+- `ci=true`, `confidence=DEFAULT_CONFIDENCE`: accepted for interface uniformity and ignored (TIE_rms has no CI).
 """
 function tierms(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, confidence::Float64=DEFAULT_CONFIDENCE)
     _has_gaps(data) && return _gap_result(:tierms, _gap_record(data), m_values; ci=ci, confidence=confidence)
@@ -323,7 +421,12 @@ end
 """
     pdev(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
 
-Parabolic deviation (PDEV) [dimensionless] (Ω-counter variance, equals ADEV at `m = 1`; requires gap-free data).
+Parabolic deviation (PDEV), the Ω-counter variance
+([Vernotte et al. (2016), Eq. (15)](@cite vernotte-2016-pvar)); equals ADEV at `m = 1`, requires gap-free data.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function pdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
               confidence::Float64=DEFAULT_CONFIDENCE)
@@ -340,8 +443,15 @@ function pdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_Noi
 end
 
 """
-Thêo1 / ThêoBR deviation at even `m ∈ [2, N-1]` (effective `τ = 0.75 * m * τ₀`) [dimensionless] -> `StabilityResult`.
-Requires gap-free data; `correct_bias` ∈ `true` (SP1065 ThêoBR), `:published` (Howe T/10), `:stable32`, or `false`.
+    theo1(data, m=Octave; ci=true, correct_bias=true, noise=:auto,
+          confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Thêo1 / ThêoBR deviation at even `m ∈ [2, N-1]` (effective `τ = 0.75 * m * τ₀`) on gap-free data.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `correct_bias=true`: `true` (SP1065 ThêoBR), `:published` (Howe T/10), `:stable32`, or `false` (raw Thêo1).
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function theo1(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
@@ -367,7 +477,11 @@ end
 """
     theoh(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
 
-ThêoH hybrid deviation: ADEV for `m*τ₀ <= 0.2*T`, ThêoBR above [dimensionless] (requires gap-free data).
+ThêoH hybrid deviation on gap-free data: ADEV for `m*τ₀ <= 0.2*T`, ThêoBR above.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
 function theoh(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
                confidence::Float64=DEFAULT_CONFIDENCE)
@@ -424,16 +538,26 @@ function _dynamic_dev(core::F, dev_sym::Symbol, data::PhaseData, m_values::Vecto
 end
 
 """
-Dynamic Allan deviation `σ_y(t, τ)` on sliding windows of length `window` (stride `step`) -> `DynamicStabilityResult`.
-Requires gap-free data; `m_values` / `TauMode` resolves against `window`.
+    dadev(data, m=Octave; window=_default_window(length(data)), step=window÷2) -> DynamicStabilityResult
+
+Dynamic Allan deviation `σ_y(t, τ)` on sliding windows of gap-free data
+([McKelvy et al. (2026)](@cite mckelvy-2026-telemetry-stability)); no CI is reported
+(confidence surfaces of [Galleani (2011)](@cite galleani-2011-davar-confidence) are not implemented).
+
+- `window`: window length in samples (default largest power of two `<= N ÷ 8`, at least 16).
+- `step=window÷2`: stride between consecutive windows in samples.
 """
 dadev(data::PhaseData, m_values::Vector{Int};
       window::Int=_default_window(length(data.x)), step::Int=window ÷ 2) =
     _dynamic_dev(_adev_core, :dadev, data, m_values; window=window, step=step, min_window=4) # N_w - 2m >= 2 at m=1
 
 """
-Dynamic Hadamard deviation `Hσ_y(t, τ)` on sliding windows of length `window` (stride `step`) -> `DynamicStabilityResult`.
-Drift-insensitive; requires gap-free data.
+    dhdev(data, m=Octave; window=_default_window(length(data)), step=window÷2) -> DynamicStabilityResult
+
+Dynamic Hadamard deviation `Hσ_y(t, τ)` on sliding windows of gap-free data (drift-insensitive).
+
+- `window`: window length in samples (default largest power of two `<= N ÷ 8`, at least 16).
+- `step=window÷2`: stride between consecutive windows in samples.
 """
 dhdev(data::PhaseData, m_values::Vector{Int};
       window::Int=_default_window(length(data.x)), step::Int=window ÷ 2) =

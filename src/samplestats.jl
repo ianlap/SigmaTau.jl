@@ -3,8 +3,12 @@
 const _MAX_BINS = 1000 # upper cap on automatic histogram bins
 
 """
-Summary statistics of `PhaseData` or `FrequencyData` (`NaN`-safe, needs >= 3 finite samples) ->
-`(n, gaps, min, max, mean, median, std, std_y, adev, noise)`.
+    sample_statistics(data::PhaseData) -> NamedTuple
+    sample_statistics(data::FrequencyData) -> NamedTuple
+
+Basic sample statistics (`NaN`-safe, needs at least 3 measured samples), returning
+`(n, gaps, min, max, mean, median, std, std_y, adev, noise)` with `std_y` as the fractional-frequency
+standard deviation and `adev` / `noise` evaluated at `tau0`.
 """
 sample_statistics(data::PhaseData) = _sample_statistics(_f64(data.x), data.tau0, false)
 sample_statistics(data::FrequencyData) = _sample_statistics(_f64(data.y), data.tau0, true)
@@ -39,10 +43,18 @@ function _scott_bins(v::Vector{Float64})
 end
 
 """
-Equal-width histogram of finite samples (Scott's rule by default) -> `(edges, counts, n, mean, std)`.
+    sample_histogram(data::PhaseData; bins) -> NamedTuple
+    sample_histogram(data::FrequencyData; bins) -> NamedTuple
+
+Equal-width histogram of measured samples (needs at least 2 finite samples), returning
+`(edges, counts, n, mean, std)`.
+
+- `bins`: number of bins; defaults to Scott's rule (`3.49 * std * n^(-1/3)`), capped at 1000.
 """
-sample_histogram(data::PhaseData; bins::Integer=_scott_bins(_f64(data.x))) = _sample_histogram(_f64(data.x), Int(bins))
-sample_histogram(data::FrequencyData; bins::Integer=_scott_bins(_f64(data.y))) = _sample_histogram(_f64(data.y), Int(bins))
+sample_histogram(data::PhaseData; bins::Integer=_scott_bins(_f64(data.x))) =
+    _sample_histogram(_f64(data.x), Int(bins))
+sample_histogram(data::FrequencyData; bins::Integer=_scott_bins(_f64(data.y))) =
+    _sample_histogram(_f64(data.y), Int(bins))
 
 function _sample_histogram(v::Vector{Float64}, bins::Int)
     bins >= 1 || throw(ArgumentError("bins must be at least 1, got $bins"))
@@ -66,7 +78,14 @@ end
 _check_acf_m(m::Integer) = m >= 1 || throw(ArgumentError("acf: m must be at least 1, got $m"))
 
 """
-Sample autocorrelation `r_k` at averaging factor `m` (gap-free record required) -> `(lag, r, m, tau, n, alpha, noise)`.
+    acf(data::PhaseData; m=1, lags=-1) -> NamedTuple
+    acf(data::FrequencyData; m=1, lags=-1) -> NamedTuple
+
+Sample autocorrelation `r_k` at averaging factor `m` on a gap-free record, returning
+`(lag, r, m, tau, n, alpha, noise)` with `tau` in s.
+
+- `m=1`: averaging factor (`tau = m * tau0`).
+- `lags=-1`: largest lag `K` in `0:(N - 1)`; `-1` defaults to `N ÷ 2`.
 """
 function acf(data::PhaseData; m::Integer=1, lags::Integer=-1)
     _check_acf_m(m)

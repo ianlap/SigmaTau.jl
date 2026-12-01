@@ -1,22 +1,38 @@
 # Estimator registry, shared FrequencyData/TauMode dispatch, and by-name wrappers.
 
 const _ESTIMATORS = (
-    (name=:adev,     label="ADEV",     family=:allan, axis=:sigma_y, correct_bias=false, description="Overlapping Allan deviation, the standard"),
-    (name=:mdev,     label="MDEV",     family=:allan, axis=:sigma_y, correct_bias=false, description="Modified Allan deviation; separates white and flicker PM"),
-    (name=:hdev,     label="HDEV",     family=:allan, axis=:sigma_y, correct_bias=false, description="Overlapping Hadamard deviation; ignores linear frequency drift"),
-    (name=:mhdev,    label="MHDEV",    family=:allan, axis=:sigma_y, correct_bias=false, description="Modified Hadamard deviation"),
-    (name=:pdev,     label="PDEV",     family=:allan, axis=:sigma_y, correct_bias=false, description="Parabolic deviation, for averaging (Ω) counters"),
-    (name=:totdev,   label="TOTDEV",   family=:total, axis=:sigma_y, correct_bias=true,  description="Total Allan deviation; tighter intervals at long τ"),
-    (name=:mtotdev,  label="MTOTDEV",  family=:total, axis=:sigma_y, correct_bias=true,  description="Total modified Allan deviation"),
-    (name=:htotdev,  label="HTOTDEV",  family=:total, axis=:sigma_y, correct_bias=true,  description="Total Hadamard deviation"),
-    (name=:mhtotdev, label="MHTOTDEV", family=:total, axis=:sigma_y, correct_bias=true,  description="Total modified Hadamard deviation"),
-    (name=:theo1,    label="Thêo1",    family=:theo,  axis=:sigma_y, correct_bias=true,  description="Thêo1, τ up to 3/4 of the record"),
-    (name=:theoh,    label="ThêoH",    family=:theo,  axis=:sigma_y, correct_bias=false, description="ThêoH: ADEV at short τ joined to bias-corrected Thêo1"),
-    (name=:tdev,     label="TDEV",     family=:time,  axis=:sigma_x, correct_bias=false, description="Time deviation, σ_x in seconds"),
-    (name=:htdev,    label="HTDEV",    family=:time,  axis=:sigma_x, correct_bias=false, description="Hadamard time deviation"),
-    (name=:ttotdev,  label="TTOTDEV",  family=:time,  axis=:sigma_x, correct_bias=true,  description="Total time deviation"),
-    (name=:mtie,     label="MTIE",     family=:time,  axis=:sigma_x, correct_bias=false, description="Maximum time interval error"),
-    (name=:tierms,   label="TIE rms",  family=:time,  axis=:sigma_x, correct_bias=false, description="RMS time interval error"),
+    (name=:adev, label="ADEV", family=:allan, axis=:sigma_y, correct_bias=false,
+     description="Overlapping Allan deviation, the standard"),
+    (name=:mdev, label="MDEV", family=:allan, axis=:sigma_y, correct_bias=false,
+     description="Modified Allan deviation; separates white and flicker PM"),
+    (name=:hdev, label="HDEV", family=:allan, axis=:sigma_y, correct_bias=false,
+     description="Overlapping Hadamard deviation; ignores linear frequency drift"),
+    (name=:mhdev, label="MHDEV", family=:allan, axis=:sigma_y, correct_bias=false,
+     description="Modified Hadamard deviation"),
+    (name=:pdev, label="PDEV", family=:allan, axis=:sigma_y, correct_bias=false,
+     description="Parabolic deviation, for averaging (Ω) counters"),
+    (name=:totdev, label="TOTDEV", family=:total, axis=:sigma_y, correct_bias=true,
+     description="Total Allan deviation; tighter intervals at long τ"),
+    (name=:mtotdev, label="MTOTDEV", family=:total, axis=:sigma_y, correct_bias=true,
+     description="Total modified Allan deviation"),
+    (name=:htotdev, label="HTOTDEV", family=:total, axis=:sigma_y, correct_bias=true,
+     description="Total Hadamard deviation"),
+    (name=:mhtotdev, label="MHTOTDEV", family=:total, axis=:sigma_y, correct_bias=true,
+     description="Total modified Hadamard deviation"),
+    (name=:theo1, label="Thêo1", family=:theo, axis=:sigma_y, correct_bias=true,
+     description="Thêo1, τ up to 3/4 of the record"),
+    (name=:theoh, label="ThêoH", family=:theo, axis=:sigma_y, correct_bias=false,
+     description="ThêoH: ADEV at short τ joined to bias-corrected Thêo1"),
+    (name=:tdev, label="TDEV", family=:time, axis=:sigma_x, correct_bias=false,
+     description="Time deviation, σ_x in seconds"),
+    (name=:htdev, label="HTDEV", family=:time, axis=:sigma_x, correct_bias=false,
+     description="Hadamard time deviation"),
+    (name=:ttotdev, label="TTOTDEV", family=:time, axis=:sigma_x, correct_bias=true,
+     description="Total time deviation"),
+    (name=:mtie, label="MTIE", family=:time, axis=:sigma_x, correct_bias=false,
+     description="Maximum time interval error"),
+    (name=:tierms, label="TIE rms", family=:time, axis=:sigma_x, correct_bias=false,
+     description="RMS time interval error"),
 )
 const _ESTIMATOR_NAMES = map(e -> e.name, _ESTIMATORS)
 
@@ -27,7 +43,8 @@ function _estimator_label(name::Symbol)
     return uppercase(String(name))
 end
 
-_one_m_error(f::Symbol, m::Integer) = ArgumentError("$f: the averaging factors are a vector; pass [$m] for the one factor")
+_one_m_error(f::Symbol, m::Integer) =
+    ArgumentError("$f: the averaging factors are a vector; pass [$m] for the one factor")
 _grid_kernel(f::Symbol, kwargs) = get(kwargs, :overlapping, true) ? f : f === :adev ? :mdev : f === :hdev ? :mhdev : f
 
 for f in (_ESTIMATOR_NAMES..., :dadev, :dhdev)
@@ -43,7 +60,8 @@ for f in (_ESTIMATOR_NAMES..., :dadev, :dhdev)
     else
         @eval $f(data::FrequencyData, m_values::Vector{Int}; kwargs...) = $f(_freq_to_phase(data), m_values; kwargs...)
     end
-    @eval $f(data::AbstractTimingData, m_values::AbstractVector{<:Integer}; kwargs...) = $f(data, collect(Int, m_values); kwargs...)
+    @eval $f(data::AbstractTimingData, m_values::AbstractVector{<:Integer}; kwargs...) =
+        $f(data, collect(Int, m_values); kwargs...)
     @eval $f(::AbstractTimingData, m::Integer; kwargs...) = throw(_one_m_error($(QuoteNode(f)), m))
 end
 
@@ -53,7 +71,10 @@ for f in _ESTIMATOR_NAMES
 end
 
 """
-Metadata table of all 1D stability estimators supported by [`deviation`](@ref) and [`stability`](@ref) -> `Vector{NamedTuple}`.
+    estimators() -> Vector{NamedTuple}
+
+Metadata table of the 1D stability estimators supported by [`deviation`](@ref) and [`stability`](@ref),
+with fields `name`, `label`, `family`, `axis`, `correct_bias`, and `description`.
 """
 estimators() = collect(_ESTIMATORS)
 
@@ -67,7 +88,18 @@ function _resolve_m(name::Symbol, m::TauMode, N::Int)
 end
 
 """
-Dispatch estimator `name` (`Symbol` or `String`) on `data` with grid or factors `m` -> `StabilityResult`.
+    deviation(name, data, m=Octave; ci=true, confidence=DEFAULT_CONFIDENCE, correct_bias=true,
+              remove_drift=true, noise=:auto, dead_time=0) -> StabilityResult
+
+Run the estimator `name` (`Symbol` or `AbstractString` from [`estimators`](@ref)) on `PhaseData` or
+`FrequencyData` over a [`TauMode`](@ref) grid or integer vector of averaging factors `m`.
+
+- `ci=true`: compute confidence intervals (`:mtie` and `:tierms` report none).
+- `confidence=DEFAULT_CONFIDENCE`: confidence level for intervals.
+- `correct_bias=true`: bias correction for total estimators and `:theo1`.
+- `remove_drift=true`: linear drift removal for the Hadamard family.
+- `noise=:auto`: noise type for EDF and confidence intervals.
+- `dead_time=0`: dead time in s (applies to `:adev` only; non-zero throws for others).
 """
 deviation(name::Symbol, data::AbstractTimingData, m::TauMode=Octave; kwargs...) =
     deviation(name, data, _resolve_m(name, m, _nphase(data)); kwargs...)
@@ -83,7 +115,8 @@ function _deviation(name::Symbol, data::AbstractTimingData, ms::Vector{Int};
                     noise::_NoiseChoice=:auto, dead_time::Real=0)
     c, b = Float64(confidence), correct_bias
     name === :adev && return adev(data, ms; ci=ci, confidence=c, noise=noise, dead_time=Float64(dead_time))
-    dead_time == 0 || throw(ArgumentError("dead_time applies to adev alone: the bias functions are those of the two-sample variance"))
+    dead_time == 0 || throw(ArgumentError(
+        "dead_time applies to adev alone: the bias functions are those of the two-sample variance"))
     name === :mdev     && return mdev(data, ms; ci=ci, confidence=c, noise=noise)
     name === :tdev     && return tdev(data, ms; ci=ci, confidence=c, noise=noise)
     name === :hdev     && return hdev(data, ms; ci=ci, confidence=c, remove_drift=remove_drift, noise=noise)
@@ -92,8 +125,10 @@ function _deviation(name::Symbol, data::AbstractTimingData, ms::Vector{Int};
     name === :totdev   && return totdev(data, ms; ci=ci, confidence=c, correct_bias=b, noise=noise)
     name === :mtotdev  && return mtotdev(data, ms; ci=ci, confidence=c, correct_bias=b, noise=noise)
     name === :ttotdev  && return ttotdev(data, ms; ci=ci, confidence=c, correct_bias=b, noise=noise)
-    name === :htotdev  && return htotdev(data, ms; ci=ci, confidence=c, correct_bias=b, remove_drift=remove_drift, noise=noise)
-    name === :mhtotdev && return mhtotdev(data, ms; ci=ci, confidence=c, correct_bias=b, remove_drift=remove_drift, noise=noise)
+    name === :htotdev  && return htotdev(data, ms; ci=ci, confidence=c, correct_bias=b,
+                                         remove_drift=remove_drift, noise=noise)
+    name === :mhtotdev && return mhtotdev(data, ms; ci=ci, confidence=c, correct_bias=b,
+                                          remove_drift=remove_drift, noise=noise)
     name === :theo1    && return theo1(data, ms; ci=ci, confidence=c, correct_bias=b, noise=noise)
     name === :theoh    && return theoh(data, ms; ci=ci, confidence=c, noise=noise)
     name === :pdev     && return pdev(data, ms; ci=ci, confidence=c, noise=noise)
@@ -104,7 +139,10 @@ function _deviation(name::Symbol, data::AbstractTimingData, ms::Vector{Int};
 end
 
 """
-Parse a [`TauMode`](@ref) name (`String` or `Symbol`, case/separator insensitive) -> `TauMode`.
+    tau_mode(s) -> TauMode
+
+Parse a [`TauMode`](@ref) name (`AbstractString` or `Symbol`), ignoring case and `-`, `_`, or space
+separators (`"all"` or `"alltaus"` gives `AllTaus`).
 """
 function tau_mode(s::AbstractString)
     k = replace(lowercase(strip(s)), "-" => "", "_" => "", " " => "")
@@ -114,13 +152,19 @@ function tau_mode(s::AbstractString)
     k == "decade"        && return Decade
     k == "halfdecade"    && return HalfDecade
     (k == "all" || k == "alltaus") && return AllTaus
-    throw(ArgumentError("unknown τ grid \"$s\"; use octave, half-octave, quarter-octave, decade, half-decade or all"))
+    throw(ArgumentError("unknown τ grid \"$s\"; use octave, half-octave, " *
+                        "quarter-octave, decade, half-decade or all"))
 end
 
 tau_mode(s::Symbol) = tau_mode(String(s))
 
 """
-Quick record summary -> `(n, tau0, span, gaps, outliers, drift_per_day)`.
+    summarize(data::PhaseData) -> NamedTuple
+    summarize(data::FrequencyData) -> NamedTuple
+
+Quick record summary returning `(n, tau0, span, gaps, outliers, drift_per_day)`, with `tau0` and
+`span` in s, `outliers` from [`find_outliers`](@ref) at `nsigma=5`, and `drift_per_day` as the
+least-squares fractional-frequency slope per day (`NaN` with fewer than 3 finite frequency samples).
 """
 function summarize(data::PhaseData)
     x = data.x
@@ -129,8 +173,8 @@ function summarize(data::PhaseData)
     return _summary(n, data.tau0, count(isnan, x), find_outliers(data; nsigma=5), y)
 end
 
-summarize(data::FrequencyData) =
-    _summary(length(data.y), data.tau0, count(isnan, data.y), find_outliers(data; nsigma=5), Vector{Float64}(data.y))
+summarize(data::FrequencyData) = _summary(
+    length(data.y), data.tau0, count(isnan, data.y), find_outliers(data; nsigma=5), Vector{Float64}(data.y))
 
 function _summary(n::Int, tau0::Float64, gaps::Int, outliers::Vector{Int}, y::Vector{Float64})
     sum_t = sum_y = sum_ty = sum_tt = 0.0

@@ -46,11 +46,11 @@ The build runs the examples of the pages and the doctests of the
 docstrings, turns the scripts of `examples/` into the tutorials, and fails
 on an exported name without a docstring.
 
-A docstring follows the layout of those in `src/`: the signature with the
-return type, one sentence that says what the function does, the
-definition, then `# Arguments`, `# Keywords`, `# Returns` and `# Examples`.
-A statement that rests on a source cites it with the section or the
-equation, as in `[SP1065 §5.2.4, Eq. (11)](@cite riley-2008-sp1065)`.
+A docstring for an exported function follows `STYLEGUIDE.md` §3: an indented
+signature with the return type, a one-line summary, and one short bullet per
+keyword (name, default, effect). Exported structs document their fields with
+field docstrings. A statement that rests on a source cites it with the section
+or the equation, as in `[SP1065 §5.2.4, Eq. (11)](@cite riley-2008-sp1065)`.
 
 ## License
 

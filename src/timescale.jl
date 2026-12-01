@@ -1,17 +1,26 @@
 # Ensemble timescale algorithms: EWFA, NIST AT1/AT2 (with step detection), Greenhall, Jones-Tryon, and Stein KAS-2.
 
 """
-Output of [`timescale`](@ref): each clock's phase `x` [s], frequency `y`, `weights`, prediction `error` [s], and estimated phase `xhat` [s].
+Output of [`timescale`](@ref): each clock's phase `x` in s, frequency `y`, `weights`,
+prediction `error` in s, and estimated phase `xhat` in s.
 """
 struct TimescaleResult
-    algorithm::Symbol             # :ewfa, :at1, :at2, :greenhall, :jones_tryon, or :stein
-    comparisons::ClockComparisons # input comparisons
-    t::Vector{Float64}            # sample times [s]
-    x::Matrix{Float64}            # clock - scale [s] (N, K)
-    y::Matrix{Float64}            # clock frequency vs scale (N, K)
-    weights::Matrix{Float64}      # clock weights (N, K), NaN for :jones_tryon
-    error::Matrix{Float64}        # prediction errors [s] (N, K)
-    xhat::Matrix{Float64}         # estimated clock phase vs scale [s] (N, K)
+    "Timescale algorithm (`:ewfa`, `:at1`, `:at2`, `:greenhall`, `:jones_tryon`, or `:stein`)."
+    algorithm::Symbol
+    "Input multi-clock comparisons."
+    comparisons::ClockComparisons
+    "Sample times in seconds."
+    t::Vector{Float64}
+    "Clock minus timescale phase `(N, K)` in seconds."
+    x::Matrix{Float64}
+    "Clock fractional frequency relative to the timescale `(N, K)`."
+    y::Matrix{Float64}
+    "Clock weights `(N, K)` (`NaN` for `:jones_tryon`)."
+    weights::Matrix{Float64}
+    "One-step prediction errors `(N, K)` in seconds."
+    error::Matrix{Float64}
+    "Estimated clock phase relative to the timescale `(N, K)` in seconds."
+    xhat::Matrix{Float64}
 end
 
 function Base.show(io::IO, ::MIME"text/plain", r::TimescaleResult)
@@ -21,7 +30,9 @@ function Base.show(io::IO, ::MIME"text/plain", r::TimescaleResult)
 end
 
 """
-Reference minus timescale phase `x_i - z_i` [s] -> `PhaseData` (`NaN` where no clock is read).
+    timescale_phase(r::TimescaleResult) -> PhaseData{Float64}
+
+Reference minus timescale phase `x_i - z_i` in s (`NaN` where no clock is read).
 """
 function timescale_phase(r::TimescaleResult)
     c = r.comparisons.x
@@ -31,13 +42,18 @@ function timescale_phase(r::TimescaleResult)
 end
 
 """
-Implicit ensemble mean `Σ a_i (truth_i - xhat_i)` [s] for a `:greenhall` timescale against simulated `truth` `(N, 3, K)` -> `PhaseData`.
+    implicit_mean(r::TimescaleResult, truth) -> PhaseData{Float64}
+
+Implicit ensemble mean `Σ a_i (truth_i - xhat_i)` in s for a `:greenhall` timescale
+against simulated `truth` `(N, 3, K)`.
 """
 function implicit_mean(r::TimescaleResult, truth::AbstractArray{<:Real,3})
     r.algorithm === :greenhall ||
         throw(ArgumentError("implicit_mean: the implicit mean belongs to :greenhall, not :$(r.algorithm)"))
     size(truth, 1) == size(r.weights, 1) && size(truth, 3) == size(r.weights, 2) ||
-        throw(ArgumentError("implicit_mean: truth is $(size(truth)), the scale has $(size(r.weights, 1)) samples and $(size(r.weights, 2)) clocks"))
+        throw(ArgumentError(
+            "implicit_mean: truth is $(size(truth)), the scale has $(size(r.weights, 1)) samples and " *
+            "$(size(r.weights, 2)) clocks"))
     m = Float64[sum(r.weights[n, i] * (truth[n, 1, i] - r.xhat[n, i]) for i in axes(r.weights, 2))
                 for n in axes(r.weights, 1)]
     return PhaseData(m, r.comparisons.tau0; source="IEM")
@@ -96,7 +112,8 @@ function _time_variances(r::AbstractMatrix{Float64}, m::Int) # N-cornered hat on
     return v[1:k]
 end
 
-_filter_constant(tau_min::Real, tau0::Real) = (-1 + sqrt(1 / 3 + 4 * (tau_min / tau0)^2 / 3)) / 2 # Weiss & Weissert (1991) Eq. 10
+_filter_constant(tau_min::Real, tau0::Real) = # Weiss & Weissert (1991) Eq. (10)
+    (-1 + sqrt(1 / 3 + 4 * (tau_min / tau0)^2 / 3)) / 2
 _at2_steady(sa2::Float64, s::Float64) = (-s + sqrt(s^2 + 4 * sa2 * s)) / 2
 
 function _start(r::AbstractMatrix{Float64})
@@ -163,8 +180,22 @@ function _joining_frequency(cc::ClockComparisons, i::Int, n::Int, stop::Int, w::
 end
 
 """
-Form an ensemble timescale from `cc::ClockComparisons` using `algorithm` ∈ `:ewfa`, `:at1`, `:at2`, `:greenhall`, `:jones_tryon`, `:stein` -> `TimescaleResult`.
-Kalman scales require per-clock `models`; `:at2` supports frequency-step detection (`steps` ∈ `false`, `:best`, `:real`).
+    timescale(cc::ClockComparisons; algorithm=:at1, tau_min=nothing, memory=20*86400.0,
+              bias=:paper, wmax=1.0, outlier=Inf, models=nothing, pivot=1, steps=false,
+              step_threshold=5.0, lmax=nothing, step_inflate=4.0) -> TimescaleResult
+
+Form an ensemble timescale from multi-clock phase comparisons `cc`.
+
+- `algorithm=:at1`: `:ewfa`, `:at1`, `:at2`, `:greenhall`, `:jones_tryon`, or `:stein`.
+- `tau_min=nothing`: per-clock white-to-RWFM crossover in s for AT1/AT2 (estimated when `nothing`).
+- `memory=20*86400.0`: exponential averaging time in s for AT1/AT2 variance estimates.
+- `bias=:paper`: prediction-error bias compensation (`:paper` or `:exact`).
+- `wmax=1.0`: maximum weight allowed for any single clock (`1/K <= wmax <= 1`).
+- `outlier=Inf`: σ-threshold for AT1/AT2 outlier exclusion.
+- `models=nothing`: per-clock `ClockModel` vector (required for Kalman scales).
+- `pivot=1`: 1-based pivot clock index for Kalman scales.
+- `steps=false`: `:at2` frequency-step detection (`false`, `:best`, or `:real`).
+- `step_threshold=5.0`, `lmax=nothing`, `step_inflate=4.0`: step-detector threshold, max lag, and variance inflation.
 """
 function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
                    tau_min::Union{Nothing,Real,AbstractVector{<:Real}}=nothing,
@@ -173,7 +204,8 @@ function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
                    pivot::Integer=1, steps::Union{Bool,Symbol}=false, step_threshold::Real=5.0,
                    lmax::Union{Nothing,Integer}=nothing, step_inflate::Real=4.0)
     algorithm in (:ewfa, :at1, :at2, :greenhall, :jones_tryon, :stein) ||
-        throw(ArgumentError("timescale: algorithm must be :ewfa, :at1, :at2, :greenhall, :jones_tryon or :stein, got :$algorithm"))
+        throw(ArgumentError(
+            "timescale: algorithm must be :ewfa, :at1, :at2, :greenhall, :jones_tryon or :stein, got :$algorithm"))
     bias in (:paper, :exact) || throw(ArgumentError("timescale: bias must be :paper or :exact, got :$bias"))
     mode = steps === true ? :best : steps === false ? :none : steps
     mode in (:none, :best, :real) || throw(ArgumentError("timescale: steps must be false, :best or :real, got :$steps"))
@@ -181,7 +213,8 @@ function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
     kalman = algorithm in (:stein, :greenhall, :jones_tryon)
     kalman || models === nothing ||
         throw(ArgumentError("timescale: :$algorithm takes no models; they are for :greenhall, :jones_tryon and :stein"))
-    tau_min === nothing || all(>(0), tau_min) || throw(ArgumentError("timescale: tau_min must be positive, got $tau_min"))
+    tau_min === nothing || all(>(0), tau_min) ||
+        throw(ArgumentError("timescale: tau_min must be positive, got $tau_min"))
     memory >= 0 || throw(ArgumentError("timescale: memory must be ≥ 0, got $memory"))
     step_threshold > 0 || throw(ArgumentError("timescale: step_threshold must be positive, got $step_threshold"))
     N, k = size(cc.x)
@@ -190,10 +223,12 @@ function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
     n1 === nothing && throw(ArgumentError("timescale: no clock has a reading"))
     if n1 > 1 # prepend NaN/0 rows before first reading
         r = timescale(ClockComparisons(cc.x[n1:N, :], cc.tau0; names=cc.names, reference=cc.reference);
-                      algorithm, tau_min, memory, bias, wmax, outlier, models, pivot, steps, step_threshold, lmax, step_inflate)
+                      algorithm, tau_min, memory, bias, wmax, outlier, models, pivot,
+                      steps, step_threshold, lmax, step_inflate)
         lead(A, v) = vcat(fill(v, n1 - 1, k), A)
         return TimescaleResult(algorithm, cc, collect((0:N-1) .* cc.tau0), lead(r.x, NaN), lead(r.y, NaN),
-                               lead(r.weights, algorithm === :jones_tryon ? NaN : 0.0), lead(r.error, NaN), lead(r.xhat, NaN))
+                               lead(r.weights, algorithm === :jones_tryon ? NaN : 0.0),
+                               lead(r.error, NaN), lead(r.xhat, NaN))
     end
     if kalman
         models === nothing && throw(ArgumentError("timescale: :$algorithm needs models, one ClockModel per clock"))
@@ -238,7 +273,8 @@ function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
                 shift = isempty(j) ? 0.0 : sum(Xo[p, j] .- X[p, j]) / length(j)
                 pending = false
             end
-            Xo[n - 1, :], Yo[n - 1, :], Wo[n - 1, :], Eo[n - 1, :] = X[n - 1, :] .+ shift, Y[n - 1, :], W[n - 1, :], E[n - 1, :]
+            Xo[n - 1, :] = X[n - 1, :] .+ shift
+            Yo[n - 1, :], Wo[n - 1, :], Eo[n - 1, :] = Y[n - 1, :], W[n - 1, :], E[n - 1, :]
             issued = n - 1
         end
         eps2_hist[n - 1, :], y_hist[n - 1, :], Pf_hist[n - 1, :], prev_hist[n - 1] = eps2, y, Pf, prev
@@ -301,7 +337,8 @@ function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
         Y[n, :] = y
         W[n, :] = wu
         if mode !== :none && n > replay
-            n0, i0 = _at2_step(X, y_hist, Pf_hist, eps2, sbt, use, max.(blocked .+ 1, joined), Lmax, n, c, c * tau0, step_threshold)
+            n0, i0 = _at2_step(X, y_hist, Pf_hist, eps2, sbt, use,
+                               max.(blocked .+ 1, joined), Lmax, n, c, c * tau0, step_threshold)
             if i0 > 0 # detected step: rewind and rerun without clock i0
                 blocked[i0] = n0 + max(1, round(Int, tmin[i0] / tau0))
                 replay = n
@@ -412,7 +449,8 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
         for i in 1:k # late-joining clock initialized against highest-weight active clock
             (started[i] || !isfinite(cc.x[n, i])) && continue
             d = cc.x[n:N, i:i] .- cc.x[n:N, :]
-            others = [j for j in 1:k if started[j] && isfinite(d[1, j]) && count(isfinite, view(d, :, j)) > _npoly(models[i])]
+            others = [j for j in 1:k if started[j] && isfinite(d[1, j]) &&
+                      count(isfinite, view(d, :, j)) > _npoly(models[i])]
             isempty(others) && continue
             j = others[argmax(a[others])]
             x0, P0 = _model_start(d[:, j], models[i]; widen=1e5)
@@ -444,8 +482,9 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
                 _rdiv_cov(P * H', Matrix(D))
             catch e
                 e isa SingularException && algorithm === :jones_tryon || rethrow()
-                throw(ArgumentError("timescale: the phase covariance of :jones_tryon grows without bound, and at sample $n " *
-                                    "the differences of the clocks are lost in it; :greenhall reduces it at every sample"))
+                throw(ArgumentError(
+                    "timescale: the phase covariance of :jones_tryon grows without bound, and at sample $n " *
+                    "the differences of the clocks are lost in it; :greenhall reduces it at every sample"))
             end
             Xhat = Xhat + K * (z - H * Xhat)
             P = P - K * H * P
@@ -505,7 +544,8 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
     all(m -> m.tau0 ≈ tau0, models) || throw(ArgumentError("timescale: the models' tau0 must be the comparisons' τ₀"))
     k * wmax >= 1 || throw(ArgumentError("timescale: wmax below 1/$k leaves weights that cannot sum to 1"))
     any(m -> _nstates(m) > _npoly(m), models) && throw(ArgumentError(
-        "timescale: :stein has no flicker states; build the models with clock_model(...; flicker=false), or use :greenhall or :jones_tryon"))
+        "timescale: :stein has no flicker states; build the models with clock_model(...; flicker=false), " *
+        "or use :greenhall or :jones_tryon"))
     ns = any(m -> m.q3 > 0, models) ? 3 : 2
     Phi = Matrix{Float64}(I, ns, ns)
     Phi[1, 2] = tau0
@@ -520,7 +560,8 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
     end
     r = Float64[_reading_var(m) for m in models]
     p = pivot
-    isfinite(cc.x[1, p]) || throw(ArgumentError("timescale: the pivot clock $p has no reading at the scale's first sample"))
+    isfinite(cc.x[1, p]) || throw(ArgumentError(
+        "timescale: the pivot clock $p has no reading at the scale's first sample"))
     X, Y, W, E, Xh = fill(NaN, N, k), fill(NaN, N, k), zeros(N, k), fill(NaN, N, k), fill(NaN, N, k)
     S = zeros(ns, k)
     P = [zeros(ns, ns) for _ in 1:k]

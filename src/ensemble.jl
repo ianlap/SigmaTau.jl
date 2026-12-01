@@ -3,12 +3,16 @@
 const _HAT_DEVIATIONS = (:adev, :mdev, :hdev, :mhdev, :pdev, :tdev, :htdev) # additive-variance estimators
 
 """
-Per-clock `StabilityResult` vector returned by [`ncornered_hat`](@ref) or [`groslambert`](@ref), indexable by `Int` or clock name.
+Per-clock `StabilityResult` vector returned by [`ncornered_hat`](@ref) or [`groslambert`](@ref),
+indexable by `Int` or clock name.
 """
 struct HatResult <: AbstractVector{StabilityResult}
-    names::Vector{String}           # clock names
-    clocks::Vector{StabilityResult} # per-clock stability results on shared τ grid
-    method::Symbol                  # :hat or :groslambert
+    "Clock names."
+    names::Vector{String}
+    "Per-clock `StabilityResult`s on a shared `τ` grid."
+    clocks::Vector{StabilityResult}
+    "Separation method (`:hat` or `:groslambert`)."
+    method::Symbol
     function HatResult(names::AbstractVector{<:AbstractString}, clocks::Vector{StabilityResult}, method::Symbol)
         length(names) == length(clocks) || throw(ArgumentError(
             "$(length(names)) clock names for $(length(clocks)) clocks"))
@@ -42,12 +46,22 @@ end
 function _nch_pair(pairwise::AbstractMatrix{StabilityResult}, i::Int, j::Int)
     isassigned(pairwise, i, j) && return pairwise[i, j]
     isassigned(pairwise, j, i) && return pairwise[j, i]
-    throw(ArgumentError("ncornered_hat: no pairwise result for clocks ($i, $j); fill pairwise[$i, $j] (or its transpose)"))
+    throw(ArgumentError(
+        "ncornered_hat: no pairwise result for clocks ($i, $j); fill pairwise[$i, $j] (or its transpose)"))
 end
 
 """
-N-cornered hat separation (`N >= 3` clocks) from pairwise `StabilityResult`s, `(r_ab, r_bc, r_ca)`, or `ClockComparisons` -> `HatResult`.
-`dev` is `NaN` where the separated variance is non-positive; CIs require `edf >= 1`.
+    ncornered_hat(pairwise; names=...) -> HatResult
+    ncornered_hat(r_ab, r_bc, r_ca; names=["A", "B", "C"]) -> HatResult
+    ncornered_hat(cc::ClockComparisons, m=Octave; deviation=:adev,
+                  reference=true, confidence=DEFAULT_CONFIDENCE) -> HatResult
+
+N-cornered hat separation (`N >= 3` clocks); `dev` is `NaN` where separated variance is non-positive.
+
+- `names`: clock names (default `["clock 1", ...]` or `["A", "B", "C"]`).
+- `deviation=:adev`: additive-variance estimator for `ClockComparisons`.
+- `reference=true`: include the common reference of `cc` as an additional clock.
+- `confidence=DEFAULT_CONFIDENCE`: confidence level in `(0, 1)` (CIs require `edf >= 1`).
 """
 function ncornered_hat(pairwise::AbstractMatrix{StabilityResult};
                        names::AbstractVector{<:AbstractString}=["clock $i" for i in axes(pairwise, 1)])
@@ -65,7 +79,8 @@ function ncornered_hat(pairwise::AbstractMatrix{StabilityResult};
     for (p, (i, j)) in enumerate(pairs)
         r = _nch_pair(pairwise, i, j)
         r.deviation_type === ref.deviation_type || throw(ArgumentError(
-            "ncornered_hat: pairwise ($i, $j) is :$(r.deviation_type) but (1, 2) is :$(ref.deviation_type); all pairs must share one deviation type"))
+            "ncornered_hat: pairwise ($i, $j) is :$(r.deviation_type) but (1, 2) is " *
+            ":$(ref.deviation_type); all pairs must share one deviation type"))
         r.tau == ref.tau || throw(ArgumentError(
             "ncornered_hat: pairwise ($i, $j) was computed on a different τ grid; all pairs must share one grid"))
         s2[p, :] .= r.dev .^ 2
@@ -142,8 +157,18 @@ ncornered_hat(cc::ClockComparisons, taus::TauMode=Octave; deviation::Symbol=:ade
     ncornered_hat(cc, tau_values(taus, size(cc.x, 1), deviation); deviation, kw...)
 
 """
-Groslambert covariance ADEV separation (`N >= 3` clocks) from pairwise records, `(x_ab, x_bc, x_ca)`, or `ClockComparisons` -> `HatResult`.
-Supports `interval` ∈ `:chi2`, `:klts` (3 clocks only), inverse-variance `weighted=true`, and `NaN` gaps in `PhaseData`.
+    groslambert(pairwise, m=Octave; confidence=DEFAULT_CONFIDENCE, interval=:chi2,
+                weighted=false, names=...) -> HatResult
+    groslambert(x_ab, x_bc, x_ca, m=Octave; names=["A", "B", "C"], kw...) -> HatResult
+    groslambert(cc::ClockComparisons, m=Octave; reference=true, kw...) -> HatResult
+
+Groslambert covariance ADEV separation (`N >= 3` clocks); skips `NaN` gaps in `PhaseData` when `interval=:chi2`.
+
+- `confidence=DEFAULT_CONFIDENCE`: confidence level in `(0, 1)`.
+- `interval=:chi2`: `:chi2` (χ² bounds) or `:klts` (3-clock KLTS bounds, gap-free only).
+- `weighted=false`: inverse-variance weighting across clock couples (`N >= 4`).
+- `names`: clock names (default `["clock 1", ...]` or `["A", "B", "C"]`).
+- `reference=true`: include the common reference of `cc` as an additional clock.
 """
 function groslambert(pairwise::AbstractMatrix{<:AbstractTimingData}, m_values::Vector{Int};
                      confidence::Real=DEFAULT_CONFIDENCE, interval::Symbol=:chi2, weighted::Bool=false,

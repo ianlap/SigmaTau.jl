@@ -52,26 +52,37 @@ _isblank(b::UInt8) = b == 0x20 || b == 0x09 || b == 0x0d
 
 function _strip(buf::Vector{UInt8}, r::UnitRange{Int})
     s, e = first(r), last(r)
-    while s <= e && _isblank(buf[s]); s += 1; end
-    while e >= s && _isblank(buf[e]); e -= 1; end
+    while s <= e && _isblank(buf[s])
+        s += 1
+    end
+    while e >= s && _isblank(buf[e])
+        e -= 1
+    end
     if e - s >= 1 && buf[s] == 0x22 && buf[e] == 0x22 # strip double quotes
-        s += 1; e -= 1
+        s += 1
+        e -= 1
     end
     return s:e
 end
 
-_blank_or_comment(buf::Vector{UInt8}, r::UnitRange{Int}) =
-    (s = _strip(buf, r); isempty(s) || buf[first(s)] == UInt8('#'))
+function _blank_or_comment(buf::Vector{UInt8}, r::UnitRange{Int})
+    s = _strip(buf, r)
+    return isempty(s) || buf[first(s)] == UInt8('#')
+end
 
 function _fields!(out::Vector{UnitRange{Int}}, buf::Vector{UInt8}, r::UnitRange{Int}, delim::Char)
     empty!(out)
     if delim == '\0' # whitespace-delimited
         k = first(r)
         while k <= last(r)
-            while k <= last(r) && _isblank(buf[k]); k += 1; end
+            while k <= last(r) && _isblank(buf[k])
+                k += 1
+            end
             k > last(r) && break
             s = k
-            while k <= last(r) && !_isblank(buf[k]); k += 1; end
+            while k <= last(r) && !_isblank(buf[k])
+                k += 1
+            end
             push!(out, _strip(buf, s:k-1))
         end
         return out
@@ -117,7 +128,9 @@ function _iso_seconds(buf::Vector{UInt8}, r::UnitRange{Int})
     k, frac = s + 19, 0.0
     if k <= last(r) && buf[k] == UInt8('.')
         e = k + 1
-        while e <= last(r) && 0x30 <= buf[e] <= 0x39; e += 1; end
+        while e <= last(r) && 0x30 <= buf[e] <= 0x39
+            e += 1
+        end
         f = _parse_f64(buf, k:e-1)
         f === nothing && return NaN
         frac, k = f, e
@@ -142,4 +155,7 @@ function _iso_seconds(buf::Vector{UInt8}, r::UnitRange{Int})
     return days * 86400.0 + h * 3600 + mi * 60 + se + frac - off # UTC seconds since 2000-01-01
 end
 
-_iso_seconds(s::AbstractString) = (b = Vector{UInt8}(codeunits(strip(s))); _iso_seconds(b, 1:length(b)))
+function _iso_seconds(s::AbstractString)
+    b = Vector{UInt8}(codeunits(strip(s)))
+    return _iso_seconds(b, 1:length(b))
+end

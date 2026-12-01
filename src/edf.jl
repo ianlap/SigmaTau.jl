@@ -51,21 +51,30 @@ const _MHTOT_B_SMALL = ( # exact E[mhtot]/E[mhvar] at m=2..15, α=2..-4
     (0.8025, 0.8063, 0.8057, 0.8046, 0.8039, 0.8033, 0.8028, 0.8024, 0.8021, 0.8019, 0.8017, 0.8015, 0.8014, 0.8013),
     (0.8145, 0.8239, 0.8243, 0.8237, 0.8232, 0.8227, 0.8223, 0.8220, 0.8218, 0.8216, 0.8214, 0.8213, 0.8211, 0.8210),
 )
-const _MHTOT_WPM_EDF_SMALL = (0.654, 0.746, 0.878, 0.889, 0.941, 0.941, 0.968, 0.966, 0.982, 0.980, 0.991, 0.989, 0.997, 0.995)
+const _MHTOT_WPM_EDF_SMALL = (
+    0.654, 0.746, 0.878, 0.889, 0.941, 0.941, 0.968,
+    0.966, 0.982, 0.980, 0.991, 0.989, 0.997, 0.995,
+)
 
 _alpha_from_noise(noise::Symbol) = get(_NOISE_ALPHA, noise, 0)
 _gr_table(t, alpha, d) = t[3 - alpha][d]
 _mtot_bias(row::Int, m::Int) = m < 16 ? _MTOT_B_SMALL[row][m - 1] : 1 + _MTOT_NBIAS[row]
 
 """
-Equivalent degrees of freedom `ν` at each `(m, tau)` for `method` (`:adev`, `:mdev`, `:hdev`, `:mhdev`, `:totdev`, `:mtotdev`, `:htotdev`, `:mhtotdev`, `:theo1`, `:theobr`, `:pdev`).
-`devs`, `noises`, `m_values`, `taus` (same length), `N` phase samples, `T = (N-1)*tau0` [s] -> `Vector{Float64}` (`NaN` where undefined).
+    calculate_edf(method, devs, noises, m_values, taus, N, T) -> Vector{Float64}
+
+Equivalent degrees of freedom `ν` at each `(m, tau)` for `method` (`:adev`, `:mdev`, `:hdev`,
+`:mhdev`, `:totdev`, `:mtotdev`, `:htotdev`, `:mhtotdev`, `:theo1`, `:theobr`, `:pdev`).
+Takes equal-length `devs`, `noises`, `m_values`, `taus`, phase count `N`, and span `T` in s.
 """
 function calculate_edf(method::Symbol, devs::Vector{Float64}, noises::Vector{Symbol},
                        m_values::Vector{Int}, taus::Vector{Float64}, N::Int, T::Float64)
     _check_m(:calculate_edf, m_values)
-    length(devs) == length(noises) == length(m_values) == length(taus) || throw(ArgumentError(
-        "calculate_edf: devs, noises, m_values and taus must have one entry each, got $(length(devs)), $(length(noises)), $(length(m_values)) and $(length(taus))"))
+    if !(length(devs) == length(noises) == length(m_values) == length(taus))
+        throw(ArgumentError(
+            "calculate_edf: devs, noises, m_values and taus must have one entry each, got " *
+            "$(length(devs)), $(length(noises)), $(length(m_values)) and $(length(taus))"))
+    end
     edfs = Vector{Float64}(undef, length(devs))
     for k in eachindex(devs)
         m, alpha, tau = m_values[k], _alpha_from_noise(noises[k]), taus[k]
@@ -87,7 +96,7 @@ function calculate_edf(method::Symbol, devs::Vector{Float64}, noises::Vector{Sym
                 b * (T / tau) - c
             end
         elseif method === :mtotdev
-            if m < 16
+            if m < 16 # below m=16 MTOTDEV reduces to MDEV (Howe & Peppler 2001)
                 _calc_edf_core(alpha, 2, m, 1, m, N)
             else
                 b0, b1 = _coeff_htot(alpha - 2)
@@ -129,8 +138,8 @@ function _calc_edf_core(alpha::Int, d::Int, m::Int, F::Int, S::Int, N::Int)
     L = m / F + m * d
     N < L && return NaN
     M = 1 + floor(Int, S * (N - L) / m)
-    J, r, Jm = min(M, (d + 1) * S), M / S, _GR_JMAX
-    if F == 1 # case 1: modified
+    J, r, Jm = min(M, (d + 1) * S), M / S, _GR_JMAX # Greenhall & Riley (2003) §3.6; J_MAX caps direct sum
+    if F == 1 # Greenhall & Riley (2003) §3.6 Case 1: modified
         J <= Jm && return 1 / _gr_inv_edf(alpha, d, J, M, Float64(S), 1.0)
         if r >= d + 1
             a0, a1 = _gr_table(_GR_TABLE1, alpha, d)
@@ -139,7 +148,7 @@ function _calc_edf_core(alpha::Int, d::Int, m::Int, F::Int, S::Int, N::Int)
         return 1 / _gr_inv_edf(alpha, d, Jm, Jm, Jm / r, 1.0)
     end
     F == m || return 1 / _gr_inv_edf(alpha, d, J, M, Float64(S), Float64(F))
-    if alpha <= 0 # case 2: unmodified, α <= 0
+    if alpha <= 0 # Greenhall & Riley (2003) §3.6 Case 2: unmodified, α <= 0
         J <= Jm && return 1 / _gr_inv_edf(alpha, d, J, M, Float64(S), m * (d + 1) <= Jm ? Float64(m) : Inf)
         if r >= d + 1
             a0, a1 = _gr_table(_GR_TABLE2, alpha, d)
@@ -299,7 +308,10 @@ end
 _theobr_edfs(noises::Vector{Symbol}, m_values::Vector{Int}, N::Int; howe::Bool=false) =
     Float64[_theobr_edf(_alpha_from_noise(nz), m, N; howe=howe) for (nz, m) in zip(noises, m_values)]
 
-_fpm_avar_g(m::Int) = (L = log(m); m / (0.789 + 0.276L + 0.204L^2))
+function _fpm_avar_g(m::Int)
+    L = log(m)
+    return m / (0.789 + 0.276L + 0.204L^2)
+end
 
 function _totvar_pm_edf(alpha::Int, m::Int, N::Int)
     B2 = _total_bias(:totvar, alpha, m, N)^2
@@ -339,18 +351,28 @@ function _total_bias(var_type::Symbol, alpha::Int, m::Int, N::Int, published::Bo
 end
 
 """
-Variance bias factor `B = E[total]/E[parent]` for `var_type` ∈ `:totvar`, `:mtot`, `:htot`, `:mhtot` -> `Vector{Float64}`.
-Divide total deviations by `sqrt(B)`; `published=true` restricts to published tables (no PM/small-`m` extensions).
+    bias_correction(noises, var_type, m_values, N; published=false) -> Vector{Float64}
+
+Variance bias factor `B = E[total]/E[parent]` for `var_type` in `:totvar`, `:mtot`, `:htot`, `:mhtot`.
+Divide total deviations by `sqrt(B)`.
+
+- `published=false`: restrict to published tables only (no PM or small-`m` extensions).
 """
-function bias_correction(noises::Vector{Symbol}, var_type::Symbol, m_values::Vector{Int}, N::Int; published::Bool=false)
+function bias_correction(noises::Vector{Symbol}, var_type::Symbol, m_values::Vector{Int}, N::Int;
+                         published::Bool=false)
     _check_m(:bias_correction, m_values)
-    length(noises) == length(m_values) || throw(ArgumentError(
-        "bias_correction: noises and m_values must have one entry each, got $(length(noises)) and $(length(m_values))"))
+    if length(noises) != length(m_values)
+        throw(ArgumentError(
+            "bias_correction: noises and m_values must have one entry each, " *
+            "got $(length(noises)) and $(length(m_values))"))
+    end
     return [_total_bias(var_type, _alpha_from_noise(noises[k]), m_values[k], N, published) for k in eachindex(noises)]
 end
 
 """
-Two-sided χ² confidence limits `(lo, hi)` = `σ * sqrt(ν / χ²_{(1±p)/2}(ν))` -> `(Vector{Float64}, Vector{Float64})`.
+    confidence_intervals(devs, edfs, confidence) -> Tuple{Vector{Float64}, Vector{Float64}}
+
+Two-sided χ² confidence limits `(lo, hi) = σ * sqrt(ν / χ²_{(1±p)/2}(ν))` at level `confidence`.
 Returns `NaN` where `dev` is non-finite or `ν <= 0`.
 """
 function confidence_intervals(devs::Vector{Float64}, edfs::Vector{Float64}, confidence::Float64)

@@ -20,7 +20,9 @@ def calculate_edf(
     n: int,
     t: float,
 ) -> np.ndarray:
-    """Equivalent degrees of freedom `nu` for estimator `method` on an `n`-sample record of duration `t` [s]."""
+    """Equivalent degrees of freedom `nu` for estimator `method` on an `n`-sample record of duration
+    `t` [s].
+    """
     return np_f64(
         jl.calculate_edf(
             jl.Symbol(str(method)),
@@ -40,7 +42,9 @@ def confidence_intervals(
     edfs: Sequence[float],
     confidence: float,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Two-sided χ² confidence bounds `(lower, upper)` at level `confidence` (`NaN` where `dev` non-finite or `edf <= 0`)."""
+    """Two-sided χ² confidence bounds `(lower, upper)` at level `confidence` (`NaN` where `dev`
+    non-finite or `edf <= 0`).
+    """
     res = jl.confidence_intervals(to_jl_f64(devs), to_jl_f64(edfs), float(confidence))
     return np_f64(jl.getindex(res, 1)), np_f64(jl.getindex(res, 2))
 
@@ -54,7 +58,9 @@ def bias_correction(
     *,
     published: bool = False,
 ) -> np.ndarray:
-    """Variance bias factor `B = E[total] / E[parent]` for `var_type` (`"totvar"`, `"mtot"`, `"htot"`, `"mhtot"`)."""
+    """Variance bias factor `B = E[total] / E[parent]` for `var_type` (`"totvar"`, `"mtot"`,
+    `"htot"`, `"mhtot"`).
+    """
     return np_f64(
         jl.bias_correction(
             to_jl_syms(noises),
@@ -76,19 +82,25 @@ def _count(n: float) -> int | float:
 
 @_map_errors
 def bias_b1(n: float, r: float, mu: float | str) -> float:
-    """Barnes bias function `B1(n, r, mu)`: expected `n`-sample variance / 2-sample variance (`n >= 2` or `inf`)."""
+    """Barnes bias function `B1(n, r, mu)`: expected `n`-sample variance / 2-sample variance (`n >=
+    2` or `inf`).
+    """
     return float(jl.bias_b1(_count(n), float(r), _mu(mu)))
 
 
 @_map_errors
 def bias_b2(r: float, mu: float | str) -> float:
-    """Barnes bias function `B2(r, mu)`: dead-time 2-sample variance / zero-dead-time AVAR (`r = T/tau >= 0`)."""
+    """Barnes bias function `B2(r, mu)`: dead-time 2-sample variance / zero-dead-time AVAR (`r =
+    T/tau >= 0`).
+    """
     return float(jl.bias_b2(float(r), _mu(mu)))
 
 
 @_map_errors
 def bias_b3(n: int, m: int, r: float, mu: float | str) -> float:
-    """Barnes-Allan bias function `B3(n, m, r, mu)`: distributed vs. lumped dead time over `m` readings."""
+    """Barnes-Allan bias function `B3(n, m, r, mu)`: distributed vs. lumped dead time over `m`
+    readings.
+    """
     return float(jl.bias_b3(as_int(n, "n"), as_int(m, "m"), float(r), _mu(mu)))
 
 

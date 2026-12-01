@@ -4,16 +4,23 @@ const POWERLAW_DEVIATIONS = (:adev, :mdev, :hdev, :mhdev)
 const _PL_LOBES = 2048 # exact per-lobe quadrature cap; asymptotic sin^p mean beyond
 
 """
-Fitted power-law noise model `S_y(f) = Σ h_α f^α` [1/Hz] with `alphas` (descending) and `h >= 0`.
+Fitted power-law noise model `S_y(f) = Σ h_α f^α` in `1/Hz` with `alphas` (descending) and `h >= 0`.
 """
 struct PowerLawFit
-    alphas::Vector{Int} # power-law exponents α, highest first
-    h::Vector{Float64}  # PSD coefficients h_α >= 0
-    source::Symbol      # :adev/:mdev/:hdev/:mhdev or :Sy/:Sx/:Sphi/:L
-    tau0::Float64       # sample interval [s], NaN for tabulated spectra
-    x::Vector{Float64}  # τ [s] for deviation fits, f [Hz] for PSD fits
-    y::Vector{Float64}  # measured σ(τ) or S_y(f)
-    fit::Vector{Float64} # model evaluated at x
+    "Power-law exponents `α`, ordered highest first."
+    alphas::Vector{Int}
+    "Nonnegative PSD coefficients `h_α`."
+    h::Vector{Float64}
+    "Source estimator or spectrum quantity (`:adev`..`:mhdev` or `:Sy`..`:L`)."
+    source::Symbol
+    "Sample interval `τ₀` in seconds (`NaN` for tabulated spectra)."
+    tau0::Float64
+    "Averaging times `τ` in s (deviation fits) or frequencies `f` in Hz (PSD fits)."
+    x::Vector{Float64}
+    "Measured `σ(τ)` or `S_y(f)` values."
+    y::Vector{Float64}
+    "Fitted model evaluated at `x`."
+    fit::Vector{Float64}
 end
 
 function Base.show(io::IO, ::MIME"text/plain", f::PowerLawFit)
@@ -99,7 +106,17 @@ _powerlaw_tau0(h) = NaN
 _powerlaw_tau0(f::PowerLawFit) = f.tau0
 
 """
-Fit `S_y(f) = Σ h_α f^α` (`h_α >= 0`) by iteratively reweighted NNLS to a record, `StabilityResult`, `SpectralResult`, or `(f, S)` -> `PowerLawFit`.
+    powerlaw_fit(data, m_values=Int[]; deviation=:mhdev, alphas=2:-1:-2) -> PowerLawFit
+    powerlaw_fit(r::StabilityResult; alphas=2:-1:-2) -> PowerLawFit
+    powerlaw_fit(s::SpectralResult; alphas=2:-1:-2, f_carrier=nothing) -> PowerLawFit
+    powerlaw_fit(f, S; quantity=:Sy, alphas=2:-1:-2, f_carrier=nothing) -> PowerLawFit
+
+Fit `S_y(f) = Σ h_α f^α` (`h_α >= 0`) by iteratively reweighted NNLS.
+
+- `deviation=:mhdev`: deviation used when fitting a record (`:adev`, `:mdev`, `:hdev`, or `:mhdev`).
+- `alphas=2:-1:-2`: integer power-law exponents `α` to include.
+- `quantity=:Sy`: density of `(f, S)` (`:Sy`, `:Sx`, `:Sphi`, or `:L`).
+- `f_carrier=nothing`: carrier frequency in Hz (required for `:Sphi` and `:L`).
 """
 function powerlaw_fit(data::AbstractTimingData, m_values::AbstractVector{<:Integer}=Int[];
                       deviation::Symbol=:mhdev, alphas=2:-1:-2)
@@ -118,13 +135,16 @@ function powerlaw_fit(r::StabilityResult; alphas=2:-1:-2)
     deviation in POWERLAW_DEVIATIONS || throw(ArgumentError(
         "powerlaw_fit: a result of $deviation cannot be fitted; use :adev, :mdev, :hdev or :mhdev"))
     isfinite(r.tau0) && r.tau0 > 0 || throw(ArgumentError("powerlaw_fit: the result has no sample interval"))
-    return _powerlaw_fit_curve(r, deviation, _powerlaw_alphas(alphas, deviation), r.tau0, round.(Int, r.tau ./ r.tau0))
+    return _powerlaw_fit_curve(r, deviation, _powerlaw_alphas(alphas, deviation),
+                               r.tau0, round.(Int, r.tau ./ r.tau0))
 end
 
-function _powerlaw_fit_curve(res::StabilityResult, deviation::Symbol, alpha_vec::Vector{Int}, tau0::Real, ms::Vector{Int})
+function _powerlaw_fit_curve(res::StabilityResult, deviation::Symbol, alpha_vec::Vector{Int},
+                             tau0::Real, ms::Vector{Int})
     keep = findall(k -> isfinite(res.dev[k]) && res.dev[k] > 0, eachindex(res.dev))
     length(keep) >= length(alpha_vec) || throw(ArgumentError(
-        "powerlaw_fit: $(length(keep)) usable τ points for $(length(alpha_vec)) components; pass fewer `alphas` or a longer record"))
+        "powerlaw_fit: $(length(keep)) usable τ points for $(length(alpha_vec)) components; " *
+        "pass fewer `alphas` or a longer record"))
     mk, tau, v = ms[keep], res.tau[keep], res.dev[keep] .^ 2
     K = [_powerlaw_var(deviation, alpha, m, tau0) for m in mk, alpha in alpha_vec]
     Ns = [_gap_equivalent_n(deviation, mk[k], res.neff[keep[k]]) for k in eachindex(keep)]
@@ -159,7 +179,8 @@ end
 
 function _powerlaw_fit_psd(f::Vector{Float64}, S::Vector{Float64}, quantity::Symbol,
                            alphas, f_carrier, tau0::Float64)
-    length(f) == length(S) || throw(DimensionMismatch("powerlaw_fit: $(length(f)) frequencies but $(length(S)) values"))
+    length(f) == length(S) || throw(DimensionMismatch(
+        "powerlaw_fit: $(length(f)) frequencies but $(length(S)) values"))
     alpha_vec = _powerlaw_alphas(alphas, :mhdev)
     Sy = _powerlaw_to_sy(quantity, f, S, f_carrier, tau0)
     keep = findall(k -> f[k] > 0 && isfinite(Sy[k]) && Sy[k] > 0, eachindex(f))
@@ -175,7 +196,13 @@ function _powerlaw_fit_psd(f::Vector{Float64}, S::Vector{Float64}, quantity::Sym
 end
 
 """
-Exact sampled-record deviation `σ(τ)` of power-law model `h` (`PowerLawFit`, `NoiseFit`, `ClockModel`, or `Dict`) at `tau` [s] (integer multiples of `tau0`).
+    powerlaw_sigma(h, tau; deviation=:adev, tau0=_powerlaw_tau0(h)) -> Vector{Float64}
+
+Exact sampled-record deviation `σ(τ)` of power-law model `h` (`PowerLawFit`, `NoiseFit`,
+`ClockModel`, or `Dict`) at `tau` in s (integer multiples of `tau0`).
+
+- `deviation=:adev`: stability measure (`:adev`, `:mdev`, `:hdev`, or `:mhdev`).
+- `tau0`: sample interval in s (inferred from `h` when available).
 """
 function powerlaw_sigma(h, tau::AbstractVector{<:Real}; deviation::Symbol=:adev, tau0::Real=_powerlaw_tau0(h))
     deviation in POWERLAW_DEVIATIONS || throw(ArgumentError(
@@ -195,7 +222,12 @@ end
 powerlaw_sigma(h, tau::Real; kw...) = only(powerlaw_sigma(h, [tau]; kw...))
 
 """
-Evaluate power-law model `h` as spectrum at frequencies `f` [Hz] (`quantity` ∈ `:Sy`, `:Sx`, `:Sphi`, `:L`) -> `Vector{Float64}`.
+    powerlaw_psd(h, f; quantity=:Sy, f_carrier=nothing) -> Vector{Float64}
+
+Evaluate power-law model `h` as a one-sided spectrum at frequencies `f` in Hz.
+
+- `quantity=:Sy`: output spectral density (`:Sy`, `:Sx`, `:Sphi`, or `:L`).
+- `f_carrier=nothing`: carrier frequency in Hz (required for `:Sphi` and `:L`).
 """
 function powerlaw_psd(h, f::AbstractVector{<:Real}; quantity::Symbol=:Sy, f_carrier=nothing)
     hd = _powerlaw_h(h)

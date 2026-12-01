@@ -15,7 +15,10 @@ function _write_result_table(io::IO, r::StabilityResult)
     end
 end
 
-_load_noise(s::AbstractString) = (n = Symbol(s); haskey(_NOISE_ALPHA, n) ? _noise_symbol(n) : n)
+function _load_noise(s::AbstractString)
+    n = Symbol(s)
+    return haskey(_NOISE_ALPHA, n) ? _noise_symbol(n) : n
+end
 
 function _parse_result_rows(dev_type::Symbol, has_ci::Bool,
                             lines::AbstractVector{<:AbstractString},

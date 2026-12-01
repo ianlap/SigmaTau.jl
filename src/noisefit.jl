@@ -5,13 +5,16 @@ const _NOISEFIT_RESPONSE = Dict(:adev => :adev, :totdev => :adev, :mdev => :mdev
                                 :mhdev => :mhdev, :mhtotdev => :mhdev)
 
 """
-Interactive power-law model built incrementally via [`noise_fit`](@ref), [`add_component!`](@ref), and [`undo!`](@ref).
-Accepted directly by [`powerlaw_sigma`](@ref), [`powerlaw_psd`](@ref), and [`clock_model`](@ref).
+Interactive power-law model built incrementally via [`noise_fit`](@ref), [`add_component!`](@ref),
+and [`undo!`](@ref). Accepted by [`powerlaw_sigma`](@ref), [`powerlaw_psd`](@ref), and [`clock_model`](@ref).
 """
 struct NoiseFit
-    result::StabilityResult # measured σ(τ)
-    response::Symbol        # :adev, :mdev, :hdev, or :mhdev
-    components::Vector{@NamedTuple{alpha::Int, h::Float64, range::UnitRange{Int}}} # added components
+    "Measured `StabilityResult` being fitted."
+    result::StabilityResult
+    "Underlying transfer-function family (`:adev`, `:mdev`, `:hdev`, or `:mhdev`)."
+    response::Symbol
+    "Fitted `(alpha, h, range)` components in order added."
+    components::Vector{@NamedTuple{alpha::Int, h::Float64, range::UnitRange{Int}}}
 end
 
 function Base.show(io::IO, ::MIME"text/plain", f::NoiseFit)
@@ -23,7 +26,9 @@ function Base.show(io::IO, ::MIME"text/plain", f::NoiseFit)
 end
 
 """
-Start an empty interactive power-law fit on an ADEV/MDEV/HDEV/MHDEV (or total) `StabilityResult` -> `NoiseFit`.
+    noise_fit(r::StabilityResult) -> NoiseFit
+
+Start an empty interactive power-law fit on an ADEV/MDEV/HDEV/MHDEV (or total) `StabilityResult`.
 """
 function noise_fit(r::StabilityResult)
     resp = get(_NOISEFIT_RESPONSE, r.deviation_type, :none)
@@ -37,7 +42,9 @@ _noisefit_unit(f::NoiseFit, alpha::Int, k::Int) =
     _powerlaw_var(f.response, alpha, round(Int, f.result.tau[k] / f.result.tau0), f.result.tau0)
 
 """
-Measured `σ²(τ)` minus the sum of all fitted components in `f` -> `Vector{Float64}`.
+    noise_residual(f::NoiseFit) -> Vector{Float64}
+
+Measured `σ²(τ)` minus the sum of all fitted components in `f`.
 """
 noise_residual(f::NoiseFit) =
     [f.result.dev[k]^2 - sum((c.h * _noisefit_unit(f, c.alpha, k) for c in f.components); init=0.0)
@@ -75,13 +82,17 @@ function _refit!(f::NoiseFit)
 end
 
 """
-Add power-law component `noise` (integer `α` or `Symbol`) fitted on τ indices `range` and jointly refit all components.
+    add_component!(f::NoiseFit, noise, range) -> NoiseFit
+
+Add power-law component `noise` (integer `α` or `Symbol`) fitted on τ indices `range`
+and jointly refit all components.
 """
 function add_component!(f::NoiseFit, noise, range::AbstractUnitRange{<:Integer})
     alpha = _noise_alpha(noise)
     alpha_min = (f.response === :adev || f.response === :mdev) ? -2 : -4
     alpha_min <= alpha <= 2 || throw(ArgumentError("add_component!: α = $alpha does not converge in $(f.response)"))
-    any(c -> c.alpha == alpha, f.components) && throw(ArgumentError("add_component!: α = $alpha is already in the model"))
+    any(c -> c.alpha == alpha, f.components) && throw(ArgumentError(
+        "add_component!: α = $alpha is already in the model"))
     checkbounds(f.result.tau, range)
     rng = UnitRange{Int}(range)
     h = _fit_level(f, alpha, rng, 0)
@@ -91,6 +102,8 @@ function add_component!(f::NoiseFit, noise, range::AbstractUnitRange{<:Integer})
 end
 
 """
+    undo!(f::NoiseFit) -> NoiseFit
+
 Remove the most recently added component from `f` and refit remaining components.
 """
 function undo!(f::NoiseFit)

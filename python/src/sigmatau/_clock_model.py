@@ -13,14 +13,17 @@ from ._julia import _map_errors, jl
 from .types import PowerLawFit, StabilityResult
 
 _band = jl.seval("b -> b === nothing ? nothing : (Float64(b[1]), Float64(b[2]))")
-_add = jl.seval("(f, noise, a, b) -> SigmaTau.add_component!(f, noise, a:b)") # avoids Python range conversion
+# Avoids Python range conversion when forwarding to Julia.
+_add = jl.seval("(f, noise, a, b) -> SigmaTau.add_component!(f, noise, a:b)")
 _component = jl.seval("c -> (c.alpha, c.h, first(c.range), last(c.range))")
 
 
 @dataclass(frozen=True)
 class ClockModel:
-    """Discrete-time clock state-space model sampled at `tau0` [s] with optional drift and Markov flicker states.
-    `R` [s^2], `q1` [s], `q2` [1/s], `q3` [1/s^3], `flicker_fm` (`h_-1`), `flicker_pm` (`h_1` [s^2]).
+    """Discrete-time clock state-space model sampled at `tau0` [s] with optional drift and Markov
+    flicker states.
+    `R` [s^2], `q1` [s], `q2` [1/s], `q3` [1/s^3], `flicker_fm` (`h_-1`), `flicker_pm` (`h_1`
+    [s^2]).
     """
 
     tau0: float                              # sample interval [s]
@@ -114,7 +117,8 @@ def clock_model(
     if isinstance(fit, NoiseFit):
         return _model_from_jl(jl.clock_model(fit._jl, **kw))
     if isinstance(fit, PowerLawFit) and np.isfinite(fit.tau0):
-        return _model_from_jl(jl.clock_model(powerlawfit_to_jl(fit), **kw)) # lets Julia infer tau_max
+        # Omit tau_max so Julia infers it from the fitted result.
+        return _model_from_jl(jl.clock_model(powerlawfit_to_jl(fit), **kw))
     if tau0 is None:
         raise ValueError("clock_model: pass `tau0`, the sample interval in seconds")
     return _model_from_jl(jl.clock_model(powerlaw_to_jl(fit), **kw))
@@ -152,7 +156,9 @@ class NoiseFit:
 
     @_map_errors
     def add_component(self, noise: int | str, tau_index: slice | Sequence[int]) -> NoiseFit:
-        """Fit power-law `noise` over 0-based `tau_index` (slice or inclusive sequence) and refit all levels."""
+        """Fit power-law `noise` over 0-based `tau_index` (slice or inclusive sequence) and refit
+        all levels.
+        """
         if isinstance(tau_index, slice):
             n = len(self._jl.result.tau)
             lo, hi, _ = tau_index.indices(n)
@@ -178,7 +184,8 @@ class NoiseFit:
 
 @_map_errors
 def noise_fit(r: StabilityResult) -> NoiseFit:
-    """Start an interactive power-law fit on an ADEV/MDEV/HDEV/MHDEV (or total) `StabilityResult`."""
+    """Start an interactive power-law fit on an ADEV/MDEV/HDEV/MHDEV (or total) `StabilityResult`.
+    """
     return NoiseFit(jl.noise_fit(result_to_jl(r)))
 
 

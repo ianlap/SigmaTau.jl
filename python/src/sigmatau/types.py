@@ -41,13 +41,17 @@ class PhaseData:
         return f"PhaseData(N={self.x.size}, tau0={self.tau0} s{src})"
 
     def to_frequency(self) -> FrequencyData:
-        """First-difference to fractional frequency `y[k] = (x[k+1] - x[k]) / tau0` (`N - 1` samples)."""
+        """First-difference to fractional frequency `y[k] = (x[k+1] - x[k]) / tau0` (`N - 1`
+        samples).
+        """
         return FrequencyData(np.diff(self.x) / self.tau0, self.tau0, self.source, self.start)
 
 
 @dataclass(frozen=True)
 class FrequencyData:
-    """Uniformly sampled fractional frequency `y(t)` [dimensionless] at interval `tau0` [s] (`N >= 2`)."""
+    """Uniformly sampled fractional frequency `y(t)` [dimensionless] at interval `tau0` [s] (`N >=
+    2`).
+    """
 
     y: np.ndarray              # fractional frequency samples
     tau0: float = 1.0          # sample interval [s]
@@ -68,7 +72,9 @@ class FrequencyData:
         return f"FrequencyData(N={self.y.size}, tau0={self.tau0} s{src})"
 
     def to_phase(self) -> PhaseData:
-        """Integrate to phase `x[k+1] = x[k] + tau0 * y[k]` (`N + 1` samples); raises `ValueError` on `NaN`."""
+        """Integrate to phase `x[k+1] = x[k] + tau0 * y[k]` (`N + 1` samples); raises `ValueError`
+        on `NaN`.
+        """
         if np.isnan(self.y).any():
             raise ValueError(
                 "to_phase: a missing frequency sample leaves the phase after it unknown; "
@@ -87,7 +93,9 @@ def start_time(data: PhaseData | FrequencyData) -> datetime | None:
 
 @dataclass(frozen=True)
 class StabilityResult:
-    """Stability deviation curve `dev(tau)` with optional χ² confidence bounds, EDF, and noise labels."""
+    """Stability deviation curve `dev(tau)` with optional χ² confidence bounds, EDF, and noise
+    labels.
+    """
 
     deviation_type: str             # estimator name (e.g. "adev", "mdev")
     tau: np.ndarray                 # averaging times [s]
@@ -114,7 +122,8 @@ class StabilityResult:
 
 @dataclass(frozen=True)
 class StabilitySuite:
-    """Collection of `StabilityResult`s from `stability`, indexable by estimator name or position."""
+    """Collection of `StabilityResult`s from `stability`, indexable by estimator name or position.
+    """
 
     results: tuple[StabilityResult, ...] # ordered estimator results
     data_kind: str                       # "phase" or "frequency"
@@ -155,7 +164,9 @@ class StabilitySuite:
 
 @dataclass(frozen=True)
 class HatResult:
-    """Per-clock separated deviations from `ncornered_hat` or `groslambert`, indexable by name or position."""
+    """Per-clock separated deviations from `ncornered_hat` or `groslambert`, indexable by name or
+    position.
+    """
 
     clocks: tuple[StabilityResult, ...] # per-clock stability results
     names: tuple[str, ...]              # clock names
@@ -201,7 +212,9 @@ class SpectralResult:
 
 @dataclass(frozen=True)
 class DynamicStabilityResult:
-    """Sliding-window stability map `dev[i, j]` at window centers `t` [s] and averaging times `tau` [s]."""
+    """Sliding-window stability map `dev[i, j]` at window centers `t` [s] and averaging times `tau`
+    [s].
+    """
 
     deviation_type: str # "dadev" or "dhdev"
     t: np.ndarray       # window centers [s]
@@ -222,7 +235,9 @@ class DynamicStabilityResult:
 
 @dataclass(frozen=True)
 class DriftFit:
-    """Fitted frequency drift model `y(t)` with parameter SEs, end-of-record `rate` [1/day], and residuals."""
+    """Fitted frequency drift model `y(t)` with parameter SEs, end-of-record `rate` [1/day], and
+    residuals.
+    """
 
     model: str          # "linear", "quadratic", "log", or "diffusion"
     method: str         # estimator name in DRIFT_METHODS
@@ -241,7 +256,9 @@ class DriftFit:
 
 @dataclass(frozen=True)
 class PowerLawFit:
-    """NNLS power-law model `S_y(f) = sum(h_alpha * f^alpha)` [1/Hz] fitted to a deviation or spectrum."""
+    """NNLS power-law model `S_y(f) = sum(h_alpha * f^alpha)` [1/Hz] fitted to a deviation or
+    spectrum.
+    """
 
     alphas: np.ndarray # exponents alpha, descending
     h: np.ndarray      # PSD coefficients h_alpha >= 0
@@ -280,7 +297,9 @@ class CrossSpectralResult:
 
 @dataclass(frozen=True)
 class CrossStabilityResult:
-    """Two-channel cross Allan variance (Groslambert covariance): signed `covar`, `dev = sqrt(covar)`."""
+    """Two-channel cross Allan variance (Groslambert covariance): signed `covar`, `dev =
+    sqrt(covar)`.
+    """
 
     tau: np.ndarray         # averaging times [s]
     covar: np.ndarray       # signed cross Allan variance

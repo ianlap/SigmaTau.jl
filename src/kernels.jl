@@ -13,7 +13,10 @@ function _adev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64; ov
     for (k, m) in enumerate(m_values)
         idx = 1:(overlapping ? 1 : m):(N - 2m)
         n = length(idx)
-        n < 2 && (devs[k] = NaN; continue)
+        if n < 2
+            devs[k] = NaN
+            continue
+        end
         s = 0.0
         if overlapping || m == 1 # unit range required for @simd on Julia >= 1.12
             @inbounds @simd for i in 1:(N - 2m)
@@ -35,7 +38,8 @@ function _prefix_sums_detrended(x::Vector{Float64}) # prefix sums after removing
     N = length(x)
     sx = sxi = 0.0
     @inbounds @simd for i in 1:N
-        sx += x[i]; sxi += x[i] * i
+        sx += x[i]
+        sxi += x[i] * i
     end
     mean_i = (N + 1) / 2
     slope = N > 1 ? (sxi - mean_i * sx) / ((N^2 - 1) / 12 * N) : 0.0
@@ -55,7 +59,10 @@ function _mdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     cs = _prefix_sums_detrended(x)
     for (k, m) in enumerate(m_values)
         Ne = N - 3m + 1
-        Ne < 2 && (devs[k] = NaN; continue)
+        if Ne < 2
+            devs[k] = NaN
+            continue
+        end
         s = 0.0
         @inbounds @simd for i in 1:Ne
             d = cs[i + 3m] - 3cs[i + 2m] + 3cs[i + m] - cs[i]
@@ -75,7 +82,10 @@ function _hdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64; ov
     for (k, m) in enumerate(m_values)
         idx = 1:(overlapping ? 1 : m):(N - 3m)
         n = length(idx)
-        n < 2 && (devs[k] = NaN; continue)
+        if n < 2
+            devs[k] = NaN
+            continue
+        end
         s = 0.0
         if overlapping || m == 1
             @inbounds @simd for i in 1:(N - 3m)
@@ -99,7 +109,10 @@ function _mhdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     cs = _prefix_sums_detrended(x)
     for (k, m) in enumerate(m_values)
         Ne = N - 4m + 1
-        Ne < 2 && (devs[k] = NaN; continue)
+        if Ne < 2
+            devs[k] = NaN
+            continue
+        end
         s = 0.0
         @inbounds @simd for i in 1:Ne
             d = cs[i + 4m] - 4.0 * cs[i + 3m] + 6.0 * cs[i + 2m] - 4.0 * cs[i + m] + cs[i]
@@ -117,7 +130,10 @@ function _totdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     x1, xN = x[1], x[N]
     Threads.@threads :dynamic for k in eachindex(m_values)
         m = m_values[k]
-        m > N - 1 && (devs[k] = NaN; continue)
+        if m > N - 1
+            devs[k] = NaN
+            continue
+        end
         D = 0.0
         left_end = min(N - 1, m)
         @inbounds for n in 2:left_end # left reflected tail
@@ -150,7 +166,8 @@ function _minus_line(v::Vector{Float64})
     c = (n + 1) / 2.0
     sy = sty = 0.0
     @inbounds for i in 1:n
-        sy += v[i]; sty += (i - c) * v[i]
+        sy += v[i]
+        sty += (i - c) * v[i]
     end
     a, b = sy / n, sty / (n * (Float64(n)^2 - 1) / 12.0)
     return Float64[v[i] - (a + b * (i - c)) for i in 1:n]
@@ -277,7 +294,10 @@ function _mtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     for k in eachindex(m_values)
         m = m_values[k]
         nsubs = N - 3m + 1
-        (m < 1 || nsubs < 1) && (devs[k] = NaN; continue)
+        if m < 1 || nsubs < 1
+            devs[k] = NaN
+            continue
+        end
         L = 3m
         kh = L ÷ 2
         inv_span = 1.0 / (Float64(kh) * (L - kh))
@@ -315,7 +335,10 @@ function _htotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
         m = m_values[k]
         if m == 1
             L1 = N - 3
-            L1 <= 0 && (devs[k] = NaN; continue)
+            if L1 <= 0
+                devs[k] = NaN
+                continue
+            end
             s = 0.0
             @inbounds @simd for i in 1:L1
                 d3 = x[i + 3] - 3.0 * x[i + 2] + 3.0 * x[i + 1] - x[i]
@@ -325,7 +348,10 @@ function _htotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
             continue
         end
         n_iter = Ny - 3m + 1
-        (m < 1 || n_iter < 1) && (devs[k] = NaN; continue)
+        if m < 1 || n_iter < 1
+            devs[k] = NaN
+            continue
+        end
         L = 3m
         hi_half, lo_start = L ÷ 2, cld(L, 2) + 1
         nlo = L - lo_start + 1
@@ -374,7 +400,8 @@ Fill `Vb[1:L+1]` with the cumsum of window `o+1:o+L` after removing its orthogon
     s1 = s2 = 0.0
     @inbounds @simd for j in 1:L
         w = r[o + j]
-        s1 += w * p1[j]; s2 += w * p2[j]
+        s1 += w * p1[j]
+        s2 += w * p2[j]
     end
     h0, l0 = hi[o + 1], lo[o + 1]
     a0, a1, a2 = ((hi[o + 1 + L] - h0) + (lo[o + 1 + L] - l0)) / L, s1 / s11, s2 / s22
@@ -385,7 +412,7 @@ Fill `Vb[1:L+1]` with the cumsum of window `o+1:o+L` after removing its orthogon
 end
 
 """
-Raw (bias-uncorrected) Modified Hadamard Total Deviation kernel `MHTOTDEV(m*τ₀)` (`x (N,) -> devs (K,)` [dimensionless]).
+Raw (bias-uncorrected) Modified Hadamard Total Deviation kernel `MHTOTDEV(m*τ₀)` (`x (N,) -> devs (K,)`).
 Returns `NaN` for `m < 1` or `N < 4m`.
 """
 function _mhtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
@@ -396,7 +423,10 @@ function _mhtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64
     for k in eachindex(m_values)
         m = m_values[k]
         nsubs = N - 4m + 1
-        (m < 1 || nsubs < 1) && (devs[k] = NaN; continue)
+        if m < 1 || nsubs < 1
+            devs[k] = NaN
+            continue
+        end
         L, n_avg = 4m, 8m + 1
         p1, p2, P1, P2, s11, s22 = _quad_basis(L)
         total = _sum_over_windows(nsubs, L) do n_lo, n_hi, Vb, Vr
@@ -421,7 +451,10 @@ function _mtie_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     devs = Vector{Float64}(undef, length(m_values))
     max_dq, min_dq = Vector{Int}(undef, N), Vector{Int}(undef, N) # monotonic index deques, O(N) per m
     for (k, m) in enumerate(m_values)
-        N - m <= 0 && (devs[k] = NaN; continue)
+        if N - m <= 0
+            devs[k] = NaN
+            continue
+        end
         win = m + 1
         max_h, max_t, min_h, min_t, best = 1, 0, 1, 0, 0.0
         @inbounds for j in 1:N
@@ -457,7 +490,10 @@ function _tierms_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     devs = Vector{Float64}(undef, length(m_values))
     for (k, m) in enumerate(m_values)
         L = N - m
-        (L <= 0 || m < 1) && (devs[k] = NaN; continue)
+        if L <= 0 || m < 1
+            devs[k] = NaN
+            continue
+        end
         s = 0.0
         @inbounds for i in 1:L
             d = x[i + m] - x[i]
@@ -476,10 +512,16 @@ function _pdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     N = length(x)
     devs = Vector{Float64}(undef, length(m_values))
     for (k, m) in enumerate(m_values)
-        m < 1 && (devs[k] = NaN; continue)
+        if m < 1
+            devs[k] = NaN
+            continue
+        end
         if m == 1
             L1 = N - 2
-            L1 < 2 && (devs[k] = NaN; continue)
+            if L1 < 2
+                devs[k] = NaN
+                continue
+            end
             s = 0.0
             @inbounds @simd for i in 1:L1
                 d2 = x[i + 2] - 2x[i + 1] + x[i]
@@ -489,11 +531,15 @@ function _pdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
             continue
         end
         M = N - 2m
-        M < 2 && (devs[k] = NaN; continue)
+        if M < 2
+            devs[k] = NaN
+            continue
+        end
         half, A, B = (m - 1) / 2.0, 0.0, 0.0
         @inbounds for kk in 0:(m - 1)
             y = x[1 + kk] - x[1 + kk + m]
-            A += y; B += kk * y
+            A += y
+            B += kk * y
         end
         refresh = max(4096, m) # periodic exact rebuild bounds rolling roundoff
         next_ref, Msum = refresh, 0.0
@@ -506,7 +552,8 @@ function _pdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
                 inext = i + 1
                 @simd for kk in 0:(m - 1)
                     y = x[inext + kk] - x[inext + kk + m]
-                    A += y; B += kk * y
+                    A += y
+                    B += kk * y
                 end
                 next_ref += refresh
             else
@@ -558,9 +605,11 @@ function _theo1_block!(s, A, x, half, L, d_lo, d_hi)
                 c = i + half
                 d0 = A[i] - (x[c - d] + x[c + d])
                 d1 = A[i] - (x[c - d - 1] + x[c + d + 1])
-                s0 += d0 * d0; s1 += d1 * d1
+                s0 += d0 * d0
+                s1 += d1 * d1
             end
-            s[d + 1] += s0; s[d + 2] += s1
+            s[d + 1] += s0
+            s[d + 2] += s1
             d += 2
         end
         if d <= d_hi
@@ -604,7 +653,9 @@ function _theobr_ratio(x::Vector{Float64}, tau0::Float64; exact::Bool=false, how
     end
     total, cnt, j = 0.0, 0, 1
     for i in 0:n
-        while j < length(idx) && idx[j + 1] <= i; j += 1; end
+        while j < length(idx) && idx[j + 1] <= i
+            j += 1
+        end
         tvar = if idx[j] == i
             ok[j] ? tvars[j] : NaN
         elseif j < length(idx) && ok[j] && ok[j + 1]
@@ -614,7 +665,10 @@ function _theobr_ratio(x::Vector{Float64}, tau0::Float64; exact::Bool=false, how
             NaN
         end
         av = avars[i + 1]
-        isfinite(av) && isfinite(tvar) && tvar > 0 && (total += av / tvar; cnt += 1)
+        if isfinite(av) && isfinite(tvar) && tvar > 0
+            total += av / tvar
+            cnt += 1
+        end
     end
     return cnt == 0 ? NaN : total / cnt
 end
@@ -635,40 +689,40 @@ Number of terms summed by estimator `dev_sym` at averaging factor `m` on an `N`-
 function _neff_count(dev_sym::Symbol, N::Int, m::Int)
     if dev_sym === :adev || dev_sym === :pdev
         dev_sym === :pdev && m < 1 && return 0
-        L = N - 2m
+        L = N - 2m # SP1065 §5.2.4 overlapping ADEV / Vernotte et al. (2016) PDEV
         return L >= 2 ? L : 0
     elseif dev_sym === :mdev
-        L = N - 3m + 1
+        L = N - 3m + 1 # SP1065 §5.2.5 MDEV
         return L >= 2 ? L : 0
     elseif dev_sym === :hdev
-        L = N - 3m
+        L = N - 3m # SP1065 §5.2.8 overlapping HDEV
         return L >= 2 ? L : 0
     elseif dev_sym === :mhdev
-        L = N - 4m + 1
+        L = N - 4m + 1 # SP1065 §5.2.9 MHDEV
         return L >= 2 ? L : 0
     elseif dev_sym === :totdev
-        return N > 2 && m <= N - 1 ? N - 2 : 0
+        return N > 2 && m <= N - 1 ? N - 2 : 0 # SP1065 §5.2.11 TOTDEV (reflected extension)
     elseif dev_sym === :mtotdev
-        L = N - 3m + 1
+        L = N - 3m + 1 # Howe & Peppler (2001) MTOTDEV
         return L >= 1 ? L : 0
     elseif dev_sym === :htotdev
-        m == 1 && return max(N - 3, 0)
-        L = (N - 1) - 3m + 1
+        m == 1 && return max(N - 3, 0) # reduces to HDEV at m=1
+        L = (N - 1) - 3m + 1 # Howe et al. (2005) HTOTDEV (frequency-domain subsequences)
         return L >= 1 ? L : 0
     elseif dev_sym === :mhtotdev
-        L = N - 4m + 1
+        L = N - 4m + 1 # 4m-sample subsequences
         return (m >= 1 && L >= 1) ? L : 0
     elseif dev_sym === :mtie || dev_sym === :tierms
         dev_sym === :tierms && m < 1 && return 0
-        return max(N - m, 0)
+        return max(N - m, 0) # sliding (m+1)-sample windows
     elseif dev_sym === :theo1
-        return (m < 2 || isodd(m) || m > N - 1) ? 0 : N - m
+        return (m < 2 || isodd(m) || m > N - 1) ? 0 : N - m # SP1065 §5.2.14 Thêo1 (even m)
     elseif dev_sym === :theoh
-        if _theoh_is_adev(m, N)
+        if _theoh_is_adev(m, N) # SP1065 §5.2.16 ADEV branch (τ <= 0.2T)
             L = N - 2m
             return L >= 2 ? L : 0
         end
-        mt = _theoh_theo_m(m)
+        mt = _theoh_theo_m(m) # ThêoBR branch (τ > 0.2T)
         return (2 <= mt <= N - 1) ? N - mt : 0
     end
     throw(ArgumentError("_neff_count: unknown deviation :$dev_sym"))

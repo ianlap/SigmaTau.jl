@@ -1,4 +1,5 @@
-"""Power-law noise identification (`identify_noise`, `noise_id_nnls`) and synthesis (`noise_gen`)."""
+"""Power-law noise identification (`identify_noise`, `noise_id_nnls`) and synthesis (`noise_gen`).
+"""
 
 from __future__ import annotations
 
@@ -43,7 +44,8 @@ def identify_noise(
     b1_length: str = "averaged",
     b1: bool = True,
 ) -> np.ndarray:
-    """Dominant power-law noise label at each `m` (`"WPM"`..`"RWFM"`, plus `"FWFM"`/`"RRFM"` for `dmax=3`).
+    """Dominant power-law noise label at each `m` (`"WPM"`..`"RWFM"`, plus `"FWFM"`/`"RRFM"` for
+    `dmax=3`).
     Uses lag-1 ACF for `N // m >= 30` and `B1`/`R(n)` below.
     """
     return np_syms(
@@ -68,8 +70,10 @@ def noise_id_nnls(
     alphas: Sequence[int] | None = None,
     weights: str | Sequence[float] = "edf",
 ) -> dict:
-    """NNLS decomposition of `sigma^2(tau) ~ sum(a_i * (tau/tau0)^mu(alpha_i))` over `deviation` ∈ `"mdev"`, `"mhdev"`, `"hdev"`, `"mhtotdev"`.
-    Returns dict(`deviation`, `tau`, `var`, `fit`, `alphas`, `noise_types`, `amplitudes`, `contributions`, `dominant`, `residual`, `weights`).
+    """NNLS decomposition of `sigma^2(tau) ~ sum(a_i * (tau/tau0)^mu(alpha_i))` over `deviation` ∈
+    `"mdev"`, `"mhdev"`, `"hdev"`, `"mhtotdev"`.
+    Returns dict(`deviation`, `tau`, `var`, `fit`, `alphas`, `noise_types`, `amplitudes`,
+    `contributions`, `dominant`, `residual`, `weights`).
     """
     kwargs = {
         "deviation": jl.Symbol(str(deviation)),
@@ -106,8 +110,10 @@ def noise_gen(
     h: Mapping[int | str, float] | None = None,
     rng: int | None = None,
 ) -> PhaseData | FrequencyData:
-    """Synthesize `n` power-law clock noise samples at `tau0` [s] via Kasdin-Walter filtering -> `PhaseData | FrequencyData`.
-    Pass either `sigma1` (exact `sigma_y(tau0)`) or `h` (PSD coefficients), keyed by `alpha` or noise label.
+    """Synthesize `n` power-law clock noise samples at `tau0` [s] via Kasdin-Walter filtering ->
+    `PhaseData | FrequencyData`.
+    Pass either `sigma1` (exact `sigma_y(tau0)`) or `h` (PSD coefficients), keyed by `alpha` or
+    noise label.
     """
     if kind is PhaseData:
         jl_kind = jl.PhaseData

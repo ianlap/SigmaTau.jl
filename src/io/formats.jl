@@ -56,7 +56,11 @@ function _delim_for(line::AbstractString, delim::Char)
 end
 
 """
-Detect measurement file format from extension and first 200 lines -> `Symbol` in [`INPUT_FORMATS`](@ref).
+    detect_format(path; delim=nothing) -> Symbol
+
+Detect measurement file format from extension and first 200 lines; returns a `Symbol` in [`INPUT_FORMATS`](@ref).
+
+- `delim=nothing`: optional column delimiter `Char` hint.
 """
 function detect_format(path::AbstractString; delim::Union{AbstractChar,Nothing}=nothing)
     try
@@ -171,7 +175,10 @@ function _nominal(f::Vector{Float64}, nominal::Float64)
     isnan(nominal) || return nominal
     s, n = 0.0, 0
     for x in f
-        isfinite(x) && (s += x; n += 1)
+        if isfinite(x)
+            s += x
+            n += 1
+        end
     end
     n > 0 || throw(ArgumentError("read_data: no finite counter readings"))
     return round(s / n; sigdigits=4)
@@ -232,12 +239,14 @@ end
 
 function _pick_column(names::Vector{String}, col::Int, col_name::String, time::Int)
     if col > 0
-        col <= length(names) || throw(ArgumentError("read_data: column=" * string(col) * " exceeds " * string(length(names)) * " columns"))
+        col <= length(names) || throw(ArgumentError(
+            "read_data: column=" * string(col) * " exceeds " * string(length(names)) * " columns"))
         return col
     end
     if !isempty(col_name)
         i = findfirst(n -> lowercase(n) == lowercase(col_name), names)
-        i === nothing && throw(ArgumentError("read_data: no column named \"" * col_name * "\"; columns: " * join(names, ", ")))
+        i === nothing && throw(ArgumentError(
+            "read_data: no column named \"" * col_name * "\"; columns: " * join(names, ", ")))
         return i
     end
     length(names) == 2 && time > 0 && return 3 - time
@@ -245,7 +254,8 @@ function _pick_column(names::Vector{String}, col::Int, col_name::String, time::I
         hits = [i for i in eachindex(names) if i != time && occursin(re, names[i])]
         length(hits) == 1 && return hits[1]
     end
-    throw(ArgumentError("read_data: cannot tell which column holds the clock; pass column= one of " * join(names, ", ")))
+    throw(ArgumentError(
+        "read_data: cannot tell which column holds the clock; pass column= one of " * join(names, ", ")))
 end
 
 function _read_table(path::AbstractString, tau0::Float64, col::Int, col_name::String,
@@ -268,7 +278,8 @@ function _read_table(path::AbstractString, tau0::Float64, col::Int, col_name::St
             _fields!(fields, l.buf, r, d)
             nrow += 1
             length(fields) == length(names) || throw(ArgumentError(
-                "read_data: row " * string(nrow) * " has " * string(length(fields)) * " fields, expected " * string(length(names))))
+                "read_data: row " * string(nrow) * " has " * string(length(fields)) *
+                " fields, expected " * string(length(names))))
             if nrow == 1
                 time = something(findfirst(n -> occursin(_TIME_NAMES, n), names),
                                  findfirst(f -> !isnan(_iso_seconds(l.buf, f)), fields), 0)
@@ -317,7 +328,8 @@ function _read_bipm_utc(path::AbstractString, tau0::Float64, do_fill::Bool)
             length(f) >= 2 || continue
             mjd, x = tryparse(Int, f[1]), tryparse(Float64, f[2])
             (mjd === nothing || x === nothing) && continue
-            push!(t, Float64(mjd)); push!(v, x * 1e-9)
+            push!(t, Float64(mjd))
+            push!(v, x * 1e-9)
         end
     finally
         close(io)
@@ -354,7 +366,8 @@ function _read_rinex_clk(path::AbstractString, tau0::Float64, col::Int, col_name
             (y === nothing || mo === nothing || d === nothing || h === nothing || mi === nothing ||
              sec === nothing || x === nothing) && continue
             days = Dates.value(Date(y, mo, d) - Date(1858, 11, 17))
-            push!(t, days + (3600h + 60mi + sec) / _SEC_DAY); push!(v, x)
+            push!(t, days + (3600h + 60mi + sec) / _SEC_DAY)
+            push!(v, x)
         end
     finally
         close(io)
@@ -393,14 +406,17 @@ function _read_data(path::AbstractString, format::Symbol; tau0::Float64=NaN, col
         _read_rinex_clk(path, tau0, column, column_name, fillgaps)
     elseif fmt === :columns
         isempty(column_name) || throw(ArgumentError(
-            "read_data: a :columns file has no column names; pass column= a number, or format=:table for a file with a header"))
+            "read_data: a :columns file has no column names; pass column= a number, " *
+            "or format=:table for a file with a header"))
         v, t0, start, phase = _ingest(path; tau0=isnan(tau0) ? nothing : tau0, time_col=1,
                                       value_col=column > 0 ? column : 2, header=0,
                                       delim=delim == '\0' ? nothing : delim, scaling=1.0,
                                       detrend=:none, fillgaps=fillgaps, hint=hint)
         _Record(v, t0, phase, falses(0), start)
     else
-        throw(ArgumentError("read_data: unknown format :" * String(fmt) * "; use one of " * join(map(String, INPUT_FORMATS), ", ")))
+        throw(ArgumentError(
+            "read_data: unknown format :" * String(fmt) * "; use one of " *
+            join(map(String, INPUT_FORMATS), ", ")))
     end
     scaling == 1 || (r.v .*= scaling)
     phase = hint == 0 ? r.phase : hint > 0
@@ -408,8 +424,22 @@ function _read_data(path::AbstractString, format::Symbol; tau0::Float64=NaN, col
 end
 
 """
-Read a measurement file in any [`INPUT_FORMATS`](@ref) format -> `PhaseData` or `FrequencyData`.
-Auto-detects format, units, timestamps, and record kind unless overridden by keywords.
+    read_data(path; format=:auto, tau0=nothing, column=nothing, nominal=nothing,
+              kind=:auto, scaling=1.0, delim=nothing, fillgaps=false,
+              keep_zeros=false) -> Union{PhaseData, FrequencyData}
+
+Read a measurement file in any [`INPUT_FORMATS`](@ref) format, auto-detecting format, units,
+timestamps, and record kind unless overridden.
+
+- `format=:auto`: format symbol from `INPUT_FORMATS`, or `:auto` to detect.
+- `tau0=nothing`: sample interval in s (inferred when omitted).
+- `column=nothing`: 1-based column index or column/clock name (for `:columns`, `:table`, `:rinex_clk`).
+- `nominal=nothing`: nominal frequency in Hz for counter/Hz columns (default rounded mean).
+- `kind=:auto`: `:auto`, `:phase`, or `:frequency`.
+- `scaling=1.0`: multiplier applied to readings after format unit conversion.
+- `delim=nothing`: column delimiter `Char` (auto-detected when `nothing`).
+- `fillgaps=false`: fill missing samples via [`fillgaps`](@ref).
+- `keep_zeros=false`: keep zero readings in Stable32 files as measured instead of gaps.
 """
 function read_data(path::AbstractString; format::Symbol=:auto, tau0::Union{Real,Nothing}=nothing,
                    column::Union{Integer,AbstractString,Nothing}=nothing,

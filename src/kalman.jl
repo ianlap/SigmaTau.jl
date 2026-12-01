@@ -1,18 +1,28 @@
 # Single-clock Kalman filter, RTS smoother, holdover variance, innovation check, simulation, and MLE Q-tuning.
 
 """
-Output of [`kalman_filter`](@ref) or [`kalman_smooth`](@ref): state trajectory `x` `(N, n)`, covariances `P` `(n, n, N)`, and innovations.
+Output of [`kalman_filter`](@ref) or [`kalman_smooth`](@ref): state trajectory `x`,
+covariances `P`, and measurement innovations.
 """
 struct KalmanResult
-    model::ClockModel           # clock model
-    t::Vector{Float64}          # sample times [s]
-    x::Matrix{Float64}          # state estimates (N, n): [phase, freq, (drift), fm..., pm...]
-    P::Array{Float64,3}         # state covariances (n, n, N)
-    innovation::Vector{Float64} # innovations ν_k [s], NaN at gaps
-    innovation_var::Vector{Float64} # innovation variances S_k [s²], NaN at gaps
-    smoothed::Bool              # true after RTS smoothing
-    xpred::Matrix{Float64}      # predicted states (N, n) for RTS smoother
-    Ppred::Array{Float64,3}     # predicted covariances (n, n, N) for RTS smoother
+    "Clock state-space model."
+    model::ClockModel
+    "Sample times in seconds."
+    t::Vector{Float64}
+    "State estimates `(N, n)`: `[phase, freq, (drift), fm..., pm...]`."
+    x::Matrix{Float64}
+    "State covariance matrices `(n, n, N)`."
+    P::Array{Float64,3}
+    "Measurement innovations `ν_k` in seconds (`NaN` at gaps)."
+    innovation::Vector{Float64}
+    "Innovation variances `S_k` in `s²` (`NaN` at gaps)."
+    innovation_var::Vector{Float64}
+    "`true` after RTS smoothing."
+    smoothed::Bool
+    "One-step predicted states `(N, n)` retained for RTS smoothing."
+    xpred::Matrix{Float64}
+    "One-step predicted covariances `(n, n, N)` retained for RTS smoothing."
+    Ppred::Array{Float64,3}
 end
 
 Base.show(io::IO, ::MIME"text/plain", r::KalmanResult) =
@@ -66,15 +76,20 @@ _needs_phase(f::AbstractString) = throw(ArgumentError(
     "$f: takes a phase record; convert the frequency record first with PhaseData(y)"))
 
 """
-Joseph-form Kalman filter of `m::ClockModel` on `data::PhaseData` (`NaN` gaps skip update) -> `KalmanResult`.
-Defaults `x0`, `P0` from a polynomial fit on the leading samples plus stationary Markov variances.
+    kalman_filter(data::PhaseData, m::ClockModel; x0=nothing, P0=nothing) -> KalmanResult
+
+Joseph-form Kalman filter of `m` on `data` (`NaN` gaps skip the measurement update).
+
+- `x0=nothing`: initial state vector of length `n` (default polynomial fit on leading samples).
+- `P0=nothing`: initial `(n, n)` state covariance (default widened fit covariance + Markov variances).
 """
 function kalman_filter(data::PhaseData, m::ClockModel;
                        x0::Union{AbstractVector,Nothing}=nothing,
                        P0::Union{AbstractMatrix,Nothing}=nothing)
     isapprox(data.tau0, m.tau0; rtol=1e-9) || throw(ArgumentError(
         "kalman_filter: record τ₀ = $(data.tau0) s but the model's is $(m.tau0) s"))
-    _noiseless(m) && throw(ArgumentError("kalman_filter: the clock model has no noise, so the filter cannot weigh a reading"))
+    _noiseless(m) && throw(ArgumentError(
+        "kalman_filter: the clock model has no noise, so the filter cannot weigh a reading"))
     z = Float64.(data.x)
     N, n = length(z), _nstates(m)
     xs, Ps0 = (x0 === nothing || P0 === nothing) ? _model_start(z, m) : (x0, P0)
@@ -112,7 +127,9 @@ end
 kalman_filter(::FrequencyData, ::ClockModel; kw...) = _needs_phase("kalman_filter")
 
 """
-Rauch-Tung-Striebel fixed-interval smoother over a filtered `KalmanResult` -> `KalmanResult`.
+    kalman_smooth(kf::KalmanResult) -> KalmanResult
+
+Rauch-Tung-Striebel fixed-interval smoother over a filtered `KalmanResult`.
 """
 function kalman_smooth(kf::KalmanResult)
     kf.smoothed && throw(ArgumentError("kalman_smooth: the result is already smoothed"))
@@ -128,7 +145,9 @@ function kalman_smooth(kf::KalmanResult)
 end
 
 """
-Model-predicted holdover phase std `sqrt((Φ(τ) P Φ(τ)' + Q(τ))[1, 1])` [s] at horizons `tau` [s] -> `Vector{Float64}`.
+    holdover_error(kf::KalmanResult, tau) -> Vector{Float64}
+
+Model-predicted holdover phase std `sqrt((Φ(τ) P Φ(τ)' + Q(τ))[1, 1])` in s at horizons `tau` in s.
 """
 function holdover_error(kf::KalmanResult, tau::AbstractVector{<:Real})
     P = kf.P[:, :, end]
@@ -139,7 +158,12 @@ function holdover_error(kf::KalmanResult, tau::AbstractVector{<:Real})
 end
 
 """
-Test normalized innovations `e_k = ν_k / sqrt(S_k)` for unit variance (χ² NIS) and whiteness (lag-1 ACF) -> `NamedTuple`.
+    innovation_check(kf::KalmanResult; confidence=0.95) -> NamedTuple
+
+Test normalized innovations `e_k = ν_k / sqrt(S_k)` for unit variance (χ² NIS) and whiteness
+(lag-1 ACF band `± z_{1-α/2} / sqrt(n)`, [NIST/SEMATECH e-Handbook, §1.3.3.1](@cite guthrie-2020-nist-ehandbook)).
+
+- `confidence=0.95`: two-sided confidence level for the NIS and ACF bounds.
 """
 function innovation_check(kf::KalmanResult; confidence::Real=0.95)
     keep = findall(isfinite, kf.innovation)
@@ -163,7 +187,11 @@ function _psd_sqrt(Q::AbstractMatrix)
 end
 
 """
-Simulate `N` samples from `m::ClockModel` -> `(PhaseData, true_states (N, n))`.
+    simulate_clock(m::ClockModel, N; rng=nothing) -> Tuple{PhaseData{Float64}, Matrix{Float64}}
+
+Simulate `N` samples from `m::ClockModel`; returns `(PhaseData, true_states)`.
+
+- `rng=nothing`: optional random number generator.
 """
 function simulate_clock(m::ClockModel, N::Int; rng=nothing)
     N >= 1 || throw(ArgumentError("simulate_clock: N must be ≥ 1, got $N"))
@@ -181,7 +209,11 @@ function simulate_clock(m::ClockModel, N::Int; rng=nothing)
 end
 
 """
-RMS reading prediction error [s] of filtered `kf` on `data` at sample `horizons` past `burnin` -> `Vector{Float64}`.
+    prediction_error(kf::KalmanResult, data::PhaseData, horizons; burnin=0) -> Vector{Float64}
+
+RMS reading prediction error in s of filtered `kf` on `data` at sample `horizons`.
+
+- `burnin=0`: leading samples skipped before accumulating prediction errors.
 """
 function prediction_error(kf::KalmanResult, data::PhaseData, horizons::AbstractVector{<:Integer}; burnin::Integer=0)
     z, X, n = data.x, kf.x, size(kf.x, 2)
@@ -198,10 +230,17 @@ function prediction_error(kf::KalmanResult, data::PhaseData, horizons::AbstractV
     end
 end
 
-prediction_error(::KalmanResult, ::FrequencyData, ::AbstractVector{<:Integer}; kw...) = _needs_phase("prediction_error")
+prediction_error(::KalmanResult, ::FrequencyData, ::AbstractVector{<:Integer}; kw...) =
+    _needs_phase("prediction_error")
 
 """
-Retune `(q1, q2)` of `m` on `data` by minimizing Gaussian innovation NLL via Nelder-Mead -> `(model, cost, converged, evaluations)`.
+    tune_q(data::PhaseData, m::ClockModel; burnin=length(data.x)÷10, maxiter=300) -> NamedTuple
+
+Retune `(q1, q2)` of `m` on `data` by minimizing Gaussian innovation NLL via Nelder-Mead;
+returns `(model, cost, converged, evaluations)`.
+
+- `burnin=length(data.x)÷10`: leading innovations excluded from the likelihood.
+- `maxiter=300`: maximum Nelder-Mead iterations.
 """
 function tune_q(data::PhaseData, m::ClockModel; burnin::Integer=length(data.x) ÷ 10, maxiter::Integer=300)
     m.q1 > 0 && m.q2 > 0 || throw(ArgumentError("tune_q: needs a model with q1 > 0 and q2 > 0 to start from"))

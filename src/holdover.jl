@@ -1,23 +1,38 @@
 # Holdover error testing on phase records (LSQ polynomial or Kalman filter) and exact power-law prediction.
 
 """
-Measured holdover error statistics (`rms`, `quantile`, `worst`, `mean`, `n`, optional `claimed`) at `tau` [s].
+Measured holdover error statistics (`rms`, `quantile`, `worst`, `mean`, `n`, optional `claimed`)
+at holdover times `tau` in s.
 """
 struct HoldoverResult
-    tau::Vector{Float64}      # holdover times [s]
-    rms::Vector{Float64}      # RMS time error [s]
-    quantile::Vector{Float64} # |error| quantile at `confidence` [s]
-    worst::Vector{Float64}    # max |error| [s]
-    mean::Vector{Float64}     # mean error [s]
-    n::Vector{Int}            # trial count per tau
-    claimed::Vector{Float64}  # Kalman-predicted std [s] (empty for LSQ)
-    train::Float64            # fixed training window [s], NaN if grow > 0
-    grow::Int                 # training window multiple of tau (0 if fixed)
-    drift::Bool               # parabola fit / drift state
-    anchor::Bool              # anchor trials at last reading
-    confidence::Float64       # quantile level
-    limit::Float64            # error limit [s], NaN if none
-    time_to_limit::Float64    # holdover time [s] where quantile hits limit
+    "Holdover times `τ` in seconds."
+    tau::Vector{Float64}
+    "RMS time error in seconds."
+    rms::Vector{Float64}
+    "`|error|` quantile at `confidence` in seconds."
+    quantile::Vector{Float64}
+    "Maximum `|error|` across trials in seconds."
+    worst::Vector{Float64}
+    "Mean signed error in seconds."
+    mean::Vector{Float64}
+    "Number of trials at each `τ`."
+    n::Vector{Int}
+    "Kalman-predicted RMS error in seconds (empty for LSQ fits)."
+    claimed::Vector{Float64}
+    "Fixed training window in seconds (`NaN` if `grow > 0`)."
+    train::Float64
+    "Training window multiple of `τ` (`0` if fixed)."
+    grow::Int
+    "`true` for quadratic fit or drift state."
+    drift::Bool
+    "`true` when trials are anchored at the last training reading."
+    anchor::Bool
+    "Quantile confidence level."
+    confidence::Float64
+    "Time error limit in seconds (`NaN` if none)."
+    limit::Float64
+    "Holdover time in seconds where `quantile` reaches `limit`."
+    time_to_limit::Float64
 end
 
 _show_train(h) = h.grow > 0 ? "$(h.grow) τ" : _show4g(h.train) * " s"
@@ -93,7 +108,8 @@ end
 function _holdover_grow(train, grow, d::Int)
     grow === nothing && return 0
     train === nothing || throw(ArgumentError("holdover: give `train` or `grow`, not both"))
-    grow > d || throw(ArgumentError("holdover: grow = $grow leaves a fit of $(d + 1) terms too few samples; use $(d + 1) or more"))
+    grow > d || throw(ArgumentError(
+        "holdover: grow = $grow leaves a fit of $(d + 1) terms too few samples; use $(d + 1) or more"))
     return Int(grow)
 end
 
@@ -120,8 +136,19 @@ end
 _limit(tau, q, limit) = limit === nothing ? (NaN, NaN) : (Float64(limit), _time_to_limit(tau, q, limit))
 
 """
-Sliding-window holdover test on `PhaseData` using polynomial fits (or `ClockModel` Kalman filter) -> `HoldoverResult`.
-Specify `train` [s] or `grow` (multiple of `tau`); `NaN` gaps are skipped where training or endpoint readings are missing.
+    holdover(data::PhaseData; train=nothing, grow=nothing, tau=nothing, drift=false,
+             anchor=true, limit=nothing, confidence=0.95) -> HoldoverResult
+
+Sliding-window holdover test on `PhaseData` using polynomial fits; `NaN` gaps are skipped where
+training or endpoint readings are missing.
+
+- `train=nothing`: fixed training window in s (default `N ÷ 4` samples).
+- `grow=nothing`: training window as a multiple of `tau` (mutually exclusive with `train`).
+- `tau=nothing`: holdover times in s (default octave grid).
+- `drift=false`: fit a quadratic (frequency + drift) instead of a line.
+- `anchor=true`: anchor each prediction at the last training reading.
+- `limit=nothing`: time error limit in s for computing `time_to_limit`.
+- `confidence=0.95`: quantile level in `(0, 1)`.
 """
 function holdover(data::PhaseData; train::Union{Real,Nothing}=nothing, grow::Union{Integer,Nothing}=nothing,
                   tau::Union{AbstractVector{<:Real},Nothing}=nothing, drift::Bool=false,
@@ -163,9 +190,16 @@ end
 holdover(::FrequencyData; kw...) = _needs_phase("holdover")
 
 """
-    holdover(data::PhaseData, m::ClockModel; train=nothing, tau=nothing, limit=nothing, confidence=0.95) -> HoldoverResult
+    holdover(data::PhaseData, m::ClockModel; train=nothing, tau=nothing,
+             limit=nothing, confidence=0.95) -> HoldoverResult
 
-Empirical holdover test using a Kalman predictor (`m::ClockModel`), populating `claimed` with the filter's predicted RMS error [s].
+Empirical holdover test using a Kalman predictor (`m::ClockModel`), populating `claimed` with
+the filter's predicted RMS error in s.
+
+- `train=nothing`: burn-in window in s before trials begin (default `N ÷ 4` samples).
+- `tau=nothing`: holdover times in s (default octave grid).
+- `limit=nothing`: time error limit in s for computing `time_to_limit`.
+- `confidence=0.95`: quantile level in `(0, 1)`.
 """
 function holdover(data::PhaseData, m::ClockModel; train::Union{Real,Nothing}=nothing,
                   tau::Union{AbstractVector{<:Real},Nothing}=nothing,
@@ -233,21 +267,34 @@ function _holdover_var(w::Vector{Float64}, alpha::Int, tau0::Float64)
 end
 
 """
-Exact power-law holdover prediction: `sigma` [s], Gaussian `quantile` [s], and per-component variance `budget` `(n_tau, n_alpha)`.
+Exact power-law holdover prediction: `sigma` in s, Gaussian `quantile` in s, and per-component
+variance `budget` of shape `(n_tau, n_alpha)`.
 """
 struct HoldoverPrediction
-    tau::Vector{Float64}      # holdover times [s]
-    sigma::Vector{Float64}    # predicted error std [s]
-    quantile::Vector{Float64} # Gaussian |error| quantile [s]
-    alphas::Vector{Int}       # noise exponents α, descending
-    budget::Matrix{Float64}   # variance budget (n_tau, n_alpha) [s²]
-    train::Float64            # fixed training window [s], NaN if grow > 0
-    grow::Int                 # training window multiple of tau (0 if fixed)
-    drift::Bool               # parabola fit
-    anchor::Bool              # anchor at last reading
-    confidence::Float64       # quantile level
-    limit::Float64            # error limit [s], NaN if none
-    time_to_limit::Float64    # holdover time [s] where quantile hits limit
+    "Holdover times `τ` in seconds."
+    tau::Vector{Float64}
+    "Predicted RMS time error in seconds."
+    sigma::Vector{Float64}
+    "Gaussian `|error|` quantile at `confidence` in seconds."
+    quantile::Vector{Float64}
+    "Noise exponents `α`, descending."
+    alphas::Vector{Int}
+    "Per-component variance budget `(n_tau, n_alpha)` in `s²`."
+    budget::Matrix{Float64}
+    "Fixed training window in seconds (`NaN` if `grow > 0`)."
+    train::Float64
+    "Training window multiple of `τ` (`0` if fixed)."
+    grow::Int
+    "`true` for quadratic fit."
+    drift::Bool
+    "`true` when anchored at the last training reading."
+    anchor::Bool
+    "Quantile confidence level."
+    confidence::Float64
+    "Time error limit in seconds (`NaN` if none)."
+    limit::Float64
+    "Holdover time in seconds where `quantile` reaches `limit`."
+    time_to_limit::Float64
 end
 
 Base.show(io::IO, h::HoldoverPrediction) =
@@ -270,7 +317,18 @@ function Base.show(io::IO, ::MIME"text/plain", h::HoldoverPrediction)
 end
 
 """
-Exact holdover error prediction from a power-law `model` (`PowerLawFit`, `NoiseFit`, `ClockModel`, or `Dict`) -> `HoldoverPrediction`.
+    holdover(model; train=nothing, grow=nothing, tau=nothing, tau0=_powerlaw_tau0(model),
+             drift=false, anchor=true, limit=nothing, confidence=0.95) -> HoldoverPrediction
+
+Exact holdover error prediction from a power-law `model` (`PowerLawFit`, `NoiseFit`, `ClockModel`, or `Dict`).
+
+- `train=nothing`, `grow=nothing`: fixed training window in s or multiple of `tau` (pass one).
+- `tau=nothing`: holdover times in s (required with `grow`, default octave grid with `train`).
+- `tau0`: sample interval in s (inferred from `model` when available).
+- `drift=false`: quadratic instead of linear extrapolation.
+- `anchor=true`: anchor prediction at the last training reading.
+- `limit=nothing`: time error limit in s for computing `time_to_limit`.
+- `confidence=0.95`: Gaussian quantile level in `(0, 1)`.
 """
 function holdover(model; train::Union{Real,Nothing}=nothing, grow::Union{Integer,Nothing}=nothing,
                   tau::Union{AbstractVector{<:Real},Nothing}=nothing, tau0::Real=_powerlaw_tau0(model),

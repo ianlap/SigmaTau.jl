@@ -8,14 +8,23 @@ Supertype of [`PhaseData`](@ref) and [`FrequencyData`](@ref).
 abstract type AbstractTimingData end
 
 """
-Uniformly sampled phase record `x(t)` [s] at interval `tau0` [s] (`length(x) >= 2`).
-`NaN` marks missing samples; `start` is UTC seconds since 2000-01-01T00:00Z (`NaN` if unknown).
+    PhaseData(x, tau0=1.0; source="user", start=NaN) -> PhaseData
+
+Uniformly sampled phase record `x(t)` in s at interval `tau0` in s (`length(x) >= 2`).
+`NaN` marks missing samples.
+
+- `source="user"`: origin label or file path.
+- `start=NaN`: first-sample UTC epoch in seconds since 2000-01-01T00:00Z (`NaN` if unknown).
 """
 struct PhaseData{T<:AbstractFloat} <: AbstractTimingData
-    x::Vector{T}    # phase samples [s]
-    tau0::Float64   # sample interval [s]
-    source::String  # origin label or file path
-    start::Float64  # first-sample UTC epoch [s since 2000-01-01], NaN if unknown
+    "Phase samples in seconds (`NaN` marks missing samples)."
+    x::Vector{T}
+    "Sample interval `τ₀` in seconds."
+    tau0::Float64
+    "Origin label or file path."
+    source::String
+    "First-sample UTC epoch in seconds since 2000-01-01T00:00Z (`NaN` if unknown)."
+    start::Float64
     function PhaseData(x::Vector{T}, tau0::Real = 1.0;
                        source::AbstractString = "user", start::Real = NaN) where {T<:AbstractFloat}
         tau0 > 0 || throw(ArgumentError("PhaseData: tau0 must be positive, got $tau0"))
@@ -28,14 +37,23 @@ PhaseData(x::AbstractVector{<:Real}, tau0::Real = 1.0; source::AbstractString = 
     PhaseData(Vector{float(eltype(x))}(x), tau0; source=source, start=start)
 
 """
-Uniformly sampled fractional frequency `y(t) = (ν - ν₀)/ν₀` [dimensionless] at interval `tau0` [s] (`length(y) >= 2`).
+    FrequencyData(y, tau0=1.0; source="user", start=NaN) -> FrequencyData
+
+Uniformly sampled fractional frequency `y(t) = (ν - ν₀)/ν₀` at interval `tau0` in s (`length(y) >= 2`).
 Each sample is the average over `tau0` with no dead time; `NaN` marks missing samples.
+
+- `source="user"`: origin label or file path.
+- `start=NaN`: first-sample UTC epoch in seconds since 2000-01-01T00:00Z (`NaN` if unknown).
 """
 struct FrequencyData{T<:AbstractFloat} <: AbstractTimingData
-    y::Vector{T}    # fractional frequency [dimensionless]
-    tau0::Float64   # sample interval [s]
-    source::String  # origin label or file path
-    start::Float64  # first-sample UTC epoch [s since 2000-01-01], NaN if unknown
+    "Fractional frequency samples (`NaN` marks missing samples)."
+    y::Vector{T}
+    "Sample interval `τ₀` in seconds."
+    tau0::Float64
+    "Origin label or file path."
+    source::String
+    "First-sample UTC epoch in seconds since 2000-01-01T00:00Z (`NaN` if unknown)."
+    start::Float64
     function FrequencyData(y::Vector{T}, tau0::Real = 1.0;
                            source::AbstractString = "user", start::Real = NaN) where {T<:AbstractFloat}
         tau0 > 0 || throw(ArgumentError("FrequencyData: tau0 must be positive, got $tau0"))
@@ -48,6 +66,8 @@ FrequencyData(y::AbstractVector{<:Real}, tau0::Real = 1.0; source::AbstractStrin
     FrequencyData(Vector{float(eltype(y))}(y), tau0; source=source, start=start)
 
 """
+    length(data::AbstractTimingData) -> Int
+
 Number of samples in a `PhaseData` or `FrequencyData` record.
 """
 Base.length(p::PhaseData) = length(p.x)
@@ -57,6 +77,8 @@ _nphase(p::PhaseData) = length(p.x)
 _nphase(f::FrequencyData) = length(f.y) + 1 # N frequency samples integrate to N+1 phase samples
 
 """
+    start_time(data::AbstractTimingData) -> Union{DateTime, Nothing}
+
 UTC `DateTime` of the first sample (millisecond precision), or `nothing` if unknown.
 """
 start_time(d::AbstractTimingData) =
@@ -73,7 +95,10 @@ end
 function _iso_text(sec::Float64)
     whole = floor(Int64, sec)
     ns = round(Int64, (sec - whole) * 1e9)
-    ns == 1_000_000_000 && (whole += 1; ns = 0)
+    if ns == 1_000_000_000
+        whole += 1
+        ns = 0
+    end
     day, s = fldmod(whole, 86400)
     date = Dates.Date(2000, 1, 1) + Dates.Day(day)
     t = _pad(Int64(Dates.year(date)), 4) * "-" * _pad(Int64(Dates.month(date)), 2) * "-" *
@@ -98,20 +123,30 @@ function Base.show(io::IO, f::FrequencyData)
 end
 
 """
-Stability estimator output: `tau` [s], `dev` [dimensionless or s], `neff`, and optional `noise_type`, `ci`, `edf`.
+Stability estimator output: `tau` in s, `dev`, `neff`, and optional `noise_type`, `ci`, `edf`.
 `ci` and `edf` are empty when `ci=false` (or for `mtie`/`tierms`).
 """
 struct StabilityResult
-    deviation_type::Symbol        # estimator name (e.g. :adev)
-    tau::Vector{Float64}          # averaging times τ [s]
-    dev::Vector{Float64}          # deviation at each τ [1 or s]
-    noise_type::Vector{Symbol}    # :WPM..:RRFM, Symbol("") on NaN
-    ci::Vector{_CIBound}          # (lo, hi) confidence intervals
-    edf::Vector{Float64}          # equivalent degrees of freedom
-    neff::Vector{Int}             # number of averaged terms
-    tau0::Float64                 # sample interval [s], NaN if unknown
-    n::Int                        # phase sample count, 0 if unknown
-    confidence::Float64           # CI level, NaN when ci is empty
+    "Estimator name (e.g. `:adev`)."
+    deviation_type::Symbol
+    "Averaging times `τ` in seconds."
+    tau::Vector{Float64}
+    "Deviation at each `τ` (dimensionless or seconds)."
+    dev::Vector{Float64}
+    "Identified or stated noise type (`:WPM`..`:RRFM`, or `Symbol(\"\")` on `NaN`)."
+    noise_type::Vector{Symbol}
+    "Two-sided `(lo, hi)` confidence bounds."
+    ci::Vector{_CIBound}
+    "Equivalent degrees of freedom at each `τ`."
+    edf::Vector{Float64}
+    "Number of averaged terms at each `τ`."
+    neff::Vector{Int}
+    "Sample interval `τ₀` in seconds (`NaN` if unknown)."
+    tau0::Float64
+    "Phase sample count (`0` if unknown)."
+    n::Int
+    "Confidence level (`NaN` when `ci` is empty)."
+    confidence::Float64
 end
 
 StabilityResult(deviation_type::Symbol, tau, dev, noise_type, ci, edf, neff) =
@@ -121,12 +156,16 @@ _zip_ci(lo::Vector{Float64}, hi::Vector{Float64}) = _CIBound[(lo=a, hi=b) for (a
 _scale_ci(ci::Vector{_CIBound}, f::Vector{Float64}) = _CIBound[(lo=c.lo * s, hi=c.hi * s) for (c, s) in zip(ci, f)]
 
 """
-Lower confidence limits of `r` -> `Vector{Float64}` (empty if no CI).
+    ci_lower(r::StabilityResult) -> Vector{Float64}
+
+Lower confidence limits of `r` (empty if no CI).
 """
 ci_lower(r::StabilityResult) = getfield.(r.ci, :lo)
 
 """
-Upper confidence limits of `r` -> `Vector{Float64}` (empty if no CI).
+    ci_upper(r::StabilityResult) -> Vector{Float64}
+
+Upper confidence limits of `r` (empty if no CI).
 """
 ci_upper(r::StabilityResult) = getfield.(r.ci, :hi)
 
@@ -175,12 +214,18 @@ end
 Collection of `StabilityResult`s from [`stability`](@ref), indexable by `Symbol` or position.
 """
 struct StabilitySuite
-    results::Vector{StabilityResult} # ordered estimator results
-    data_kind::Symbol                # :phase or :frequency
-    tau0::Float64                    # sample interval [s]
-    n::Int                           # phase sample count
-    confidence::Float64              # CI level, NaN for ci=false
-    tau_mode::Symbol                 # TauMode name or :explicit
+    "Ordered estimator results."
+    results::Vector{StabilityResult}
+    "Input record kind (`:phase` or `:frequency`)."
+    data_kind::Symbol
+    "Sample interval `τ₀` in seconds."
+    tau0::Float64
+    "Phase sample count."
+    n::Int
+    "Confidence level (`NaN` when `ci=false`)."
+    confidence::Float64
+    "`TauMode` name or `:explicit`."
+    tau_mode::Symbol
 end
 
 Base.length(s::StabilitySuite) = length(s.results)
@@ -211,23 +256,33 @@ function Base.show(io::IO, ::MIME"text/plain", s::StabilitySuite)
     taus = sort!(unique!(reduce(vcat, (r.tau for r in s.results); init=Float64[])))
     isempty(taus) && return
     header = vcat("tau", String[string(r.deviation_type) for r in s.results])
-    value(r, t) = (i = findfirst(==(t), r.tau); i === nothing ? "-" : _show4g(r.dev[i]))
+    function value(r, t)
+        i = findfirst(==(t), r.tau)
+        return i === nothing ? "-" : _show4g(r.dev[i])
+    end
     cells(i) = vcat(_show4g(taus[i]), String[value(r, taus[i]) for r in s.results])
     _print_table(io, header, length(taus), _table_rows(length(taus)), cells)
 end
 
 """
 One-sided Welch PSD estimate from `psd_y`, `psd_x`, or `ssb_phase_noise`.
-`freq` [Hz], `psd` in `units` (`:per_Hz`, `:s2_per_Hz`, or `:dBc_per_Hz`).
+`freq` in Hz, `psd` in `units` (`:per_Hz`, `:s2_per_Hz`, or `:dBc_per_Hz`).
 """
 struct SpectralResult
-    spectral_type::Symbol # :Sy, :Sx, or :L
-    freq::Vector{Float64} # Fourier frequencies [Hz]
-    psd::Vector{Float64}  # spectral density in `units`
-    units::Symbol         # :per_Hz, :s2_per_Hz, or :dBc_per_Hz
-    nperseg::Int          # Welch segment length [samples]
-    noverlap::Int         # segment overlap [samples]
-    taper::Symbol         # :hann, :hamming, or :rectangular
+    "Spectral quantity (`:Sy`, `:Sx`, or `:L`)."
+    spectral_type::Symbol
+    "Fourier frequencies in Hz."
+    freq::Vector{Float64}
+    "Spectral density in `units`."
+    psd::Vector{Float64}
+    "Density units (`:per_Hz`, `:s2_per_Hz`, or `:dBc_per_Hz`)."
+    units::Symbol
+    "Welch segment length in samples."
+    nperseg::Int
+    "Segment overlap in samples."
+    noverlap::Int
+    "Window taper (`:hann`, `:hamming`, or `:rectangular`)."
+    taper::Symbol
 end
 
 function Base.show(io::IO, r::SpectralResult)
@@ -239,15 +294,21 @@ end
 
 """
 Sliding-window stability map `dev` `(length(t), length(tau))` from `dadev` or `dhdev`.
-`t` [s] gives window centers, `tau` [s] averaging times; `NaN` where the window is too short.
+`t` and `tau` are in s; `NaN` where the window is too short.
 """
 struct DynamicStabilityResult
-    deviation_type::Symbol # :dadev or :dhdev
-    t::Vector{Float64}     # window center times [s]
-    tau::Vector{Float64}   # averaging times [s]
-    dev::Matrix{Float64}   # stability map (nt, nτ)
-    window::Int            # window length [samples]
-    tau0::Float64          # sample interval [s]
+    "Estimator name (`:dadev` or `:dhdev`)."
+    deviation_type::Symbol
+    "Window center times in seconds."
+    t::Vector{Float64}
+    "Averaging times `τ` in seconds."
+    tau::Vector{Float64}
+    "Stability map of shape `(length(t), length(tau))`."
+    dev::Matrix{Float64}
+    "Window length in samples."
+    window::Int
+    "Sample interval `τ₀` in seconds."
+    tau0::Float64
 end
 
 function Base.show(io::IO, r::DynamicStabilityResult)

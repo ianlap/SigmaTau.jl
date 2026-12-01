@@ -7,7 +7,9 @@ function _dt_g(A::Float64, mu::Float64) # (2 + F(A)) / μ; series in 1/A² for A
     if A >= 32
         u = 1 / A^2
         c = (mu + 2) * (mu + 1) * (mu - 1) / 24 * u
-        s = c * (1 + (mu - 2) * (mu - 3) / 30 * u * (1 + (mu - 4) * (mu - 5) / 56 * u * (1 + (mu - 6) * (mu - 7) / 90 * u)))
+        t3 = 1 + (mu - 6) * (mu - 7) / 90 * u
+        t2 = 1 + (mu - 4) * (mu - 5) / 56 * u * t3
+        s = c * (1 + (mu - 2) * (mu - 3) / 30 * u * t2)
         return -2 * _dt_e(A, mu) - (3 + mu + 2s) * A^mu
     end
     d = abs(A - 1)
@@ -37,8 +39,11 @@ function _noise_mu(noise::Symbol)
 end
 
 """
-Barnes bias function `B1(N, r, μ) = E[σ²(N, T, τ)] / E[σ²(2, T, τ)]` with `r = T/τ > 0` and `μ ∈ [-2, 2]` (or noise `Symbol`).
-Accepts integer `N >= 2` or `Inf`; evaluated in cancellation-free form at `μ = 0`.
+    bias_b1(N, r, mu) -> Float64
+    bias_b1(N, r, noise::Symbol) -> Float64
+
+Barnes bias function `B1(N, r, μ) = E[σ²(N, T, τ)] / E[σ²(2, T, τ)]` with `r = T/τ > 0`
+and `μ ∈ [-2, 2]` (or noise `Symbol`). Accepts integer `N >= 2` or `Inf`.
 """
 function bias_b1(N::Real, r::Real, mu::Real)
     r, mu = _dt_args(:bias_b1, r, mu)
@@ -54,7 +59,11 @@ function bias_b1(N::Real, r::Real, mu::Real)
 end
 
 """
-Barnes bias function `B2(r, μ) = E[σ²(2, T, τ)] / E[σ²(2, τ, τ)]` with `r = T/τ >= 0` and `μ ∈ [-2, 2]` (or noise `Symbol`).
+    bias_b2(r, mu) -> Float64
+    bias_b2(r, noise::Symbol) -> Float64
+
+Barnes bias function `B2(r, μ) = E[σ²(2, T, τ)] / E[σ²(2, τ, τ)]` with `r = T/τ >= 0`
+and `μ ∈ [-2, 2]` (or noise `Symbol`).
 """
 function bias_b2(r::Real, mu::Real)
     r, mu = _dt_args(:bias_b2, r, mu; zero_ok=true)
@@ -62,7 +71,11 @@ function bias_b2(r::Real, mu::Real)
 end
 
 """
-Barnes-Allan distributed dead-time bias `B3(N, M, r, μ)` for `N >= 2`, `M >= 1`, `r = T₀/τ₀ > 0`, `μ ∈ [-2, 2]` (or noise `Symbol`).
+    bias_b3(N, M, r, mu) -> Float64
+    bias_b3(N, M, r, noise::Symbol) -> Float64
+
+Barnes-Allan distributed dead-time bias `B3(N, M, r, μ)` for `N >= 2`, `M >= 1`,
+`r = T₀/τ₀ > 0`, and `μ ∈ [-2, 2]` (or noise `Symbol`).
 """
 function bias_b3(N::Integer, M::Integer, r::Real, mu::Real)
     N >= 2 || throw(ArgumentError("bias_b3: N must be ≥ 2, got $N"))

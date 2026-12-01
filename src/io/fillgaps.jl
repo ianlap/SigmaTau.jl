@@ -58,7 +58,7 @@ function _fill_singletons!(x::Vector{Float64}, gaps::Vector{Tuple{Int,Int}})
     return gaps
 end
 
-function _reflect!(x::Vector{Float64}, a::Int, b::Int, span::Int, free::Bool)
+function _reflect!(x::Vector{Float64}, a::Int, b::Int, span::Int, free::Bool) # Howe & Schlossberger (2022) §III
     n = b - a + 1
     h = n ÷ 2
     before, after = _run_beside(x, a - 1, -1, n), _run_beside(x, b + 1, 1, n)
@@ -188,10 +188,13 @@ function _fillgaps(v::AbstractVector{<:Real}, phase::Bool, form::Symbol)
 end
 
 """
-    fillgaps(data; form=:auto) -> PhaseData | FrequencyData
+    fillgaps(data; form=:auto) -> typeof(data)
 
-Fill `NaN` gaps by mirrored reflection (Howe & Schlossberger 2022), preserving measured samples.
-`form` ∈ `:auto`, `:phase`, `:frequency`; throws `ErrorException` if the gap topology cannot be filled.
+Fill `NaN` gaps by mirrored reflection with low-pass edge matching
+([Howe and Schlossberger (2022), Sec. III](@cite howe-2022-gap-imputation)), preserving measured samples.
+Throws `ErrorException` if the gap topology cannot be filled.
+
+- `form=:auto`: `:auto`, `:phase`, or `:frequency` domain for reflection.
 """
 fillgaps(pd::PhaseData; form::Symbol=:auto) =
     PhaseData(_fillgaps(pd.x, true, form), pd.tau0; source=pd.source, start=pd.start)

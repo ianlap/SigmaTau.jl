@@ -4,25 +4,40 @@ const DRIFT_MODELS = (:linear, :quadratic, :log, :diffusion)
 const DRIFT_METHODS = (:frequency_fit, :phase_fit, :bisection, :second_difference, :four_point)
 
 """
-Fitted frequency drift model `y(t)` with parameter standard errors, end-of-record `rate` [1/day], and residuals.
-Models: `:linear` (`a + bt`), `:quadratic` (`a + bt + ct²`), `:log` (`a ln(1+bt) + c`), `:diffusion` (`a + b√(t+c)`).
+Fitted frequency drift model `y(t)` with parameter standard errors, end-of-record `rate` in `1/day`,
+and residuals. Models: `:linear`, `:quadratic`, `:log`, `:diffusion`.
 """
 struct DriftFit
-    model::Symbol           # :linear, :quadratic, :log, or :diffusion
-    method::Symbol          # estimator in DRIFT_METHODS
-    coef::Vector{Float64}   # fitted model parameters
-    stderr::Vector{Float64} # parameter SEs (NaN if method provides none)
-    rate::Float64           # dy/dt at end of record [1/day]
-    rate_stderr::Float64    # SE of rate [1/day]
-    t::Vector{Float64}      # sample times [s]
-    y::Vector{Float64}      # fractional frequency [dimensionless]
-    fit::Vector{Float64}    # model evaluated at t
-    rms::Float64            # RMS residual over finite samples
+    "Drift model (`:linear`, `:quadratic`, `:log`, or `:diffusion`)."
+    model::Symbol
+    "Estimator in `DRIFT_METHODS`."
+    method::Symbol
+    "Fitted model parameters."
+    coef::Vector{Float64}
+    "Parameter standard errors (`NaN` if the method provides none)."
+    stderr::Vector{Float64}
+    "Drift rate `dy/dt` at the end of the record in `1/day`."
+    rate::Float64
+    "Standard error of `rate` in `1/day`."
+    rate_stderr::Float64
+    "Sample times in seconds."
+    t::Vector{Float64}
+    "Fractional frequency samples."
+    y::Vector{Float64}
+    "Fitted model evaluated at `t`."
+    fit::Vector{Float64}
+    "RMS residual over finite samples."
+    rms::Float64
 end
 
 """
-Fit frequency drift `model` (`:linear`, `:quadratic`, `:log`, `:diffusion`) via `method` -> `DriftFit`.
-Linear methods: `:frequency_fit`, `:phase_fit`, `:bisection`, `:second_difference`, `:four_point` (Greenhall 1997).
+    drift_fit(data; model=:linear, method=:frequency_fit) -> DriftFit
+
+Fit a frequency drift model to `PhaseData` or `FrequencyData`.
+
+- `model=:linear`: `:linear`, `:quadratic`, `:log`, or `:diffusion`.
+- `method=:frequency_fit`: linear estimator (`:frequency_fit`, `:phase_fit`, `:bisection`,
+  `:second_difference`, or `:four_point`).
 """
 drift_fit(data::FrequencyData; model::Symbol=:linear, method::Symbol=:frequency_fit) =
     _drift_fit(Float64[], _f64(data.y), data.tau0, model, method)
@@ -73,8 +88,8 @@ end
 
 function _drift_phase(x::Vector{Float64}, y::Vector{Float64}, tau0::Float64, method::Symbol)
     isempty(x) || return x
-    all(isfinite, y) ||
-        throw(ArgumentError("drift_fit: method :$method on a frequency record needs one without gaps; fill them with fillgaps first"))
+    all(isfinite, y) || throw(ArgumentError(
+        "drift_fit: method :$method on a frequency record needs one without gaps; fill them with fillgaps first"))
     return _freq_to_phase(FrequencyData(y, tau0)).x
 end
 
@@ -132,7 +147,8 @@ function _drift_second_difference(t::Vector{Float64}, y::Vector{Float64}, ok::Bi
 end
 
 function _drift_four_point(x::Vector{Float64}, t::Vector{Float64}, y::Vector{Float64}, tau0::Float64)
-    all(isfinite, x) || throw(ArgumentError("drift_fit: method :four_point needs a record without gaps; fill them with fillgaps first"))
+    all(isfinite, x) || throw(ArgumentError(
+        "drift_fit: method :four_point needs a record without gaps; fill them with fillgaps first"))
     N = length(x)
     n1 = max(1, round(Int, N / 10))
     r = n1 / N
@@ -142,6 +158,8 @@ function _drift_four_point(x::Vector{Float64}, t::Vector{Float64}, y::Vector{Flo
 end
 
 """
+    detrend(data, f::DriftFit) -> typeof(data)
+
 Remove the fitted frequency model of `f::DriftFit` from `PhaseData` or `FrequencyData`.
 """
 function detrend(fd::FrequencyData, f::DriftFit)

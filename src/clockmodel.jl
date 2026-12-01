@@ -3,21 +3,43 @@
 const _PM_HANDOVER_MAX = 2^16 # max lag m for PM-to-FM handover bisection
 
 """
-State-space clock model sampled at `tau0` [s]: white PM `R` [s²], white/RW/RR FM `q1` [s], `q2` [1/s], `q3` [1/s³],
-optional `drift` state, and decade-spaced Markov states for `flicker_fm` (`h_{-1}`) and `flicker_pm` (`h_1`).
+    ClockModel(; tau0, R=0, q1=0, q2=0, q3=0, drift=q3>0, flicker_fm=0,
+               flicker_pm=0, tau_max=1e6*tau0, fm_band=nothing, pm_band=nothing) -> ClockModel
+
+State-space clock model sampled at `tau0` in s with white PM, white/RW/RR FM, optional drift,
+and decade-spaced Markov flicker states.
+
+- `tau0`: sample interval in s (required, `> 0`).
+- `R=0`: white PM reading variance in `s²`.
+- `q1=0`, `q2=0`, `q3=0`: white (`s`), random-walk (`1/s`), and random-run (`1/s³`) FM diffusions.
+- `drift=q3>0`: include a frequency drift state.
+- `flicker_fm=0`, `flicker_pm=0`: flicker FM (`h_{-1}`) and flicker PM (`h_1`) levels.
+- `tau_max=1e6*tau0`: upper horizon in s for automatic Markov flicker bands.
+- `fm_band=nothing`, `pm_band=nothing`: explicit `(lo, hi)` Markov time-constant bands in s.
 """
 struct ClockModel
-    tau0::Float64                 # sample interval [s]
-    R::Float64                    # white PM reading variance [s²]
-    q1::Float64                   # white FM diffusion (h_0 / 2) [s]
-    q2::Float64                   # random-walk FM diffusion (2π² h_{-2}) [1/s]
-    q3::Float64                   # random-run FM diffusion (8π⁴ h_{-4}) [1/s³]
-    drift::Bool                   # include frequency drift state
-    flicker_fm::Float64           # flicker FM level h_{-1} [dimensionless]
-    fm_band::NTuple{2,Float64}    # Markov FM time-constant band [s], (0,0) = none
-    flicker_pm::Float64           # flicker PM level h_1 [s²]
-    pm_band::NTuple{2,Float64}    # Markov PM time-constant band [s], (0,0) = none
-    function ClockModel(tau0, R, q1, q2, q3, drift, flicker_fm=0.0, fm_band=(0.0, 0.0), flicker_pm=0.0, pm_band=(0.0, 0.0))
+    "Sample interval `τ₀` in seconds."
+    tau0::Float64
+    "White PM reading variance in `s²`."
+    R::Float64
+    "White FM diffusion (`h_0 / 2`) in seconds."
+    q1::Float64
+    "Random-walk FM diffusion (`2π² h_{-2}`) in `1/s`."
+    q2::Float64
+    "Random-run FM diffusion (`8π⁴ h_{-4}`) in `1/s³`."
+    q3::Float64
+    "Whether the state includes frequency drift."
+    drift::Bool
+    "Flicker FM level `h_{-1}`."
+    flicker_fm::Float64
+    "Markov flicker FM time-constant band `(lo, hi)` in seconds (`(0, 0)` = none)."
+    fm_band::NTuple{2,Float64}
+    "Flicker PM level `h_1` in `s²`."
+    flicker_pm::Float64
+    "Markov flicker PM time-constant band `(lo, hi)` in seconds (`(0, 0)` = none)."
+    pm_band::NTuple{2,Float64}
+    function ClockModel(tau0, R, q1, q2, q3, drift, flicker_fm=0.0, fm_band=(0.0, 0.0),
+                        flicker_pm=0.0, pm_band=(0.0, 0.0))
         tau0 > 0 || throw(ArgumentError("ClockModel: tau0 must be positive, got $tau0"))
         min(R, q1, q2, q3, flicker_fm, flicker_pm) >= 0 || throw(ArgumentError("ClockModel: noise levels must be ≥ 0"))
         drift || q3 == 0 || throw(ArgumentError("ClockModel: q3 > 0 needs drift = true"))
@@ -69,7 +91,8 @@ _pm_var(m::ClockModel) = m.flicker_pm * log(10) / (4π^2)
 
 function _markov_g(x::Float64) # 2x - 3 + 4e^-x - e^-2x, Taylor series for small x
     x > 0.05 && return 2x - 3 + 4exp(-x) - exp(-2x)
-    return x^3 * (2 / 3 + x * (-1 / 2 + x * (7 / 30 + x * (-1 / 12 + x * (31 / 1260 + x * (-1 / 160 + x * 127 / 90720))))))
+    t = 31 / 1260 + x * (-1 / 160 + x * 127 / 90720)
+    return x^3 * (2 / 3 + x * (-1 / 2 + x * (7 / 30 + x * (-1 / 12 + x * t))))
 end
 
 function _fm_q1(m::ClockModel) # white FM compensating flicker FM omitted by Markov states at tau0
@@ -124,13 +147,22 @@ function Base.show(io::IO, ::MIME"text/plain", m::ClockModel)
     for (name, h, taus) in (("FM", m.flicker_fm, _fm_taus(m)), ("PM", m.flicker_pm, _pm_taus(m)))
         h > 0 || continue
         @printf(io, "\n  flicker %s %.4g, ", name, h)
-        isempty(taus) ? print(io, "no states") : @printf(io, "%d Markov states, %.4g to %.4g s", length(taus), first(taus), last(taus))
+        isempty(taus) ? print(io, "no states") :
+            @printf(io, "%d Markov states, %.4g to %.4g s", length(taus), first(taus), last(taus))
     end
 end
 
 """
+    clock_model(fit::PowerLawFit; tau0=fit.tau0, tau_max=..., kw...) -> ClockModel
+    clock_model(fit::NoiseFit; tau0=fit.result.tau0, tau_max=..., kw...) -> ClockModel
+    clock_model(h::AbstractDict; tau0, drift=nothing, flicker=true, kw...) -> ClockModel
+
 Construct a [`ClockModel`](@ref) from a `PowerLawFit`, `NoiseFit`, or `Dict` of `h_α` coefficients.
-`flicker=true` keeps Markov flicker states; `flicker=false` drops flicker FM and folds flicker PM into `R`.
+
+- `tau0`: sample interval in s (inferred from `fit` when omitted).
+- `tau_max`: upper horizon in s for Markov flicker bands.
+- `drift=nothing`: include a drift state (default `q3 > 0`).
+- `flicker=true`: keep Markov flicker states (`false` drops flicker FM and folds flicker PM into `R`).
 """
 function clock_model(fit::PowerLawFit; tau0::Real=fit.tau0, tau_max::Real=_fit_tau_max(fit), kw...)
     isfinite(fit.tau0) || throw(ArgumentError(
@@ -193,7 +225,9 @@ function _powerlaw_h(m::ClockModel)
 end
 
 """
-State transition matrix `Φ(δ)` `(n, n)` propagating `ClockModel` state over step `δ` [s].
+    state_transition(m::ClockModel, delta) -> Matrix{Float64}
+
+State transition matrix `Φ(δ)` of shape `(n, n)` propagating `ClockModel` over step `delta` in s.
 """
 function state_transition(m::ClockModel, delta::Real)
     np, n = _npoly(m), _nstates(m)
@@ -215,7 +249,9 @@ function state_transition(m::ClockModel, delta::Real)
 end
 
 """
-Process noise covariance `Q(δ)` `(n, n)` accumulated by `ClockModel` over step `δ` [s].
+    process_noise(m::ClockModel, delta) -> Matrix{Float64}
+
+Process noise covariance `Q(δ)` of shape `(n, n)` accumulated by `ClockModel` over step `delta` in s.
 """
 function process_noise(m::ClockModel, delta::Real)
     (; q2, q3) = m

@@ -1,13 +1,17 @@
-# Clock frequency steering: pole-placement/LQG gains (Matsakis 2019–2020), record replay, and steady-state Lyapunov analysis.
+# Clock frequency steering: pole-placement/LQG gains (Matsakis 2019–2020), replay, and Lyapunov analysis.
 
 """
-Steering loop gains applied every `interval` [s]: `u = -(phase * p̂ + frequency * ŷ + integral * Σp̂)`.
+Steering loop gains applied every `interval` in s: `u = -(phase * p̂ + frequency * ŷ + integral * Σp̂)`.
 """
 struct SteeringGains
-    phase::Float64     # phase gain g_P [1/s]
-    frequency::Float64 # frequency gain g_D [dimensionless]
-    integral::Float64  # integral gain g_I [1/s] (0 for 2-gain PD loop)
-    interval::Float64  # steering interval [s]
+    "Phase gain `g_P` in `1/s`."
+    phase::Float64
+    "Frequency gain `g_D` (dimensionless)."
+    frequency::Float64
+    "Integral gain `g_I` in `1/s` (`0` for a 2-gain PD loop)."
+    integral::Float64
+    "Steering interval in seconds."
+    interval::Float64
     function SteeringGains(phase, frequency, integral, interval)
         interval > 0 || throw(ArgumentError("SteeringGains: interval must be positive, got $interval"))
         return new(phase, frequency, integral, interval)
@@ -19,10 +23,16 @@ Base.show(io::IO, g::SteeringGains) =
           g.integral == 0 ? "" : ", integral=" * _show4g(g.integral) * " /s", ", every ", _show4g(g.interval), " s)")
 
 """
-Pole-placement steering gains: critically damped with time constant `T` [s] (`integral=true` for 3-pole PID), or arbitrary `poles` -> `SteeringGains`.
+    steering_gains(T, interval; integral=false) -> SteeringGains
+    steering_gains(poles, interval) -> SteeringGains
+
+Pole-placement steering gains: critically damped with time constant `T` in s, or arbitrary z-plane `poles`.
+
+- `integral=false`: place 3 poles (PID loop) instead of 2 (PD loop).
 """
 function steering_gains(T::Real, interval::Real; integral::Bool=false)
-    T > 0 && interval > 0 || throw(ArgumentError("steering_gains: T and interval must be positive, got $T and $interval"))
+    T > 0 && interval > 0 || throw(ArgumentError(
+        "steering_gains: T and interval must be positive, got $T and $interval"))
     return _gains_from(fill(complex(-expm1(-interval / T)), integral ? 3 : 2), interval)
 end
 
@@ -44,7 +54,13 @@ function _gains_from(w::Vector{ComplexF64}, interval::Real)
 end
 
 """
-LQG steering gains minimizing `Σ (phase * p² + frequency * f² + steer * u²)` (Koppang & Leland 1999) -> `SteeringGains`.
+    lqg_gains(interval; phase, frequency=0, steer) -> SteeringGains
+
+LQG steering gains minimizing `Σ (phase * p² + frequency * f² + steer * u²)` (Koppang & Leland 1999).
+
+- `phase`: positive weight on phase error squared.
+- `frequency=0`: nonnegative weight on frequency error squared.
+- `steer`: positive weight on frequency steer squared.
 """
 function lqg_gains(interval::Real; phase::Real, frequency::Real=0, steer::Real)
     interval > 0 && phase > 0 && frequency >= 0 && steer > 0 || throw(ArgumentError(
@@ -57,7 +73,9 @@ function lqg_gains(interval::Real; phase::Real, frequency::Real=0, steer::Real)
 end
 
 """
-Closed-loop poles, decay `time_constants` [s], ringing `frequencies` [Hz], and `stable` flag for `g::SteeringGains` -> `NamedTuple`.
+    steering_poles(g::SteeringGains) -> NamedTuple
+
+Closed-loop poles, decay `time_constants` in s, ringing `frequencies` in Hz, and `stable` flag.
 """
 function steering_poles(g::SteeringGains)
     tau = g.interval
@@ -91,23 +109,32 @@ function _steering_rows(m::ClockModel, tau::Float64)
 end
 
 """
-Replay output of [`steer`](@ref): `steered` `PhaseData`, applied `steers`, cumulative `correction`, and Kalman `phase`/`frequency` estimates.
+Replay output of [`steer`](@ref): `steered` `PhaseData`, applied `steers`, cumulative
+`correction`, and Kalman `phase`/`frequency` estimates.
 """
 struct SteeringResult
-    gains::SteeringGains        # steering loop gains
-    steered::PhaseData{Float64} # readings + cumulative steering phase [s]
-    steers::Vector{Float64}     # frequency steer at each sample
-    correction::Vector{Float64} # cumulative frequency correction
-    phase::Vector{Float64}      # Kalman estimate of steered phase [s]
-    frequency::Vector{Float64}  # Kalman estimate of steered frequency
+    "Steering loop gains."
+    gains::SteeringGains
+    "Steered phase record (readings plus cumulative steering phase) in seconds."
+    steered::PhaseData{Float64}
+    "Frequency steer applied at each sample."
+    steers::Vector{Float64}
+    "Cumulative frequency correction in force at each sample."
+    correction::Vector{Float64}
+    "Kalman estimate of steered phase in seconds."
+    phase::Vector{Float64}
+    "Kalman estimate of steered frequency."
+    frequency::Vector{Float64}
 end
 
 Base.show(io::IO, r::SteeringResult) =
     print(io, "SteeringResult(", length(r.steers), " samples, ", r.gains, ")")
 
 """
-Replay `data::PhaseData` through a Kalman-estimated steering loop (`m::ClockModel`, `g::SteeringGains`) -> `SteeringResult`.
-`g.interval` must be an integer multiple of `m.tau0`; `NaN` gaps are predicted across by the filter.
+    steer(data::PhaseData, m::ClockModel, g::SteeringGains) -> SteeringResult
+
+Replay `data` through a Kalman-estimated steering loop (`g.interval` must be an integer
+multiple of `m.tau0`; `NaN` gaps are predicted across by the filter).
 """
 function steer(data::PhaseData, m::ClockModel, g::SteeringGains)
     tau0 = m.tau0
@@ -139,15 +166,22 @@ end
 steer(::FrequencyData, ::ClockModel, ::SteeringGains) = _needs_phase("steer")
 
 """
-Steady-state steering prediction from `steer(model, g)`: RMS `phase` [s], `frequency`, `steers`, and `adev` at `tau` [s].
+Steady-state steering prediction from `steer(model, g)`: RMS `phase` in s, `frequency`,
+`steers`, and `adev` at `tau` in s.
 """
 struct SteeringPrediction
-    gains::SteeringGains  # steering loop gains
-    phase::Float64        # RMS steered phase error [s]
-    frequency::Float64    # RMS steered frequency error (excluding white FM)
-    steers::Float64       # RMS frequency steer
-    tau::Vector{Float64}  # averaging times [s]
-    adev::Vector{Float64} # steered clock ADEV at tau
+    "Steering loop gains."
+    gains::SteeringGains
+    "RMS steered phase error in seconds."
+    phase::Float64
+    "RMS steered frequency error (excluding white FM)."
+    frequency::Float64
+    "RMS frequency steer."
+    steers::Float64
+    "Averaging times `τ` in seconds."
+    tau::Vector{Float64}
+    "Steered clock ADEV at `tau`."
+    adev::Vector{Float64}
 end
 
 Base.show(io::IO, p::SteeringPrediction) =
@@ -202,7 +236,8 @@ function _steady_filter(m::ClockModel)
     d = fill(sigma / tau, n)
     d[1] = sigma
     d[n-length(_pm_taus(m))+1:n] .= sigma
-    P = _riccati(Matrix(((Phi .* d') ./ d)'), (h .* d) * (h .* d)' ./ max(R, 1e-12 * Q[1, 1]), Q ./ (d * d')) .* (d * d')
+    P = _riccati(Matrix(((Phi .* d') ./ d)'), (h .* d) * (h .* d)' ./ max(R, 1e-12 * Q[1, 1]),
+                 Q ./ (d * d')) .* (d * d')
     S = dot(h, P, h) + R
     K = P * h ./ S
     m.q2 == 0 && (K[2] = 0.0)
@@ -210,12 +245,19 @@ function _steady_filter(m::ClockModel)
 end
 
 """
-Analytical steady-state performance of steering loop `g` on `m::ClockModel` (for `g.interval == m.tau0`, `q3 == 0`) -> `SteeringPrediction`.
+    steer(m::ClockModel, g::SteeringGains; tau=nothing, readings=false) -> SteeringPrediction
+
+Analytical steady-state performance of steering loop `g` on `m` (for `g.interval == m.tau0`, `q3 == 0`).
+
+- `tau=nothing`: averaging times in s (default octave grid up to 32× longest time constant).
+- `readings=false`: include measurement noise `R` in predicted phase RMS and ADEV.
 """
-function steer(m::ClockModel, g::SteeringGains; tau::Union{AbstractVector{<:Real},Nothing}=nothing, readings::Bool=false)
+function steer(m::ClockModel, g::SteeringGains; tau::Union{AbstractVector{<:Real},Nothing}=nothing,
+               readings::Bool=false)
     tau0 = m.tau0
     isapprox(g.interval, tau0; rtol=1e-9) || throw(ArgumentError(
-        "steer: the steady state is worked out for a steer at every sample; the gains' interval is $(g.interval) s and tau0 is $tau0 s"))
+        "steer: the steady state is worked out for a steer at every sample; " *
+        "the gains' interval is $(g.interval) s and tau0 is $tau0 s"))
     m.q3 == 0 || throw(ArgumentError("steer: random-run FM (q3 > 0) has no steady state"))
     poles = steering_poles(g)
     poles.stable || throw(ArgumentError("steer: these gains are unstable; there is no steady state"))
@@ -255,13 +297,20 @@ function steer(m::ClockModel, g::SteeringGains; tau::Union{AbstractVector{<:Real
     cy[xs], cy[es] = y, y
     cu[xs] = -gx
     o == 1 && (cu[1] = -g.integral)
-    ms = tau === nothing ? _grid(Octave, ceil(Int, 32 * maximum(poles.time_constants) / tau0)) :
-         [(k = round(Int, t / tau0); k >= 1 && isapprox(k * tau0, t; rtol=1e-9) ? k :
-           throw(ArgumentError("steer: tau = $t is not a whole multiple of tau0 = $tau0"))) for t in tau]
+    ms = if tau === nothing
+        _grid(Octave, ceil(Int, 32 * maximum(poles.time_constants) / tau0))
+    else
+        map(tau) do t
+            k = round(Int, t / tau0)
+            k >= 1 && isapprox(k * tau0, t; rtol=1e-9) && return k
+            throw(ArgumentError("steer: tau = $t is not a whole multiple of tau0 = $tau0"))
+        end
+    end
     sigma_y = map(ms) do j
         D, Wj = _steps(M, W0, j)
         r1, r2 = (D * D)' * cp, (D - I)' * cp
-        sqrt(max((dot(r1, Sigma, r1) + dot(r2, Wj, r2) + dot(cp, Wj, cp)) / 2 + 3Rz + dot(D' * cp, (D - 2I) * bv), 0.0)) / (j * tau0)
+        v = (dot(r1, Sigma, r1) + dot(r2, Wj, r2) + dot(cp, Wj, cp)) / 2 + 3Rz + dot(D' * cp, (D - 2I) * bv)
+        sqrt(max(v, 0.0)) / (j * tau0)
     end
     return SteeringPrediction(g, sqrt(dot(cp, Sigma, cp) + Rz), sqrt(dot(cy, Sigma, cy)),
                               sqrt(dot(cu, Sigma, cu)), ms .* tau0, sigma_y)

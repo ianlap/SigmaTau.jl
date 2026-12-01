@@ -1,6 +1,8 @@
 # Multi-estimator stability suite runner.
 
 """
+    DEFAULT_DEVIATIONS
+
 Default estimators run by [`stability`](@ref): `(:adev, :mdev, :hdev, :mhdev)`.
 """
 const DEFAULT_DEVIATIONS = (:adev, :mdev, :hdev, :mhdev)
@@ -26,7 +28,20 @@ function _stability(data, N::Int, kind::Symbol, tau0::Float64;
 end
 
 """
-Run multiple estimators `devs` on `PhaseData` or `FrequencyData` over grid/factors `m` -> `StabilitySuite`.
+    stability(data::PhaseData; devs=DEFAULT_DEVIATIONS, m=Octave, ci=true,
+              confidence=DEFAULT_CONFIDENCE, correct_bias=true, remove_drift=true,
+              noise=:auto) -> StabilitySuite
+    stability(data::FrequencyData; kwargs...) -> StabilitySuite
+
+Run multiple estimators on `data` through [`deviation`](@ref) and return a [`StabilitySuite`](@ref).
+
+- `devs=DEFAULT_DEVIATIONS`: estimators to run (`Symbol`, `AbstractString`, or collection from [`estimators`](@ref)).
+- `m=Octave`: [`TauMode`](@ref) grid (cut per estimator) or explicit integer vector of averaging factors.
+- `ci=true`: compute confidence intervals.
+- `confidence=DEFAULT_CONFIDENCE`: confidence level for intervals.
+- `correct_bias=true`: bias correction for total estimators and `:theo1`.
+- `remove_drift=true`: linear drift removal for the Hadamard family.
+- `noise=:auto`: noise type for EDF and confidence intervals.
 """
 stability(data::PhaseData; kwargs...) = _stability(data, length(data.x), :phase, data.tau0; kwargs...)
 stability(data::FrequencyData; kwargs...) = _stability(data, length(data.y) + 1, :frequency, data.tau0; kwargs...)

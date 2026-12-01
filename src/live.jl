@@ -1,21 +1,39 @@
 # Live measurement sources (SimulatedSource, InstrumentSource) and multi-deviation LiveStability wrapper.
 
 """
-Read the next scalar sample from a live source -> `Float64` (`NaN` at end of stream).
+    read_reading(src) -> Float64
+
+Read the next scalar reading from a live source (`SimulatedSource`, `InstrumentSource`, or custom
+source), returning `NaN` once the stream has ended.
 """
 function read_reading end
 
 """
-Simulated live phase source (`white_pm` [s], `white_fm`, `rw_fm` at interval `tau0` [s]) for `read_reading`.
+    SimulatedSource(; white_pm=0.0, white_fm=1e-12, rw_fm=0.0, tau0=1.0, rng=nothing)
+
+Simulated live phase source returning phase samples in s via [`read_reading`](@ref).
+
+- `white_pm=0.0`: white PM standard deviation per sample in s.
+- `white_fm=1e-12`: white FM standard deviation (fractional frequency per sample).
+- `rw_fm=0.0`: random-walk FM frequency step standard deviation per sample.
+- `tau0=1.0`: sample interval in s.
+- `rng=nothing`: optional `AbstractRNG` for a reproducible stream.
 """
 mutable struct SimulatedSource{R}
-    const white_pm::Float64 # phase noise std [s]
-    const white_fm::Float64 # white FM std
-    const rw_fm::Float64    # random-walk FM step std
-    const tau0::Float64     # sample interval [s]
-    const rng::R            # RNG or nothing (default RNG)
-    x::Float64              # integrated phase [s]
-    y_rw::Float64           # random-walk frequency
+    "White PM standard deviation in s."
+    const white_pm::Float64
+    "White FM standard deviation (fractional frequency)."
+    const white_fm::Float64
+    "Random-walk FM step standard deviation."
+    const rw_fm::Float64
+    "Sample interval in s."
+    const tau0::Float64
+    "Random number generator, or `nothing` for the default RNG."
+    const rng::R
+    "Integrated phase in s."
+    x::Float64
+    "Random-walk fractional frequency."
+    y_rw::Float64
 end
 
 function SimulatedSource(; white_pm::Real=0.0, white_fm::Real=1e-12, rw_fm::Real=0.0,
@@ -36,11 +54,18 @@ function read_reading(s::SimulatedSource)
 end
 
 """
-Line-oriented instrument reader over any `IO` (optional SCPI `query`); throws on non-numeric tokens or SCPI `9.91E+37`.
+    InstrumentSource(io::IO; query="")
+
+Line-oriented instrument reader over any `IO` (network socket, serial port, pipe, or file) for
+[`read_reading`](@ref); throws on non-numeric tokens or SCPI `9.91E+37` (missed gate).
+
+- `query=""`: optional SCPI query written before each line is read.
 """
 struct InstrumentSource{T<:IO}
-    io::T         # instrument stream (serial, TCP, pipe)
-    query::String # optional SCPI query sent before each read
+    "Instrument stream (serial, TCP socket, pipe, or file)."
+    io::T
+    "Optional SCPI query sent before each read."
+    query::String
 end
 InstrumentSource(io::IO; query::AbstractString="") = InstrumentSource(io, String(query))
 
@@ -62,20 +87,35 @@ function read_reading(s::InstrumentSource)
 end
 
 """
-Multi-estimator live accumulator (`devs` ⊆ `:adev`, `:mdev`, `:hdev`, `:mhdev`) accepting `:phase`, `:frequency`, or `:hz` readings.
+    LiveStability(devs, tau0, m_values; quantity=:phase, nominal=NaN)
+
+Multi-estimator live accumulator running one [`StreamingStability`](@ref) per name in `devs`
+(subset of `:adev`, `:mdev`, `:hdev`, `:mhdev`), fed via `push!(live, reading)`.
+
+- `quantity=:phase`: input units — `:phase` (time error in s), `:frequency` (fractional frequency,
+  integrated to phase), or `:hz` (frequency in Hz, converted against `nominal`).
+- `nominal=NaN`: nominal frequency in Hz for `:hz`; defaults to the first reading rounded to 4
+  significant digits.
 """
 mutable struct LiveStability
-    const accs::Vector{StreamingStability} # per-deviation streaming accumulators
-    const quantity::Symbol # :phase, :frequency, or :hz
-    const tau0::Float64    # sample interval [s]
-    nominal::Float64       # nominal frequency [Hz] for :hz
-    x::Float64             # integrated phase [s]
-    readings::Int          # reading count
+    "Per-deviation streaming accumulators."
+    const accs::Vector{StreamingStability}
+    "Reading quantity (`:phase`, `:frequency`, or `:hz`)."
+    const quantity::Symbol
+    "Sample interval in s."
+    const tau0::Float64
+    "Nominal frequency in Hz for `:hz`."
+    nominal::Float64
+    "Integrated phase in s."
+    x::Float64
+    "Number of readings received."
+    readings::Int
 end
 
 function LiveStability(devs::AbstractVector{Symbol}, tau0::Real, m_values::AbstractVector{<:Integer};
                        quantity::Symbol=:phase, nominal::Real=NaN)
-    quantity in (:phase, :frequency, :hz) || throw(ArgumentError("LiveStability: quantity must be :phase, :frequency or :hz"))
+    quantity in (:phase, :frequency, :hz) ||
+        throw(ArgumentError("LiveStability: quantity must be :phase, :frequency or :hz"))
     isempty(devs) && throw(ArgumentError("LiveStability: devs must be non-empty"))
     accs = StreamingStability[StreamingStability(d, tau0, m_values) for d in devs]
     return LiveStability(accs, quantity, Float64(tau0), Float64(nominal), 0.0, 0)

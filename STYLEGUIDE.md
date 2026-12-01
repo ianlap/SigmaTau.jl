@@ -32,14 +32,12 @@ Follow the Official Julia Style Guide and [Software Sustainability Institute rea
 
 ## 3. Docstrings & Comments
 
-- **Short docstrings (1–4 lines max)** directly above each public or non-trivial function/type stating only:
-  1. The formula, definition, or algorithm in one line.
-  2. Input -> output shapes, types, and physical units (e.g., `x (N,) [s] -> StabilityResult`).
-  3. Key contracts or edge cases (`NaN`/gap handling, domain requirements, boundary behavior).
-- Do **not** write multi-section `# Arguments` / `# Returns` / `# Examples` walls or per-field docstrings in `src/`; put tutorials, derivations, and reference prose in `docs/`.
-- Omit docstrings on trivial 1–3 line internal helpers.
-- **Short inline trailing comments only:** Explain non-obvious math, tuple layouts, magic constants, or index arithmetic with a brief trailing `# ...` comment on the same line (e.g., `# no bad sample in [t, t+3m]`). Do not add narrative block comments above code that is already self-explanatory.
-- Document struct fields with short trailing `# ...` comments on each field line.
+- **Exported functions:** Open with the call signature and return type on an indented line (`f(args; kw=...) -> T`), followed by a one-line summary, then one short bullet per keyword (`name=default`: effect). Put extended derivations, tutorials, and examples in `docs/`.
+- **Exported structs:** Document each field with a `"..."` field docstring on the line above it so `?Type` displays them.
+- **Internal helpers:** Keep docstrings to 1–4 lines (formula, input -> output shapes/units, key contracts), and omit docstrings on trivial 1–3 line helpers. Internal struct fields may use short trailing `# ...` comments.
+- **Units in docstrings:** Write units in backticks (`` `[s]` ``) or in words (`in s`), never a bare `[unit]` followed by `(` (Julia Markdown parses `[unit] (...)` as a link).
+- **Citations:** Cite sources next to the claim they support as `[Author (year), Eq./Table](@cite key)`.
+- **Inline comments:** Explain non-obvious math, paper equations/tables, tuple layouts, magic constants, or index arithmetic with a brief trailing `# ...` comment on the same line (e.g., `# Greenhall & Riley (2003) Eq. (10)`). Do not add narrative block comments above self-explanatory code.
 
 ## 4. Control Flow & Idiomatic Julia
 

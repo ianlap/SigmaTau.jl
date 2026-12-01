@@ -17,6 +17,8 @@ end
 
 Indices where `|y - median(y)| > nsigma * MAD / 0.6745` (`NaN`-safe; empty when MAD is 0).
 On `PhaseData`, tests first differences and flags sample `i + 1` where the jump lands.
+
+- `nsigma=5`: MAD threshold multiplier (`> 0`).
 """
 function find_outliers(data::FrequencyData; nsigma::Real=5)
     nsigma > 0 || throw(ArgumentError("find_outliers: nsigma must be positive, got $nsigma"))
@@ -29,8 +31,12 @@ function find_outliers(data::PhaseData; nsigma::Real=5)
 end
 
 """
+    remove_outliers(data; nsigma=5) -> typeof(data)
+
 Copy of `data` with MAD outliers replaced via [`fillgaps`](@ref); original `NaN` gaps are preserved.
 `PhaseData` is cleaned in frequency space and re-integrated to remove phase steps cleanly.
+
+- `nsigma=5`: MAD threshold multiplier (`> 0`).
 """
 function remove_outliers(data::PhaseData; nsigma::Real=5)
     idx = find_outliers(data; nsigma=nsigma)

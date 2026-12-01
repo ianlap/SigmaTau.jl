@@ -26,8 +26,8 @@ else:
     os.environ.setdefault("PYTHON_JULIACALL_HANDLE_SIGNALS", "yes")
     os.environ.setdefault("PYTHON_JULIACALL_THREADS", "auto")
 
-import juliacall
-from juliacall import JuliaError
+import juliacall  # noqa: E402
+from juliacall import JuliaError  # noqa: E402
 
 jl = juliacall.newmodule("SigmaTauPy") # private namespace keeps SigmaTau exports out of Main
 jl.seval("using SigmaTau")

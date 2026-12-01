@@ -3,18 +3,29 @@
 const _STREAMING_LAG = Dict{Symbol,Int}(:adev => 2, :mdev => 3, :hdev => 3, :mhdev => 4) # lag depth in units of m
 
 """
-Streaming accumulator for `:adev`, `:mdev`, `:hdev`, or `:mhdev` at `tau0` [s] and `m_values`.
-Feed finite phase samples via `push!`/`append!`; read exact running `StabilityResult` via [`snapshot`](@ref).
+    StreamingStability(dev::Symbol, tau0::Real, m_values::AbstractVector{<:Integer})
+
+O(1)-per-sample streaming accumulator for `:adev`, `:mdev`, `:hdev`, or `:mhdev` at sample interval
+`tau0` in s and averaging factors `m_values`. Feed finite phase samples via `push!` or `append!`
+and read the exact running [`StabilityResult`](@ref) via [`snapshot`](@ref).
 """
 mutable struct StreamingStability
-    const dev::Symbol            # :adev, :mdev, :hdev, or :mhdev
-    const tau0::Float64          # sample interval [s]
-    const m_values::Vector{Int}  # averaging factors m
-    const buf::Vector{Float64}   # ring buffer of length cap; sample t at mod1(t, cap)
-    const cap::Int               # ring buffer capacity
-    const sumsq::Vector{Float64} # running Σ d² or Σ S_i(m)² per m
-    const inner::Vector{Float64} # sliding inner sum S_i(m) (modified family)
-    count::Int                   # samples pushed so far
+    "Estimator name (`:adev`, `:mdev`, `:hdev`, or `:mhdev`)."
+    const dev::Symbol
+    "Sample interval in s."
+    const tau0::Float64
+    "Averaging factors `m`."
+    const m_values::Vector{Int}
+    "Ring buffer of length `cap`; sample `t` lives at `mod1(t, cap)`."
+    const buf::Vector{Float64}
+    "Ring buffer capacity."
+    const cap::Int
+    "Per-`m` running sum: `Σ d²` (`:adev`/`:hdev`) or `Σ S_i(m)²` (`:mdev`/`:mhdev`)."
+    const sumsq::Vector{Float64}
+    "Per-`m` sliding inner sum `S_i(m)` (modified family only)."
+    const inner::Vector{Float64}
+    "Total samples pushed so far."
+    count::Int
 
     function StreamingStability(dev::Symbol, tau0::Real, m_values::AbstractVector{<:Integer})
         haskey(_STREAMING_LAG, dev) || throw(ArgumentError(
@@ -22,7 +33,8 @@ mutable struct StreamingStability
             "(totals and Thêo re-read the whole record and cannot stream), got :$dev"))
         tau0 > 0 || throw(ArgumentError("StreamingStability: tau0 must be positive, got $tau0"))
         isempty(m_values) && throw(ArgumentError("StreamingStability: m_values must be non-empty"))
-        all(>=(1), m_values) || throw(ArgumentError("StreamingStability: every m must be ≥ 1, got $(minimum(m_values))"))
+        all(>=(1), m_values) || throw(ArgumentError(
+            "StreamingStability: every m must be ≥ 1, got $(minimum(m_values))"))
         ms = Vector{Int}(m_values)
         cap = _STREAMING_LAG[dev] * maximum(ms) + 1
         return new(dev, Float64(tau0), ms, zeros(Float64, cap), cap,
@@ -33,7 +45,9 @@ end
 @inline _ring_get(buf::Vector{Float64}, cap::Int, idx::Int) = @inbounds buf[mod1(idx, cap)]
 
 """
-Push one finite phase sample `x_next` [s] into `acc::StreamingStability` -> `acc`.
+    push!(acc::StreamingStability, x_next::Real) -> StreamingStability
+
+Push one finite phase sample `x_next` in s into `acc` and update every averaging factor.
 """
 function Base.push!(acc::StreamingStability, x_next::Real)
     isfinite(x_next) || throw(ArgumentError("StreamingStability: samples must be finite, got $x_next"))
@@ -87,7 +101,9 @@ function Base.push!(acc::StreamingStability, x_next::Real)
 end
 
 """
-Push a vector of finite phase samples `xs` [s] into `acc::StreamingStability` in order -> `acc`.
+    append!(acc::StreamingStability, xs::AbstractVector{<:Real}) -> StreamingStability
+
+Push finite phase samples `xs` in s into `acc` in order.
 """
 function Base.append!(acc::StreamingStability, xs::AbstractVector{<:Real})
     for v in xs
@@ -97,7 +113,11 @@ function Base.append!(acc::StreamingStability, xs::AbstractVector{<:Real})
 end
 
 """
-Current stability estimate from `StreamingStability` (`StabilityResult`) or `LiveStability` (`Vector{StabilityResult}`); no CI/EDF.
+    snapshot(acc::StreamingStability) -> StabilityResult
+    snapshot(live::LiveStability) -> Vector{StabilityResult}
+
+Current stability estimate over all samples received so far (`dev` is `NaN` with fewer than two
+terms; carries no noise type, EDF, or confidence interval).
 """
 function snapshot(acc::StreamingStability)
     ms, t, tau0, dev = acc.m_values, acc.count, acc.tau0, acc.dev
@@ -125,7 +145,10 @@ function snapshot(acc::StreamingStability)
 end
 
 """
-Number of samples received by a `StreamingStability` or `LiveStability` accumulator.
+    nsamples(acc::StreamingStability) -> Int
+    nsamples(live::LiveStability) -> Int
+
+Number of samples or readings received by the accumulator.
 """
 nsamples(acc::StreamingStability) = acc.count
 

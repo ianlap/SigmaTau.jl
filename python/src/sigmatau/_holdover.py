@@ -36,7 +36,9 @@ class HoldoverResult:
 
 @dataclass(frozen=True)
 class HoldoverPrediction:
-    """Analytical power-law holdover prediction: `sigma` [s], `quantile` [s], and variance `budget` [s^2]."""
+    """Analytical power-law holdover prediction: `sigma` [s], `quantile` [s], and variance `budget`
+    [s^2].
+    """
 
     tau: np.ndarray      # holdover times [s]
     sigma: np.ndarray    # predicted error std [s]
@@ -67,7 +69,8 @@ def holdover(
     confidence: float = 0.95,
 ) -> HoldoverResult | HoldoverPrediction:
     """Empirical holdover on `PhaseData` (sliding LSQ or Kalman with `model`) -> `HoldoverResult`,
-    or analytical prediction from a `PowerLawFit`/`NoiseFit`/`ClockModel`/mapping -> `HoldoverPrediction`.
+    or analytical prediction from a `PowerLawFit`/`NoiseFit`/`ClockModel`/mapping ->
+    `HoldoverPrediction`.
     """
     reject_frequency_record(data, "holdover")
     kw: dict[str, Any] = {"confidence": float(confidence)}

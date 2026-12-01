@@ -13,8 +13,10 @@ _append = jl.seval("append!")
 
 
 class StreamingStability:
-    """Online accumulator for `"adev"`, `"mdev"`, `"hdev"`, or `"mhdev"` at `tau0` [s] and `m_values`.
-    Feed finite phase samples [s] with `push`/`extend`; read running `StabilityResult` via `snapshot`.
+    """Online accumulator for `"adev"`, `"mdev"`, `"hdev"`, or `"mhdev"` at `tau0` [s] and
+    `m_values`.
+    Feed finite phase samples [s] with `push`/`extend`; read running `StabilityResult` via
+    `snapshot`.
     """
 
     @_map_errors

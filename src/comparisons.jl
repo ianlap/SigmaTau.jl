@@ -1,14 +1,24 @@
 # Multi-clock phase comparison records, ensemble simulation, and per-clock model fitting.
 
 """
-Simultaneous phase readings `x` `(N, K)` [s] of `K >= 2` clocks against one reference at interval `tau0` [s].
+    ClockComparisons(x, tau0; names=..., reference="") -> ClockComparisons
+    ClockComparisons(records; names=..., reference="") -> ClockComparisons
+
+Simultaneous phase readings `x` `(N, K)` in s of `K >= 2` clocks against one reference at `tau0` in s.
 `cc[i]` returns `PhaseData` for clock `i`; `cc[i, j]` returns difference `clock i - clock j`.
+
+- `names`: unique clock names (default `["clock 1", ...]`).
+- `reference=""`: optional label for the common reference.
 """
 struct ClockComparisons
-    x::Matrix{Float64}    # phase readings (N, K) [s], NaN for missing
-    tau0::Float64         # sample interval [s]
-    names::Vector{String} # unique clock names
-    reference::String     # reference label
+    "Phase readings `(N, K)` in seconds (`NaN` marks missing samples)."
+    x::Matrix{Float64}
+    "Sample interval `τ₀` in seconds."
+    tau0::Float64
+    "Unique clock names."
+    names::Vector{String}
+    "Common reference label."
+    reference::String
     function ClockComparisons(x::AbstractMatrix{<:Real}, tau0::Real;
                               names::AbstractVector{<:AbstractString}=["clock $i" for i in 1:size(x, 2)],
                               reference::AbstractString="")
@@ -52,7 +62,12 @@ function Base.show(io::IO, ::MIME"text/plain", c::ClockComparisons)
 end
 
 """
-Simulate `N` samples of an ensemble of `ClockModel`s against clock `reference` (`0` = ideal) -> `(ClockComparisons, truth (N, 3, K))`.
+    simulate_ensemble(models, N; reference=1, rng=nothing) -> Tuple{ClockComparisons, Array{Float64,3}}
+
+Simulate `N` samples of an ensemble of `ClockModel`s against clock `reference`; returns `(cc, truth)`.
+
+- `reference=1`: index of the reference clock (`0` = ideal noiseless reference).
+- `rng=nothing`: optional random number generator.
 """
 function simulate_ensemble(models::AbstractVector{ClockModel}, N::Int; reference::Int=1, rng=nothing)
     k = length(models)
@@ -78,7 +93,13 @@ function simulate_ensemble(models::AbstractVector{ClockModel}, N::Int; reference
 end
 
 """
-Fit one [`ClockModel`](@ref) per clock from `cc::ClockComparisons` (`K >= 3`) via weighted Groslambert covariance + `powerlaw_fit`.
+    clock_models(cc::ClockComparisons; alphas=[2, 1, 0, -2], flicker=false) -> Vector{ClockModel}
+
+Fit one [`ClockModel`](@ref) per clock from `cc` (`K >= 3`) via weighted Groslambert covariance
+and [`powerlaw_fit`](@ref).
+
+- `alphas=[2, 1, 0, -2]`: integer power-law exponents `α` to fit.
+- `flicker=false`: include Markov flicker states (`α = 1, -1`) in the fitted models.
 """
 function clock_models(cc::ClockComparisons; alphas=[2, 1, 0, -2], flicker::Bool=false)
     k = size(cc.x, 2)

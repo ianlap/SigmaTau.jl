@@ -26,7 +26,9 @@ class MaskCheck(NamedTuple):
 
 @_map_errors
 def telecom_mask(mask: str, stat: str, tau: float | Sequence[float]) -> float | np.ndarray:
-    """Limit [s] of `mask` (`TELECOM_MASKS`) for `stat` (`"mtie"` or `"tdev"`) at `tau` [s] (`NaN` out of range)."""
+    """Limit [s] of `mask` (`TELECOM_MASKS`) for `stat` (`"mtie"` or `"tdev"`) at `tau` [s] (`NaN`
+    out of range).
+    """
     if np.ndim(tau) == 0:
         return float(jl.telecom_mask(jl.Symbol(mask), jl.Symbol(stat), float(tau)))
     return np_f64(jl.telecom_mask(jl.Symbol(mask), jl.Symbol(stat), to_jl_f64(tau)))

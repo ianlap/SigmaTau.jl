@@ -38,7 +38,10 @@ function _read_cols(path::AbstractString, header::Int, delim::Union{Char,Nothing
             r === nothing && break
             lineno += 1
             _blank_or_comment(l.buf, r) && continue
-            lineno <= header && (head = l.buf[r]; continue)
+            if lineno <= header
+                head = l.buf[r]
+                continue
+            end
             ncols < 0 && delim === nothing && (d = _auto_delim(path, l.buf, r))
             _fields!(fields, l.buf, r, d)
             if ncols < 0
@@ -151,7 +154,10 @@ function _time_grid(t::AbstractVector{<:Real})
     lo = minimum(dt)
     s, m = 0.0, 0
     for d in dt
-        d < 1.5 * lo && (s += d; m += 1)
+        if d < 1.5 * lo
+            s += d
+            m += 1
+        end
     end
     est = s / m
     for digits in 1:6 # prefer shortest round step consistent with timestamp scatter
@@ -168,7 +174,10 @@ function _time_grid(t::AbstractVector{<:Real})
     return isempty(slots) ? none : (slots, est)
 end
 
-_column_step(t::AbstractVector{<:Real}) = (s = _time_grid(t)[2]; isnan(s) ? _median_step(t) : s)
+function _column_step(t::AbstractVector{<:Real})
+    s = _time_grid(t)[2]
+    return isnan(s) ? _median_step(t) : s
+end
 
 function _gridded(t::Vector{Float64}, v::Vector{Float64}, do_fill::Bool, phase::Bool)
     s = _time_grid(t)[1]
@@ -223,7 +232,10 @@ function _scan_comment_header(path::AbstractString)
             leading = false
             lineno > 64 && break
             st = strip(line)
-            st == "# Header End" && (s32_end = lineno; break)
+            if st == "# Header End"
+                s32_end = lineno
+                break
+            end
             lineno == ncomment + bare + 1 && occursin(r"^(File|Date|Type|Points|Tau):"i, st) && (bare += 1)
             m = match(r"^Tau:\s*(\S+)"i, st)
             m === nothing || (s32_tau = something(tryparse(Float64, something(m.captures[1], "")), NaN))
@@ -278,8 +290,19 @@ function _ingest(path::AbstractString; tau0::Union{Real,Nothing}, time_col::Int,
 end
 
 """
-Read numeric text columns from `path` -> `PhaseData` [s] (streaming, 2 columns kept).
-Infers `tau0` from kwarg > `# tau0:` / Stable32 header > time column; missing timestamps become `NaN` (or filled if `fillgaps=true`).
+    read_phase(path; tau0=nothing, time_col=1, value_col=2, header=0, delim=nothing,
+               scaling=1.0, detrend=:none, fillgaps=false) -> PhaseData
+
+Read numeric text columns from `path` as phase in s (streaming, 2 columns kept).
+Infers `tau0` from kwarg > `# tau0:` / Stable32 header > time column; missing timestamps become `NaN`.
+
+- `tau0=nothing`: sample interval in s (inferred when omitted).
+- `time_col=1`, `value_col=2`: 1-based column indices (`time_col=0` for single-column files).
+- `header=0`: non-comment header lines to skip.
+- `delim=nothing`: column delimiter `Char` (auto-detected when `nothing`).
+- `scaling=1.0`: multiplier converting file readings to seconds.
+- `detrend=:none`: trend removal (`:none`, `:mean`, `:endpoint`, `:linear`, `:quadratic`).
+- `fillgaps=false`: fill missing samples via [`fillgaps`](@ref).
 """
 function read_phase(path::AbstractString; tau0::Union{Real,Nothing}=nothing, time_col::Int=1,
                     value_col::Int=2, header::Int=0, delim::Union{Char,Nothing}=nothing,
@@ -295,8 +318,11 @@ function read_phase(path::AbstractString; tau0::Union{Real,Nothing}=nothing, tim
 end
 
 """
-Read numeric text columns from `path` -> `FrequencyData` [dimensionless].
-Uses the same header, timestamp gridding, scaling, detrending, and gap-filling rules as [`read_phase`](@ref).
+    read_frequency(path; tau0=nothing, time_col=1, value_col=2, header=0, delim=nothing,
+                   scaling=1.0, detrend=:none, fillgaps=false) -> FrequencyData
+
+Read numeric text columns from `path` as fractional frequency.
+Uses the same header, timestamp gridding, scaling, detrending, and gap-filling keywords as [`read_phase`](@ref).
 """
 function read_frequency(path::AbstractString; tau0::Union{Real,Nothing}=nothing, time_col::Int=1,
                         value_col::Int=2, header::Int=0, delim::Union{Char,Nothing}=nothing,

@@ -64,7 +64,11 @@ function _gap_prefix(g::_GapRecord)
     si = sx = sii = six = 0.0
     @inbounds for i in 1:N
         _point_ok(g, i) || continue
-        n += 1; si += i; sx += x[i]; sii += Float64(i)^2; six += i * x[i]
+        n += 1
+        si += i
+        sx += x[i]
+        sii += Float64(i)^2
+        six += i * x[i]
     end
     denom = n * sii - si^2
     slope = denom > 0 ? (n * six - si * sx) / denom : 0.0
@@ -149,12 +153,20 @@ function _mtie_window_max(x::Vector{Float64}, measured::Vector{Bool}, lo::Int, h
     h1 = h2 = 1
     t1 = t2 = 0
     for j in lo:hi
-        while h1 <= t1 && maxq[h1] < j - m; h1 += 1; end
-        while h2 <= t2 && minq[h2] < j - m; h2 += 1; end
+        while h1 <= t1 && maxq[h1] < j - m
+            h1 += 1
+        end
+        while h2 <= t2 && minq[h2] < j - m
+            h2 += 1
+        end
         if measured[j]
-            while h1 <= t1 && x[maxq[t1]] <= x[j]; t1 -= 1; end
+            while h1 <= t1 && x[maxq[t1]] <= x[j]
+                t1 -= 1
+            end
             maxq[t1 += 1] = j
-            while h2 <= t2 && x[minq[t2]] >= x[j]; t2 -= 1; end
+            while h2 <= t2 && x[minq[t2]] >= x[j]
+                t2 -= 1
+            end
             minq[t2 += 1] = j
         end
         j - lo >= m && h1 <= t1 && (best = max(best, x[maxq[h1]] - x[minq[h2]]))

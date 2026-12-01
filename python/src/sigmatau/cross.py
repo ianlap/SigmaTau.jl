@@ -20,7 +20,9 @@ def cross_psd_y(
     noverlap: int | None = None,
     taper: str = "hann",
 ) -> CrossSpectralResult:
-    """Real part of Welch fractional-frequency cross-PSD `Re(S_y,ab(f))` [1/Hz] (gap-free, equal length/tau0)."""
+    """Real part of Welch fractional-frequency cross-PSD `Re(S_y,ab(f))` [1/Hz] (gap-free, equal
+    length/tau0).
+    """
     return cross_spectral_from_jl(
         jl.cross_psd_y(to_jl_data(a), to_jl_data(b), **_welch_kwargs(nperseg, noverlap, taper))
     )
@@ -35,7 +37,9 @@ def cross_psd_x(
     noverlap: int | None = None,
     taper: str = "hann",
 ) -> CrossSpectralResult:
-    """Real part of Welch phase cross-PSD `Re(S_x,ab(f))` [s^2/Hz] (`NaN` at DC; gap-free, equal length/tau0)."""
+    """Real part of Welch phase cross-PSD `Re(S_x,ab(f))` [s^2/Hz] (`NaN` at DC; gap-free, equal
+    length/tau0).
+    """
     return cross_spectral_from_jl(
         jl.cross_psd_x(to_jl_data(a), to_jl_data(b), **_welch_kwargs(nperseg, noverlap, taper))
     )
@@ -47,7 +51,9 @@ def cross_adev(
     b: PhaseData | FrequencyData,
     m: TauMode | Sequence[int] = Octave,
 ) -> CrossStabilityResult:
-    """Cross Allan variance (Groslambert covariance) of simultaneous records `a`, `b` (gap-free) -> `CrossStabilityResult`."""
+    """Cross Allan variance (Groslambert covariance) of simultaneous records `a`, `b` (gap-free) ->
+    `CrossStabilityResult`.
+    """
     return cross_stability_from_jl(jl.cross_adev(to_jl_data(a), to_jl_data(b), resolve_m(m)))
 
 

@@ -1,20 +1,31 @@
 # Two-channel cross-spectrum (Welch) and cross Allan variance (Groslambert covariance).
 
 """
-Two-channel Welch cross-PSD result from `cross_psd_y` or `cross_psd_x`.
-`psd` is `Re(S_ab)` (common noise); `floor = sqrt(S_aa * S_bb / K_ind)` is the uncorrelated residual.
+Two-channel Welch cross-PSD result from [`cross_psd_y`](@ref) or [`cross_psd_x`](@ref).
+`psd` is `Re(S_ab)` (common noise); `floor = sqrt(S_aa * S_bb / K_ind)` is the uncorrelated residual
+with effective averages from [Welch (1967), p. 71](@cite welch-1967-psd).
 """
 struct CrossSpectralResult
-    spectral_type::Symbol  # :Sy [1/Hz] or :Sx [s^2/Hz]
-    freq::Vector{Float64}  # Fourier frequencies [Hz]
-    psd::Vector{Float64}   # real part of cross-PSD
-    floor::Vector{Float64} # uncorrelated residual floor sqrt(Saa*Sbb/K)
-    psd_a::Vector{Float64} # channel a auto-PSD
-    psd_b::Vector{Float64} # channel b auto-PSD
-    nseg::Int              # number of Welch segments
-    nperseg::Int           # segment length [samples]
-    noverlap::Int          # segment overlap [samples]
-    taper::Symbol          # :hann, :hamming, or :rectangular
+    "Spectral quantity (`:Sy` in `1/Hz` or `:Sx` in `s²/Hz`)."
+    spectral_type::Symbol
+    "Fourier frequencies in Hz."
+    freq::Vector{Float64}
+    "Real part of the cross-PSD `Re(S_ab)`."
+    psd::Vector{Float64}
+    "Uncorrelated residual floor `sqrt(S_aa * S_bb / K_ind)`."
+    floor::Vector{Float64}
+    "Channel `a` auto-PSD."
+    psd_a::Vector{Float64}
+    "Channel `b` auto-PSD."
+    psd_b::Vector{Float64}
+    "Number of Welch segments."
+    nseg::Int
+    "Welch segment length in samples."
+    nperseg::Int
+    "Segment overlap in samples."
+    noverlap::Int
+    "Window taper (`:hann`, `:hamming`, or `:rectangular`)."
+    taper::Symbol
 end
 
 Base.show(io::IO, r::CrossSpectralResult) =
@@ -27,7 +38,8 @@ function _cross_pair(a::AbstractTimingData, b::AbstractTimingData; gaps::Bool=fa
     gaps || (any(isnan, _samples(a)) || any(isnan, _samples(b))) &&
         throw(ArgumentError("cross: the records have gaps (NaN); fill them first with fillgaps"))
     a.tau0 == b.tau0 || throw(ArgumentError("cross: the channels have different τ₀ ($(a.tau0) vs $(b.tau0))"))
-    length(a) == length(b) || throw(ArgumentError("cross: the channels differ in length ($(length(a)) vs $(length(b)))"))
+    length(a) == length(b) || throw(ArgumentError(
+        "cross: the channels differ in length ($(length(a)) vs $(length(b)))"))
 end
 
 function _cross_psd(kind::Symbol, za::Vector{Float64}, zb::Vector{Float64}, tau0::Float64,
@@ -40,8 +52,16 @@ function _cross_psd(kind::Symbol, za::Vector{Float64}, zb::Vector{Float64}, tau0
 end
 
 """
-One-sided Welch cross-PSD `Re(S_ab(f))` of fractional frequency [1/Hz] -> `CrossSpectralResult`.
+    cross_psd_y(a, b; nperseg=nothing, noverlap=nothing, taper=:hann) -> CrossSpectralResult
+
+One-sided Welch cross-PSD `Re(S_ab(f))` of fractional frequency in `1/Hz`
+([Welch (1967), p. 73](@cite welch-1967-psd); cf.
+[Baudiquez et al. (2022)](@cite baudiquez-2022-cross-spectrum-multiple) for >2 channels).
 Requires two gap-free `PhaseData` or `FrequencyData` records of matching length and `tau0`.
+
+- `nperseg=nothing`: segment length in samples.
+- `noverlap=nothing`: segment overlap in samples (default `nperseg ÷ 2`).
+- `taper=:hann`: window taper (`:hann`, `:hamming`, or `:rectangular`).
 """
 function cross_psd_y(a::AbstractTimingData, b::AbstractTimingData;
                      nperseg=nothing, noverlap=nothing, taper::Symbol=:hann)
@@ -50,7 +70,13 @@ function cross_psd_y(a::AbstractTimingData, b::AbstractTimingData;
 end
 
 """
-One-sided Welch cross-PSD `Re(S_x,ab(f))` of time fluctuations [s^2/Hz] -> `CrossSpectralResult` (`NaN` at `f = 0`).
+    cross_psd_x(a, b; nperseg=nothing, noverlap=nothing, taper=:hann) -> CrossSpectralResult
+
+One-sided Welch cross-PSD `Re(S_x,ab(f))` of time fluctuations in `s²/Hz` (`NaN` at `f = 0`).
+
+- `nperseg=nothing`: segment length in samples.
+- `noverlap=nothing`: segment overlap in samples (default `nperseg ÷ 2`).
+- `taper=:hann`: window taper (`:hann`, `:hamming`, or `:rectangular`).
 """
 function cross_psd_x(a::AbstractTimingData, b::AbstractTimingData;
                      nperseg=nothing, noverlap=nothing, taper::Symbol=:hann)
@@ -74,25 +100,37 @@ function _independent_averages(taper::Symbol, L::Int, step::Int, nseg::Int) # We
 end
 
 """
-Cross Allan variance result from [`cross_adev`](@ref): `covar` (signed `σ_ab²`), `dev` (`sqrt(covar)` or `NaN`), and `uncertainty`.
+Cross Allan variance result from [`cross_adev`](@ref): signed `covar`, `dev` (`sqrt(covar)` or `NaN`),
+and 1σ `uncertainty`.
 """
 struct CrossStabilityResult
-    tau::Vector{Float64}         # averaging times [s]
-    covar::Vector{Float64}       # signed cross Allan variance σ_ab²
-    dev::Vector{Float64}         # sqrt(covar) where covar > 0, else NaN
-    uncertainty::Vector{Float64} # 1σ uncertainty sqrt((va*vb + covar^2)/nu)
-    dev_a::Vector{Float64}       # channel a ADEV
-    dev_b::Vector{Float64}       # channel b ADEV
-    neff::Vector{Int}            # overlapping second-difference count
-    tau0::Float64                # sample interval [s]
-    n::Int                       # phase sample count per channel
+    "Averaging times `τ` in seconds."
+    tau::Vector{Float64}
+    "Signed cross Allan variance `σ_ab²`."
+    covar::Vector{Float64}
+    "Cross Allan deviation `sqrt(covar)` where `covar > 0`, else `NaN`."
+    dev::Vector{Float64}
+    "1σ uncertainty `sqrt((va * vb + covar²) / ν)`."
+    uncertainty::Vector{Float64}
+    "Channel `a` Allan deviation."
+    dev_a::Vector{Float64}
+    "Channel `b` Allan deviation."
+    dev_b::Vector{Float64}
+    "Overlapping second-difference count at each `τ`."
+    neff::Vector{Int}
+    "Sample interval `τ₀` in seconds."
+    tau0::Float64
+    "Phase sample count per channel."
+    n::Int
 end
 
 Base.show(io::IO, r::CrossStabilityResult) =
     print(io, "CrossStabilityResult(", length(r.tau), " τ, ", r.n, " samples per channel)")
 
 """
-Cross Allan variance (Groslambert covariance) `σ_ab²(τ) = mean(Δ²a * Δ²b) / (2τ²)` -> `CrossStabilityResult`.
+    cross_adev(a, b, m=Octave) -> CrossStabilityResult
+
+Cross Allan variance (Groslambert covariance) `σ_ab²(τ) = mean(Δ²a * Δ²b) / (2τ²)`.
 `a`, `b` must be gap-free records of matching kind, length, and `tau0`; `dev` is `NaN` where `covar <= 0`.
 """
 function cross_adev(a::AbstractTimingData, b::AbstractTimingData, m_values::Vector{Int})

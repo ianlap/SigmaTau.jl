@@ -9,8 +9,12 @@ function _gram(X::Matrix{Float64}, ok::BitVector)
     @inbounds for i in eachindex(ok)
         ok[i] || continue
         a, b, c = X[i, 1], X[i, 2], p == 3 ? X[i, 3] : 0.0
-        s11 += a * a; s12 += a * b; s13 += a * c
-        s22 += b * b; s23 += b * c; s33 += c * c
+        s11 += a * a
+        s12 += a * b
+        s13 += a * c
+        s22 += b * b
+        s23 += b * c
+        s33 += c * c
     end
     return reshape([s11, s12, s13, s12, s22, s23, s13, s23, s33], 3, 3)[1:p, 1:p]
 end
@@ -20,7 +24,8 @@ function _gram_rhs(X::Matrix{Float64}, r::Vector{Float64}, ok::BitVector)
     s1 = s2 = s3 = 0.0
     @inbounds for i in eachindex(ok)
         ok[i] || continue
-        s1 += X[i, 1] * r[i]; s2 += X[i, 2] * r[i]
+        s1 += X[i, 1] * r[i]
+        s2 += X[i, 2] * r[i]
         p == 3 && (s3 += X[i, 3] * r[i])
     end
     return p == 3 ? [s1, s2, s3] : [s1, s2]
@@ -34,8 +39,12 @@ function _sym_inv(A::Matrix{Float64})
         return reshape([d, -b, -b, a], 2, 2) ./ (a * d - b^2) # cofactor inverse, no hvcat
     end
     a, b, c, d, e, f = A[1, 1], A[1, 2], A[1, 3], A[2, 2], A[2, 3], A[3, 3]
-    C11 = d * f - e^2; C12 = c * e - b * f; C13 = b * e - c * d
-    C22 = a * f - c^2; C23 = b * c - a * e; C33 = a * d - b^2
+    C11 = d * f - e^2
+    C12 = c * e - b * f
+    C13 = b * e - c * d
+    C22 = a * f - c^2
+    C23 = b * c - a * e
+    C33 = a * d - b^2
     return reshape([C11, C12, C13, C12, C22, C23, C13, C23, C33], 3, 3) ./ (a * C11 + b * C12 + c * C13)
 end
 
@@ -77,7 +86,8 @@ function _index_polyfit(x::Vector{Float64}, ok::BitVector, degree::Int)
     X = Matrix{Float64}(undef, N, degree + 1)
     @inbounds for i in 1:N
         t = (i - 1) - (N - 1) / 2 # centered index so c[2] is midpoint slope
-        X[i, 1] = 1.0; X[i, 2] = t
+        X[i, 1] = 1.0
+        X[i, 2] = t
         degree == 2 && (X[i, 3] = t * t)
     end
     c, _ = _lsq(X, x, ok)
@@ -118,8 +128,11 @@ end
 _remove_quadratic(x::Vector{Float64}) = _detrend_core!(copy(x), :quadratic)
 
 """
-Remove trend from `PhaseData` or `FrequencyData` (`method` ∈ `:none`, `:mean`, `:endpoint`, `:linear`, `:quadratic`).
-`NaN` samples are excluded from the fit and preserved in place.
+    detrend(data; method=:linear) -> typeof(data)
+
+Remove a trend from `PhaseData` or `FrequencyData`; `NaN` samples are excluded from the fit and preserved.
+
+- `method=:linear`: `:none`, `:mean`, `:endpoint`, `:linear`, or `:quadratic`.
 """
 detrend(pd::PhaseData; method::Symbol=:linear) =
     PhaseData(_detrend_core!(Vector{Float64}(pd.x), method), pd.tau0; source=pd.source, start=pd.start)
