@@ -27,7 +27,8 @@ def dadev(
     window: int | None = None,
     step: int | None = None,
 ) -> DynamicStabilityResult:
-    """Dynamic Allan deviation `sigma_y(t, tau)` on sliding windows of `window` samples (stride `step`).
+    """Dynamic Allan deviation `sigma_y(t, tau)` on sliding windows of `window` samples (stride
+    `step`).
     Requires gap-free `data`; `TauMode` resolves against `window`.
     """
     return _run(jl.dadev, data, m, window=window, step=step)
@@ -40,7 +41,9 @@ def dhdev(
     window: int | None = None,
     step: int | None = None,
 ) -> DynamicStabilityResult:
-    """Dynamic Hadamard deviation `Hsigma_y(t, tau)` on sliding windows (drift-insensitive, gap-free)."""
+    """Dynamic Hadamard deviation `Hsigma_y(t, tau)` on sliding windows (drift-insensitive,
+    gap-free).
+    """
     return _run(jl.dhdev, data, m, window=window, step=step)
 
 

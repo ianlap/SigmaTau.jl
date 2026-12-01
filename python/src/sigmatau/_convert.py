@@ -37,8 +37,8 @@ from .types import (
 )
 
 _NOISE_ALPHA = {"WPM": 2, "FPM": 1, "WFM": 0, "FFM": -1, "RWFM": -2, "FWFM": -3, "RRFM": -4}
-_OLD_NOISE_ALPHA = {"WHPM": 2, "FLPM": 1, "WHFM": 0, "FLFM": -1} # legacy aliases
-_field = jl.seval("(r, s) -> getfield(r, Symbol(s))") # juliacall reads trailing `_b` as `!`
+_OLD_NOISE_ALPHA = {"WHPM": 2, "FLPM": 1, "WHFM": 0, "FLFM": -1}  # legacy aliases
+_field = jl.seval("(r, s) -> getfield(r, Symbol(s))")  # juliacall reads trailing `_b` as `!`
 
 
 def to_jl_f64(arr: object) -> Any:

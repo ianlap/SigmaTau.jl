@@ -9,7 +9,10 @@ from ._julia import _map_errors, jl
 
 
 class TauMode(Enum):
-    """Averaging-factor grid spacing (`AllTaus`, `Octave`, `HalfOctave`, `QuarterOctave`, `Decade`, `HalfDecade`)."""
+    """Averaging-factor grid spacing: every integer (`AllTaus`) or ratios 2, sqrt(2), 2^(1/4), 10,
+    sqrt(10) (`Octave` default, `HalfOctave`, `QuarterOctave`, `Decade`, `HalfDecade`); rounded
+    to integers, deduplicated, and capped at the estimator's largest supported factor.
+    """
 
     AllTaus = "AllTaus"
     Octave = "Octave"
@@ -19,7 +22,12 @@ class TauMode(Enum):
     HalfDecade = "HalfDecade"
 
 
-AllTaus, Octave, HalfOctave, QuarterOctave, Decade, HalfDecade = TauMode
+AllTaus = TauMode.AllTaus
+Octave = TauMode.Octave
+HalfOctave = TauMode.HalfOctave
+QuarterOctave = TauMode.QuarterOctave
+Decade = TauMode.Decade
+HalfDecade = TauMode.HalfDecade
 _JL_TAUMODE = {mode: getattr(jl, mode.name) for mode in TauMode}
 
 

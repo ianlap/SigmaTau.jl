@@ -38,7 +38,8 @@ def adev(
     dead_time: float = 0.0,
 ) -> StabilityResult:
     """Overlapping (or non-overlapped) Allan deviation `sigma_y(tau)` -> `StabilityResult`.
-    Skips `NaN` gaps when `overlapping=True`; `dead_time` [s] applies B2*B3 correction on gap-free `FrequencyData` with explicit `noise`.
+    Skips `NaN` gaps when `overlapping=True`; `dead_time` [s] applies B2*B3 correction on gap-free
+    `FrequencyData` with explicit `noise`.
     """
     return _run(
         jl.adev, data, m, ci=ci, overlapping=overlapping, noise=_noise(noise),
@@ -54,7 +55,9 @@ def mdev(
     noise: str | Sequence[str] | PowerLawFit = "auto",
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """Modified Allan deviation `Mod sigma_y(tau)` -> `StabilityResult` (separates WPM/FPM; skips `NaN` gaps)."""
+    """Modified Allan deviation `Mod sigma_y(tau)` -> `StabilityResult` (separates WPM/FPM; skips
+    `NaN` gaps).
+    """
     return _run(jl.mdev, data, m, ci=ci, noise=_noise(noise), confidence=float(confidence))
 
 
@@ -66,7 +69,9 @@ def tdev(
     noise: str | Sequence[str] | PowerLawFit = "auto",
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """Time deviation `sigma_x(tau) = (tau / sqrt(3)) * Mod sigma_y(tau)` [s] -> `StabilityResult` (skips `NaN` gaps)."""
+    """Time deviation `sigma_x(tau) = (tau / sqrt(3)) * Mod sigma_y(tau)` [s] -> `StabilityResult`
+    (skips `NaN` gaps).
+    """
     return _run(jl.tdev, data, m, ci=ci, noise=_noise(noise), confidence=float(confidence))
 
 
@@ -80,7 +85,9 @@ def hdev(
     noise: str | Sequence[str] | PowerLawFit = "auto",
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """Overlapping (or non-overlapped) Hadamard deviation `Hsigma_y(tau)` -> `StabilityResult` (drift-insensitive)."""
+    """Overlapping (or non-overlapped) Hadamard deviation `Hsigma_y(tau)` -> `StabilityResult`
+    (drift-insensitive).
+    """
     return _run(
         jl.hdev, data, m, ci=ci, remove_drift=remove_drift, overlapping=overlapping,
         noise=_noise(noise), confidence=float(confidence),
@@ -96,7 +103,9 @@ def mhdev(
     noise: str | Sequence[str] | PowerLawFit = "auto",
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """Modified Hadamard deviation `Mod sigma_H(tau)` -> `StabilityResult` (drift-insensitive; skips `NaN` gaps)."""
+    """Modified Hadamard deviation `Mod sigma_H(tau)` -> `StabilityResult` (drift-insensitive; skips
+    `NaN` gaps).
+    """
     return _run(
         jl.mhdev, data, m, ci=ci, remove_drift=remove_drift,
         noise=_noise(noise), confidence=float(confidence),
@@ -112,7 +121,9 @@ def htdev(
     noise: str | Sequence[str] | PowerLawFit = "auto",
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """Hadamard time deviation `(tau / sqrt(10/3)) * Mod sigma_H(tau)` [s] -> `StabilityResult` (drift-insensitive)."""
+    """Hadamard time deviation `(tau / sqrt(10/3)) * Mod sigma_H(tau)` [s] -> `StabilityResult`
+    (drift-insensitive).
+    """
     return _run(
         jl.htdev, data, m, ci=ci, remove_drift=remove_drift,
         noise=_noise(noise), confidence=float(confidence),
@@ -127,7 +138,9 @@ def pdev(
     noise: str | Sequence[str] | PowerLawFit = "auto",
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """Parabolic deviation (PDEV) -> `StabilityResult` (equals ADEV at `m = 1`; requires gap-free data)."""
+    """Parabolic deviation (PDEV) -> `StabilityResult` (equals ADEV at `m = 1`; requires gap-free
+    data).
+    """
     return _run(jl.pdev, data, m, ci=ci, noise=_noise(noise), confidence=float(confidence))
 
 
@@ -139,7 +152,9 @@ def theoh(
     noise: str | Sequence[str] | PowerLawFit = "auto",
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """ThêoH hybrid deviation: ADEV for `tau <= 0.2 * T`, ThêoBR above -> `StabilityResult` (gap-free)."""
+    """ThêoH hybrid deviation: ADEV for `tau <= 0.2 * T`, ThêoBR above -> `StabilityResult`
+    (gap-free).
+    """
     return _run(jl.theoh, data, m, ci=ci, noise=_noise(noise), confidence=float(confidence))
 
 
@@ -150,7 +165,9 @@ def mtie(
     ci: bool = True,
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """Maximum time interval error `MTIE(m * tau0)` [s] -> `StabilityResult` (`ci`/`confidence` ignored)."""
+    """Maximum time interval error `MTIE(m * tau0)` [s] -> `StabilityResult` (`ci`/`confidence`
+    ignored).
+    """
     return _run(jl.mtie, data, m, ci=ci, confidence=float(confidence))
 
 
@@ -161,7 +178,9 @@ def tierms(
     ci: bool = True,
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """RMS time interval error `TIE_rms(m * tau0)` [s] -> `StabilityResult` (`ci`/`confidence` ignored)."""
+    """RMS time interval error `TIE_rms(m * tau0)` [s] -> `StabilityResult` (`ci`/`confidence`
+    ignored).
+    """
     return _run(jl.tierms, data, m, ci=ci, confidence=float(confidence))
 
 
@@ -174,7 +193,9 @@ def totdev(
     noise: str | Sequence[str] | PowerLawFit = "auto",
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """Total deviation (TOTDEV) -> `StabilityResult` (requires gap-free data; `correct_bias` ∈ `True`/`False`/`"published"`/`"stable32"`)."""
+    """Total deviation (TOTDEV) -> `StabilityResult` (requires gap-free data; `correct_bias` ∈
+    `True`/`False`/`"published"`/`"stable32"`).
+    """
     return _run(
         jl.totdev, data, m, ci=ci, correct_bias=_bias(correct_bias),
         noise=_noise(noise), confidence=float(confidence),
@@ -190,7 +211,9 @@ def mtotdev(
     noise: str | Sequence[str] | PowerLawFit = "auto",
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """Modified total deviation (MTOTDEV) -> `StabilityResult` (gap-free; `"stable32"` applies no bias correction)."""
+    """Modified total deviation (MTOTDEV) -> `StabilityResult` (gap-free; `"stable32"` applies no
+    bias correction).
+    """
     return _run(
         jl.mtotdev, data, m, ci=ci, correct_bias=_bias(correct_bias),
         noise=_noise(noise), confidence=float(confidence),
@@ -239,7 +262,9 @@ def theo1(
     noise: str | Sequence[str] | PowerLawFit = "auto",
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """Thêo1 / ThêoBR deviation at even `m` (effective `tau = 0.75 * m * tau0`) -> `StabilityResult` (gap-free)."""
+    """Thêo1 / ThêoBR deviation at even `m` (effective `tau = 0.75 * m * tau0`) -> `StabilityResult`
+    (gap-free).
+    """
     return _run(
         jl.theo1, data, m, ci=ci, correct_bias=_bias(correct_bias),
         noise=_noise(noise), confidence=float(confidence),
@@ -256,7 +281,9 @@ def mhtotdev(
     noise: str | Sequence[str] | PowerLawFit = "auto",
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> StabilityResult:
-    """Modified Hadamard total deviation (MHTOTDEV) -> `StabilityResult` (drift-insensitive, gap-free; exact bias table by default)."""
+    """Modified Hadamard total deviation (MHTOTDEV) -> `StabilityResult` (drift-insensitive,
+    gap-free; exact bias table by default).
+    """
     return _run(
         jl.mhtotdev, data, m, ci=ci, correct_bias=_bias(correct_bias),
         remove_drift=remove_drift, noise=_noise(noise), confidence=float(confidence),
@@ -293,7 +320,9 @@ def deviation(
 
 
 def estimators() -> list[dict]:
-    """Metadata dicts (`name`, `label`, `family`, `axis`, `correct_bias`, `description`) for all static estimators."""
+    """Metadata dicts (`name`, `label`, `family`, `axis`, `correct_bias`, `description`) for all
+    static estimators.
+    """
     return [
         {
             "name": str(e.name),

@@ -51,16 +51,18 @@ def _clock(idx: object, n: int, name: str) -> int:
 
 @dataclass(frozen=True)
 class KalmanResult:
-    """Kalman filter or RTS smoother output: states `x` `(N, n)`, covariances `P` `(n, n, N)`, and innovations."""
+    """Kalman filter or RTS smoother output: states `x` `(N, n)`, covariances `P` `(n, n, N)`, and
+    innovations.
+    """
 
     model: ClockModel       # clock state-space model
     t: np.ndarray           # sample times [s]
     x: np.ndarray           # state estimates (N, n)
     P: np.ndarray           # state covariances (n, n, N)
     innovation: np.ndarray  # reading - prediction [s] (NaN at gaps)
-    innovation_var: np.ndarray # innovation variance [s^2] (NaN at gaps)
+    innovation_var: np.ndarray  # innovation variance [s^2] (NaN at gaps)
     smoothed: bool          # True if RTS-smoothed
-    _jl: Any = field(repr=False, compare=False)
+    _jl: Any = field(repr=False, compare=False)  # underlying Julia result
 
 
 def _kalman_from_jl(res: Any) -> KalmanResult:
@@ -98,13 +100,17 @@ def kalman_smooth(kf: KalmanResult) -> KalmanResult:
 
 @_map_errors
 def holdover_error(kf: KalmanResult, tau: Sequence[float]) -> np.ndarray:
-    """Predicted free-running phase-error std [s] at horizons `tau` [s] past the end of `kf` (excludes reading noise)."""
+    """Predicted free-running phase-error std [s] at horizons `tau` [s] past the end of `kf`
+    (excludes reading noise).
+    """
     return np_f64(jl.holdover_error(kf._jl, to_jl_f64(tau)))
 
 
 @_map_errors
 def innovation_check(kf: KalmanResult, *, confidence: float = 0.95) -> dict:
-    """Normalized innovation squared (NIS) and lag-1 ACF check on filtered `kf` -> dict(`nis`, `nis_bounds`, `acf`, `acf_bound`, `ok`)."""
+    """Normalized innovation squared (NIS) and lag-1 ACF check on filtered `kf` -> dict(`nis`,
+    `nis_bounds`, `acf`, `acf_bound`, `ok`).
+    """
     chk = jl.innovation_check(kf._jl, confidence=float(confidence))
     return {
         "nis": float(chk.nis),
@@ -119,7 +125,9 @@ def innovation_check(kf: KalmanResult, *, confidence: float = 0.95) -> dict:
 def prediction_error(
     kf: KalmanResult, data: PhaseData, horizons: Sequence[int], *, burnin: int = 0
 ) -> np.ndarray:
-    """RMS reading prediction error [s] of filtered `kf` on `data` at sample `horizons` past `burnin`."""
+    """RMS reading prediction error [s] of filtered `kf` on `data` at sample `horizons` past
+    `burnin`.
+    """
     reject_frequency_record(data, "prediction_error")
     return np_f64(
         jl.prediction_error(
@@ -139,7 +147,9 @@ def tune_q(
     burnin: int | None = None,
     maxiter: int = 300,
 ) -> dict:
-    """Retune `(q1, q2)` of `m` on `data` via Nelder-Mead innovation NLL -> dict(`model`, `cost`, `converged`, `evaluations`)."""
+    """Retune `(q1, q2)` of `m` on `data` via Nelder-Mead innovation NLL -> dict(`model`, `cost`,
+    `converged`, `evaluations`).
+    """
     reject_frequency_record(data, "tune_q")
     kw = {} if burnin is None else {"burnin": as_int(burnin, "burnin")}
     res = jl.tune_q(to_jl_data(data), m._jl(), maxiter=as_int(maxiter, "maxiter"), **kw)
@@ -162,10 +172,12 @@ def simulate_clock(
 
 @dataclass(frozen=True)
 class SteeringGains:
-    """Steering-loop feedback gains applied every `interval` [s]: `u = -(phase*p + frequency*y + integral*sum(p))`."""
+    """Steering-loop feedback gains applied every `interval` [s]: `u = -(phase*p + frequency*y +
+    integral*sum(p))`.
+    """
 
     phase: float     # proportional phase gain [1/s]
-    frequency: float # frequency gain [dimensionless]
+    frequency: float  # frequency gain [dimensionless]
     integral: float  # integral phase gain [1/s]
     interval: float  # time between steers [s]
 
@@ -185,7 +197,9 @@ def _gains_from_jl(gains: Any) -> SteeringGains:
 def steering_gains(
     T: float | Sequence[complex], interval: float, *, integral: bool = False
 ) -> SteeringGains:
-    """Pole-placement `SteeringGains` for time constant `T` [s] (critically damped) or explicit z-plane poles."""
+    """Pole-placement `SteeringGains` for time constant `T` [s] (critically damped) or explicit
+    z-plane poles.
+    """
     if np.ndim(T) == 0:
         return _gains_from_jl(jl.steering_gains(float(T), float(interval), integral=bool(integral)))
     poles = juliacall.convert(_VecC64, [complex(z) for z in T])
@@ -196,7 +210,9 @@ def steering_gains(
 def lqg_gains(
     interval: float, *, phase: float, frequency: float = 0.0, steer: float
 ) -> SteeringGains:
-    """LQG `SteeringGains` minimizing `phase*p^2 + frequency*f^2 + steer*u^2` (Koppang & Leland 1999)."""
+    """LQG `SteeringGains` minimizing `phase*p^2 + frequency*f^2 + steer*u^2` (Koppang & Leland
+    1999).
+    """
     return _gains_from_jl(
         jl.lqg_gains(
             float(interval), phase=float(phase), frequency=float(frequency), steer=float(steer)
@@ -206,7 +222,9 @@ def lqg_gains(
 
 @_map_errors
 def steering_poles(g: SteeringGains) -> dict:
-    """Closed-loop poles of `g` -> dict(`poles`, `time_constants` [s], `frequencies` [Hz], `stable`)."""
+    """Closed-loop poles of `g` -> dict(`poles`, `time_constants` [s], `frequencies` [Hz],
+    `stable`).
+    """
     res = jl.steering_poles(g._jl())
     return {
         "poles": np.array(res.poles, dtype=np.complex128),
@@ -218,12 +236,14 @@ def steering_poles(g: SteeringGains) -> dict:
 
 @dataclass(frozen=True)
 class SteeringResult:
-    """Replay output of `steer(data, model, gains)`: steered record, applied steers, and Kalman estimates."""
+    """Replay output of `steer(data, model, gains)`: steered record, applied steers, and Kalman
+    estimates.
+    """
 
     gains: SteeringGains   # steering loop gains
     steered: PhaseData     # readings + cumulative steering phase [s]
     steers: np.ndarray     # frequency steer at each sample
-    correction: np.ndarray # cumulative frequency correction
+    correction: np.ndarray  # cumulative frequency correction
     phase: np.ndarray      # Kalman steered phase estimate [s]
     frequency: np.ndarray  # Kalman steered frequency estimate
 
@@ -232,7 +252,7 @@ class SteeringResult:
 class SteeringPrediction:
     """Analytical steady-state steering prediction from `steer(model, gains)`."""
 
-    gains: SteeringGains # steering loop gains
+    gains: SteeringGains  # steering loop gains
     phase: float         # RMS steered phase error [s]
     frequency: float     # RMS steered frequency error
     steers: float        # RMS frequency steer
@@ -249,7 +269,9 @@ def steer(
     tau: Sequence[float] | None = None,
     readings: bool = False,
 ) -> SteeringResult | SteeringPrediction:
-    """Replay `steer(data, model, gains)` -> `SteeringResult`, or steady-state `steer(model, gains)` -> `SteeringPrediction`."""
+    """Replay `steer(data, model, gains)` -> `SteeringResult`, or steady-state `steer(model, gains)`
+    -> `SteeringPrediction`.
+    """
     if isinstance(data, ClockModel):
         if gains is not None or not isinstance(model, SteeringGains):
             raise TypeError("steer: pass (data, model, gains) or (model, gains)")
@@ -279,13 +301,14 @@ def steer(
 
 @dataclass(frozen=True)
 class ClockComparisons:
-    """Simultaneous phase readings `x` `(N, K)` [s] of `K >= 2` clocks against a common reference (`NaN` = gap).
+    """Simultaneous phase readings `x` `(N, K)` [s] of `K >= 2` clocks against a common reference
+    (`NaN` = gap).
     `cc[i]` gives clock `i` as `PhaseData`; `cc[i, j]` gives `clock i - clock j` (0-based).
     """
 
     x: np.ndarray               # (N, K) clock - reference phase [s]
     tau0: float                 # sample interval [s]
-    names: tuple[str, ...] = () # unique clock names
+    names: tuple[str, ...] = ()  # unique clock names
     reference: str = ""         # reference clock label
 
     def __post_init__(self):
@@ -359,7 +382,9 @@ def simulate_ensemble(
 def clock_models(
     cc: ClockComparisons, *, alphas: Sequence[int] | None = None, flicker: bool = False
 ) -> list[ClockModel]:
-    """Fit one `ClockModel` per clock from `cc` (`K >= 3`) via Groslambert covariance + power-law fit."""
+    """Fit one `ClockModel` per clock from `cc` (`K >= 3`) via Groslambert covariance + power-law
+    fit.
+    """
     kw: dict[str, Any] = {} if alphas is None else {"alphas": to_jl_ints(alphas, "an exponent α")}
     if flicker:
         kw["flicker"] = True
@@ -368,10 +393,12 @@ def clock_models(
 
 @dataclass(frozen=True)
 class TimescaleResult:
-    """Output of `timescale`: per-clock phase `x` [s], frequency `y`, `weights`, prediction `error` [s], and `xhat` [s]."""
+    """Output of `timescale`: per-clock phase `x` [s], frequency `y`, `weights`, prediction `error`
+    [s], and `xhat` [s].
+    """
 
     algorithm: str                # timescale algorithm name
-    comparisons: ClockComparisons # input comparisons
+    comparisons: ClockComparisons  # input comparisons
     t: np.ndarray                 # sample times [s]
     x: np.ndarray                 # (N, K) clock - scale phase [s]
     y: np.ndarray                 # (N, K) clock - scale frequency
@@ -401,8 +428,10 @@ def timescale(
     lmax: int | None = None,
     step_inflate: float = 4.0,
 ) -> TimescaleResult:
-    """Form a clock ensemble timescale (`"ewfa"`, `"at1"`, `"at2"`, `"greenhall"`, `"jones_tryon"`, `"stein"`) -> `TimescaleResult`.
-    Kalman scales take `models` and 0-based `pivot`; `"at2"` supports `steps` ∈ `False`/`True`/`"best"`/`"real"`.
+    """Form a clock ensemble timescale (`"ewfa"`, `"at1"`, `"at2"`, `"greenhall"`, `"jones_tryon"`,
+    `"stein"`) -> `TimescaleResult`.
+    Kalman scales take `models` and 0-based `pivot`; `"at2"` supports `steps` ∈
+    `False`/`True`/`"best"`/`"real"`.
     """
     kw = {
         "algorithm": jl.Symbol(str(algorithm)),
@@ -445,7 +474,9 @@ def timescale_phase(r: TimescaleResult) -> PhaseData:
 
 
 def implicit_mean(r: TimescaleResult, truth: np.ndarray) -> PhaseData:
-    """Implicit ensemble mean `sum(w_i * (truth_i - xhat_i))` [s] for a `"greenhall"` scale -> `PhaseData`."""
+    """Implicit ensemble mean `sum(w_i * (truth_i - xhat_i))` [s] for a `"greenhall"` scale ->
+    `PhaseData`.
+    """
     if r.algorithm != "greenhall":
         raise ValueError(
             f"implicit_mean: the implicit mean belongs to greenhall, not {r.algorithm}"

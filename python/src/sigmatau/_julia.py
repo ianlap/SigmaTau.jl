@@ -29,7 +29,7 @@ else:
 import juliacall
 from juliacall import JuliaError
 
-jl = juliacall.newmodule("SigmaTauPy") # private namespace keeps SigmaTau exports out of Main
+jl = juliacall.newmodule("SigmaTauPy")  # private namespace keeps SigmaTau exports out of Main
 jl.seval("using SigmaTau")
 jl.seval("import Random")
 
@@ -39,7 +39,7 @@ VecInt = jl.seval("Vector{Int}")
 VecStr = jl.seval("Vector{String}")
 VecResult = jl.seval("Vector{StabilityResult}")
 DictIntF64 = jl.seval("Dict{Int,Float64}")
-_to_syms = jl.seval("v -> Symbol.(v)") # Vector{String} -> Vector{Symbol}
+_to_syms = jl.seval("v -> Symbol.(v)")  # Vector{String} -> Vector{Symbol}
 
 _make_result = jl.seval("""
     (dt, tau, dev, noise, lo, hi, edf, neff, tau0, n, confidence) -> StabilityResult(
