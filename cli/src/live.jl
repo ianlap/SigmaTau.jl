@@ -110,28 +110,26 @@ end
 function live_line(out::IO, opts::Options, live::LiveStability, batch::Vector{Float64},
                    t_start::UInt64, done::Bool)::Bool
     io = IOBuffer()
-    json_head(io, opts, opts.input)
-    json_kv(io, "quantity", String(live.quantity))
-    json_kv(io, "tau0", live.tau0)
-    json_kv(io, "nominal", live.nominal)
-    json_kv(io, "n", nsamples(live))
-    json_kv(io, "readings", batch)
     results = snapshot(live)
-    json_kv(io, "tau", results[1].tau)
-    json_key(io, "results")
-    print(io, '[')
-    for (k, result) in enumerate(results)
-        k > 1 && print(io, ',')
-        print(io, '{')
-        json_kv(io, "deviation", String(result.deviation_type), true)
-        json_kv(io, "dev", result.dev)
-        json_kv(io, "neff", result.neff)
-        print(io, '}')
+    json_doc(io, opts, opts.input, t_start) do obj
+        obj("quantity", String(live.quantity))
+        obj("tau0", live.tau0)
+        obj("nominal", live.nominal)
+        obj("n", nsamples(live))
+        obj("readings", batch)
+        obj("tau", results[1].tau)
+        json_array(obj, "results") do aio
+            for (k, result) in enumerate(results)
+                k > 1 && print(aio, ',')
+                json_object(aio) do item
+                    item("deviation", String(result.deviation_type))
+                    item("dev", result.dev)
+                    item("neff", result.neff)
+                end
+            end
+        end
+        obj("done", done)
     end
-    print(io, ']')
-    json_kv(io, "done", done)
-    json_kv(io, "elapsed_ms", (time_ns() - t_start) / 1e6)
-    print(io, "}\n")
     try
         write(out, take!(io))
         flush(out)

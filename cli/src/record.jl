@@ -69,15 +69,15 @@ function remove_drift!(opts::Options, data::PhaseData, keep::BitVector)
     ok = keep .& isfinite.(x)
     quad = opts.remove_drift == "quadratic"
     count(ok) >= (quad ? 3 : 2) || throw(CLIError(EXIT_ANALYSIS, "too few samples to fit the drift"))
-    c = SigmaTau._index_polyfit(x, ok, quad ? 2 : 1)
+    coef = SigmaTau._index_polyfit(x, ok, quad ? 2 : 1)
     center = (length(x) - 1) / 2.0
     for i in eachindex(x)
         t = (i - 1) - center
-        x[i] -= c[1] + (c[2] + c[3] * t) * t
+        x[i] -= coef[1] + (coef[2] + coef[3] * t) * t
     end
     tau0 = Float64(data.tau0)
-    opts.removed_offset = c[2] / tau0 # dx/dt at record center
-    opts.removed_drift = quad ? 2.0 * c[3] / (tau0 * tau0) * 86400.0 : NaN # d²x/dt² [1/day]
+    opts.removed_offset = coef[2] / tau0 # dx/dt at record center
+    opts.removed_drift = quad ? 2.0 * coef[3] / (tau0 * tau0) * 86400.0 : NaN # d²x/dt² [1/day]
     return PhaseData(x, data.tau0; source=data.source, start=data.start)
 end
 
@@ -105,16 +105,16 @@ function read_record(opts::Options)
 end
 
 function read_column(opts::Options, value_col::Int) # concrete kwargs per branch for --trim
-    kw = (time_col=opts.time_col, value_col=value_col, header=opts.header, scaling=opts.scaling, fillgaps=opts.fillgaps)
+    read_opts = (time_col=opts.time_col, value_col=value_col, header=opts.header, scaling=opts.scaling, fillgaps=opts.fillgaps)
     if opts.freq
-        fd = read_freq(opts, kw)
-        return PhaseData(integrated(fd.y, fd.tau0), fd.tau0; source=fd.source, start=fd.start)
+        freq_data = read_freq(opts, read_opts)
+        return PhaseData(integrated(freq_data.y, freq_data.tau0), freq_data.tau0; source=freq_data.source, start=freq_data.start)
     end
-    return read_phase_col(opts, kw)
+    return read_phase_col(opts, read_opts)
 end
 
-share_text(count_val::Int, total::Int) =
-    100 * count_val < total ? "under 1 %" : string(round(Int, 100 * count_val / total)) * " %"
+share_text(part::Int, total::Int) =
+    100 * part < total ? "under 1 %" : string(round(Int, 100 * part / total)) * " %"
 
 function count_filled!(opts::Options, keep::BitVector)
     opts.filled = count(!, keep)
@@ -127,9 +127,9 @@ function count_filled!(opts::Options, keep::BitVector)
 end
 
 function integrated(y::Vector{Float64}, tau0::Float64)
-    missing_n = count(isnan, y)
-    missing_n == 0 || throw(CLIError(EXIT_INPUT, "the frequency record is missing " * string(missing_n) * " samples (" *
-                                                 share_text(missing_n, length(y)) * " of it); fill them with --fill-gaps"))
+    n_missing = count(isnan, y)
+    n_missing == 0 || throw(CLIError(EXIT_INPUT, "the frequency record is missing " * string(n_missing) * " samples (" *
+                                                 share_text(n_missing, length(y)) * " of it); fill them with --fill-gaps"))
     return [0.0; cumsum(y)] .* tau0
 end
 

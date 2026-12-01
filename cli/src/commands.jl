@@ -29,11 +29,6 @@ function need_samples(data::PhaseData, n::Int, what::String)
     N >= n || throw(CLIError(EXIT_ANALYSIS, what * " needs at least " * string(n) * " samples; the record has " * string(N)))
 end
 
-function elapsed(io::IO, t_start::UInt64)
-    json_kv(io, "elapsed_ms", (time_ns() - t_start) / 1e6)
-    print(io, "}\n")
-end
-
 function run_command(io::IO, err::IO, opts::Options, data::PhaseData, t_start::UInt64, args::Vector{String})
     cmd = opts.command
     cmd == "report"    && return cmd_report(io, opts, data, args)
@@ -53,7 +48,7 @@ end
 function cmd_check(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
     need_samples(data, 3, "a record")
     described = isempty(opts.quantity) ? quantity(opts) : opts.quantity
-    described == "frequency" ? check_samples(io, opts, data, FrequencyData(data), t_start) :
+    described == "frequency" ? check_samples(io, opts, data, FrequencyData(data), t_start) : # one concrete record type per call (--trim)
                                check_samples(io, opts, data, data, t_start)
 end
 
@@ -95,26 +90,18 @@ function check_samples(io::IO, opts::Options, data::PhaseData, rec::Union{PhaseD
     warnings = unit_warnings(opts, data)
     isempty(warnings) || (opts.note = "warning: " * join(warnings, "\nsigmatau: warning: "))
     if opts.format == "json"
-        json_head(io, opts, src)
-        json_key(io, "record")
-        json_record(io, opts, data)
-        json_kv(io, "warnings", warnings)
-        json_key(io, "analysis")
-        print(io, '{')
-        json_kv(io, "quantity", quantity(opts), true)
-        json_preprocessing(io, opts)
-        print(io, '}')
-        json_key(io, "statistics")
-        json_statistics(io, stats, what)
-        if opts.histogram
-            json_key(io, "histogram")
-            json_histogram(io, histogram_of(opts, rec))
+        json_doc(io, opts, src, t_start) do obj
+            json_record(obj, "record", opts, data)
+            obj("warnings", warnings)
+            json_object(obj, "analysis") do ana
+                ana("quantity", quantity(opts))
+                json_preprocessing(ana, opts)
+            end
+            json_statistics(obj, stats, what)
+            opts.histogram && json_histogram(obj, histogram_of(opts, rec))
+            opts.acf && json_acf(obj, opts, rec)
         end
-        if opts.acf
-            json_key(io, "acf")
-            json_acf(io, opts, rec)
-        end
-        return elapsed(io, t_start)
+        return nothing
     end
     if opts.histogram
         hist = histogram_of(opts, rec)
@@ -170,6 +157,7 @@ function acf_of(opts::Options, rec)
     end
 end
 
+# One method instance per bias/noise type so kwcall stays concrete under --trim=safe.
 run_deviation(dev::Symbol, data, ms::Vector{Int}, opts::Options, bias::Union{Bool,Symbol}, noise) =
     deviation(dev, data, ms; ci=opts.ci, confidence=opts.confidence, correct_bias=bias, noise=noise)
 
@@ -221,54 +209,45 @@ function cmd_analyze(io::IO, err::IO, opts::Options, data::PhaseData, t_start::U
         isempty(opts.mask) || opts.quiet || mask_verdicts(err, opts.mask, results)
         return nothing
     end
-    json_head(io, opts, src)
-    json_key(io, "record")
-    json_record(io, opts, data)
-    json_key(io, "analysis")
-    print(io, '{')
-    json_kv(io, "quantity", quantity(opts), true)
-    json_kv(io, "tau0", Float64(data.tau0))
-    json_kv(io, "n", N)
-    json_kv(io, "tau_mode", isempty(opts.m) ? opts.grid : "m")
-    isempty(opts.m) || json_kv(io, "m", opts.m)
-    json_kv(io, "tau_min", opts.tau_min)
-    json_kv(io, "tau_max", opts.tau_max)
-    json_kv(io, "ci", opts.ci)
-    opts.ci ? json_kv(io, "confidence", opts.confidence) : json_null(io, "confidence")
-    json_kv(io, "bias_correction", opts.bias)
-    json_kv(io, "noise", opts.noise)
-    opts.dead_time == 0 || json_kv(io, "dead_time", opts.dead_time)
-    json_kv(io, "deviations", String[String(d) for d in opts.devs])
-    json_preprocessing(io, opts)
-    print(io, '}')
-    json_key(io, "results")
-    print(io, '[')
-    for (k, res) in enumerate(results)
-        k > 1 && print(io, ',')
-        entry = registry_entry(res.deviation_type)
-        json_result(io, res, entry.label, String(entry.axis))
-    end
-    print(io, ']')
-    if opts.spectrum
-        json_key(io, "spectrum")
-        if any(isnan, data.x)
-            print(io, '{')
-            json_kv(io, "error", "the spectrum needs a record without gaps", true)
-            print(io, '}')
-        else
-            sy, sx = spectra(opts, data)
-            json_spectrum(io, sy, sx)
+    json_doc(io, opts, src, t_start) do obj
+        json_record(obj, "record", opts, data)
+        json_object(obj, "analysis") do ana
+            ana("quantity", quantity(opts))
+            ana("tau0", Float64(data.tau0))
+            ana("n", N)
+            ana("tau_mode", isempty(opts.m) ? opts.grid : "m")
+            isempty(opts.m) || ana("m", opts.m)
+            ana("tau_min", opts.tau_min)
+            ana("tau_max", opts.tau_max)
+            ana("ci", opts.ci)
+            opts.ci ? ana("confidence", opts.confidence) : ana("confidence", nothing)
+            ana("bias_correction", opts.bias)
+            ana("noise", opts.noise)
+            opts.dead_time == 0 || ana("dead_time", opts.dead_time)
+            ana("deviations", String[String(d) for d in opts.devs])
+            json_preprocessing(ana, opts)
         end
+        json_array(obj, "results") do aio
+            for (k, res) in enumerate(results)
+                k > 1 && print(aio, ',')
+                entry = registry_entry(res.deviation_type)
+                json_result(aio, res, entry.label, String(entry.axis))
+            end
+        end
+        if opts.spectrum
+            if any(isnan, data.x)
+                json_object(obj, "spectrum") do spec
+                    spec("error", "the spectrum needs a record without gaps")
+                end
+            else
+                sy, sx = spectra(opts, data)
+                json_spectrum(obj, sy, sx)
+            end
+        end
+        opts.fit && json_powerlaw(obj, opts, data, results)
+        isempty(opts.mask) || json_masks(obj, opts.mask, results)
     end
-    if opts.fit
-        json_key(io, "powerlaw")
-        json_powerlaw(io, opts, data, results)
-    end
-    if !isempty(opts.mask)
-        json_key(io, "masks")
-        json_masks(io, opts.mask, results)
-    end
-    return elapsed(io, t_start)
+    return nothing
 end
 
 function spectra(opts::Options, data::PhaseData)
@@ -294,18 +273,16 @@ function cmd_spectrum(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
         end
         return nothing
     end
-    json_head(io, opts, source_name(opts, data))
-    json_key(io, "record")
-    json_record(io, opts, data)
-    json_key(io, "analysis")
-    print(io, '{')
-    json_kv(io, "quantity", quantity(opts), true)
-    json_kv(io, "taper", "hann")
-    json_preprocessing(io, opts)
-    print(io, '}')
-    json_key(io, "spectrum")
-    json_spectrum(io, sy, sx)
-    return elapsed(io, t_start)
+    json_doc(io, opts, source_name(opts, data), t_start) do obj
+        json_record(obj, "record", opts, data)
+        json_object(obj, "analysis") do ana
+            ana("quantity", quantity(opts))
+            ana("taper", "hann")
+            json_preprocessing(ana, opts)
+        end
+        json_spectrum(obj, sy, sx)
+    end
+    return nothing
 end
 
 function cmd_dynamic(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
@@ -333,18 +310,16 @@ function cmd_dynamic(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
         end
         return nothing
     end
-    json_head(io, opts, source_name(opts, data))
-    json_key(io, "record")
-    json_record(io, opts, data)
-    json_key(io, "analysis")
-    print(io, '{')
-    json_kv(io, "quantity", quantity(opts), true)
-    json_kv(io, "tau_mode", opts.grid)
-    json_preprocessing(io, opts)
-    print(io, '}')
-    json_key(io, "dynamic")
-    json_dynamic(io, res, step)
-    return elapsed(io, t_start)
+    json_doc(io, opts, source_name(opts, data), t_start) do obj
+        json_record(obj, "record", opts, data)
+        json_object(obj, "analysis") do ana
+            ana("quantity", quantity(opts))
+            ana("tau_mode", opts.grid)
+            json_preprocessing(ana, opts)
+        end
+        json_dynamic(obj, res, step)
+    end
+    return nothing
 end
 
 function second_channel(opts::Options)
@@ -352,8 +327,8 @@ function second_channel(opts::Options)
     isempty(opts.with) ? (opts.value_col = opts.value_cols[2]) : (opts.input = opts.with)
     opts.measured = falses(0)
     try
-        ch_b = load_record(opts)
-        return ch_b, (opts.filled, opts.removed_offset, opts.removed_drift)
+        channel_b = load_record(opts)
+        return channel_b, (opts.filled, opts.removed_offset, opts.removed_drift)
     catch e
         e isa CLIError && rethrow()
         throw(CLIError(EXIT_INPUT, (isempty(opts.with) ? "column " * string(opts.value_col) : "--with " * opts.with) * ": " * error_message(e)))
@@ -362,18 +337,18 @@ function second_channel(opts::Options)
     end
 end
 
-function cmd_cross(io::IO, opts::Options, ch_a::PhaseData, t_start::UInt64)
-    ch_b, prepared_b = second_channel(opts)
-    need_samples(ch_a, 16, "a cross analysis")
-    length(ch_a.x) == length(ch_b.x) && ch_a.tau0 == ch_b.tau0 ||
+function cmd_cross(io::IO, opts::Options, channel_a::PhaseData, t_start::UInt64)
+    channel_b, prepared_b = second_channel(opts)
+    need_samples(channel_a, 16, "a cross analysis")
+    length(channel_a.x) == length(channel_b.x) && channel_a.tau0 == channel_b.tau0 ||
         throw(CLIError(EXIT_INPUT, "the two channels differ in length or τ₀"))
-    (any(isnan, ch_a.x) || any(isnan, ch_b.x)) &&
+    (any(isnan, channel_a.x) || any(isnan, channel_b.x)) &&
         throw(CLIError(EXIT_ANALYSIS, "cross analysis needs records without gaps; fill them with --fill-gaps"))
-    N = length(ch_a.x)
+    N = length(channel_a.x)
     ms = isempty(opts.m) ? tau_values(tau_mode(opts.grid), N, :adev) : opts.m
-    res = cross_adev(ch_a, ch_b, ms)
+    res = cross_adev(channel_a, channel_b, ms)
     nperseg = opts.nperseg > 0 ? min(opts.nperseg, N - 1) : SigmaTau._default_nperseg(N - 1)
-    spec = cross_psd_y(ch_a, ch_b; nperseg=nperseg)
+    spec = cross_psd_y(channel_a, channel_b; nperseg=nperseg)
     if opts.format != "json"
         print(io, "tau,covar,dev,uncertainty,dev_a,dev_b,neff\n")
         for i in eachindex(res.tau)
@@ -392,37 +367,34 @@ function cmd_cross(io::IO, opts::Options, ch_a::PhaseData, t_start::UInt64)
         end
         return nothing
     end
-    json_head(io, opts, opts.input)
-    isempty(opts.with) ? json_kv(io, "value_cols", opts.value_cols) : json_kv(io, "with", opts.with)
-    json_key(io, "record")
-    json_record(io, opts, ch_a)
-    prepared_a = (opts.filled, opts.removed_offset, opts.removed_drift)
-    opts.filled, opts.removed_offset, opts.removed_drift = prepared_b
-    json_key(io, "record_b")
-    json_record(io, opts, ch_b)
-    opts.filled, opts.removed_offset, opts.removed_drift = prepared_a
-    json_key(io, "cross_adev")
-    print(io, '{')
-    json_kv(io, "tau", res.tau, true)
-    json_kv(io, "covar", res.covar)
-    json_kv(io, "dev", res.dev)
-    json_kv(io, "uncertainty", res.uncertainty)
-    json_kv(io, "dev_a", res.dev_a)
-    json_kv(io, "dev_b", res.dev_b)
-    json_kv(io, "neff", res.neff)
-    print(io, '}')
-    json_key(io, "cross_spectrum")
-    print(io, '{')
-    nfreq = length(spec.freq)
-    json_kv(io, "nperseg", spec.nperseg, true)
-    json_kv(io, "nseg", spec.nseg)
-    json_kv(io, "f", view(spec.freq, 2:nfreq))
-    json_kv(io, "sy", view(spec.psd, 2:nfreq))
-    json_kv(io, "floor", view(spec.floor, 2:nfreq))
-    json_kv(io, "sy_a", view(spec.psd_a, 2:nfreq))
-    json_kv(io, "sy_b", view(spec.psd_b, 2:nfreq))
-    print(io, '}')
-    return elapsed(io, t_start)
+    json_doc(io, opts, opts.input, t_start) do obj
+        isempty(opts.with) ? obj("value_cols", opts.value_cols) : obj("with", opts.with)
+        json_record(obj, "record", opts, channel_a)
+        prepared_a = (opts.filled, opts.removed_offset, opts.removed_drift)
+        opts.filled, opts.removed_offset, opts.removed_drift = prepared_b
+        json_record(obj, "record_b", opts, channel_b)
+        opts.filled, opts.removed_offset, opts.removed_drift = prepared_a
+        json_object(obj, "cross_adev") do ca
+            ca("tau", res.tau)
+            ca("covar", res.covar)
+            ca("dev", res.dev)
+            ca("uncertainty", res.uncertainty)
+            ca("dev_a", res.dev_a)
+            ca("dev_b", res.dev_b)
+            ca("neff", res.neff)
+        end
+        json_object(obj, "cross_spectrum") do cs
+            nfreq = length(spec.freq)
+            cs("nperseg", spec.nperseg)
+            cs("nseg", spec.nseg)
+            cs("f", view(spec.freq, 2:nfreq))
+            cs("sy", view(spec.psd, 2:nfreq))
+            cs("floor", view(spec.floor, 2:nfreq))
+            cs("sy_a", view(spec.psd_a, 2:nfreq))
+            cs("sy_b", view(spec.psd_b, 2:nfreq))
+        end
+    end
+    return nothing
 end
 
 function cmd_drift(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
@@ -449,74 +421,70 @@ function cmd_drift(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
         print(io, ',', n, '\n')
         return nothing
     end
-    json_head(io, opts, src)
-    json_key(io, "record")
-    json_record(io, opts, data)
-    json_key(io, "analysis")
-    print(io, '{')
-    json_kv(io, "quantity", quantity(opts), true)
-    json_kv(io, "model", opts.model)
-    json_kv(io, "method", opts.method)
-    json_preprocessing(io, opts)
-    print(io, '}')
-    json_key(io, "drift")
-    print(io, '{')
-    json_kv(io, "model", opts.model, true)
-    json_kv(io, "method", opts.method)
-    json_kv(io, "coef", fit.coef)
-    json_kv(io, "stderr", fit.stderr)
-    json_kv(io, "drift_per_day", fit.rate)
-    json_kv(io, "drift_per_day_err", fit.rate_stderr)
-    json_kv(io, "rms", fit.rms)
-    json_kv(io, "n", n)
-    if opts.series > 0
-        idx = collect(1:max(1, cld(length(fit.t), opts.series)):length(fit.t))
-        json_key(io, "series")
-        print(io, '{')
-        json_kv(io, "t", fit.t[idx], true)
-        json_kv(io, "y", fit.y[idx])
-        json_kv(io, "fit", fit.fit[idx])
-        print(io, '}')
+    json_doc(io, opts, src, t_start) do obj
+        json_record(obj, "record", opts, data)
+        json_object(obj, "analysis") do ana
+            ana("quantity", quantity(opts))
+            ana("model", opts.model)
+            ana("method", opts.method)
+            json_preprocessing(ana, opts)
+        end
+        json_object(obj, "drift") do df
+            df("model", opts.model)
+            df("method", opts.method)
+            df("coef", fit.coef)
+            df("stderr", fit.stderr)
+            df("drift_per_day", fit.rate)
+            df("drift_per_day_err", fit.rate_stderr)
+            df("rms", fit.rms)
+            df("n", n)
+            if opts.series > 0
+                idx = collect(1:max(1, cld(length(fit.t), opts.series)):length(fit.t))
+                json_object(df, "series") do ser
+                    ser("t", fit.t[idx])
+                    ser("y", fit.y[idx])
+                    ser("fit", fit.fit[idx])
+                end
+            end
+        end
     end
-    print(io, '}')
-    return elapsed(io, t_start)
-end
-
-function json_holdover_fit(io::IO, data::PhaseData, h::HoldoverResult)
-    pred = try
-        pf = powerlaw_fit(data)
-        h_dict = Dict{Int,Float64}(zip(pf.alphas, pf.h))
-        tau0 = Float64(data.tau0)
-        limit = isnan(h.limit) ? nothing : h.limit
-        h.grow > 0 ? holdover(h_dict; tau0=tau0, grow=h.grow, tau=h.tau, drift=h.drift, anchor=h.anchor, limit, confidence=h.confidence) :
-                     holdover(h_dict; tau0=tau0, train=h.train, tau=h.tau, drift=h.drift, anchor=h.anchor, limit, confidence=h.confidence)
-    catch err
-        err isa ArgumentError || rethrow()
-        print(io, '{')
-        json_kv(io, "error", error_message(err), true)
-        print(io, '}')
-        return nothing
-    end
-    print(io, '{')
-    json_kv(io, "alphas", pred.alphas, true)
-    json_kv(io, "noise_types", String[String(SigmaTau._noise_symbol(a)) for a in pred.alphas])
-    json_kv(io, "sigma", pred.sigma)
-    json_kv(io, "quantile", pred.quantile)
-    json_key(io, "budget")
-    print(io, '[')
-    for j in eachindex(pred.alphas)
-        j > 1 && print(io, ',')
-        json_array(io, pred.budget[:, j])
-    end
-    print(io, ']')
-    json_kv(io, "time_to_limit", pred.time_to_limit)
-    print(io, '}')
     return nothing
 end
 
-function holdover_reference(data::PhaseData, h::HoldoverResult)
-    ms = Int[round(Int, t / data.tau0) for t in h.tau]
-    return h.drift ? sqrt(20.0) .* htdev(data, ms; ci=false).dev : sqrt(6.0) .* tdev(data, ms; ci=false).dev
+function json_holdover_fit(obj::JsonObject, data::PhaseData, hold::HoldoverResult)
+    pred = try
+        pl_fit = powerlaw_fit(data)
+        h_dict = Dict{Int,Float64}(zip(pl_fit.alphas, pl_fit.h))
+        tau0 = Float64(data.tau0)
+        limit = isnan(hold.limit) ? nothing : hold.limit
+        hold.grow > 0 ? holdover(h_dict; tau0=tau0, grow=hold.grow, tau=hold.tau, drift=hold.drift, anchor=hold.anchor, limit, confidence=hold.confidence) :
+                        holdover(h_dict; tau0=tau0, train=hold.train, tau=hold.tau, drift=hold.drift, anchor=hold.anchor, limit, confidence=hold.confidence)
+    catch err
+        err isa ArgumentError || rethrow()
+        json_object(obj, "predicted") do out
+            out("error", error_message(err))
+        end
+        return nothing
+    end
+    json_object(obj, "predicted") do out
+        out("alphas", pred.alphas)
+        out("noise_types", String[String(SigmaTau._noise_symbol(a)) for a in pred.alphas])
+        out("sigma", pred.sigma)
+        out("quantile", pred.quantile)
+        json_array(out, "budget") do aio
+            for j in eachindex(pred.alphas)
+                j > 1 && print(aio, ',')
+                json_array(aio, pred.budget[:, j])
+            end
+        end
+        out("time_to_limit", pred.time_to_limit)
+    end
+    return nothing
+end
+
+function holdover_reference(data::PhaseData, hold::HoldoverResult)
+    ms = Int[round(Int, t / data.tau0) for t in hold.tau]
+    return hold.drift ? sqrt(20.0) .* htdev(data, ms; ci=false).dev : sqrt(6.0) .* tdev(data, ms; ci=false).dev
 end
 
 function holdover_model(data::PhaseData, train::Float64, drift::Bool)
@@ -525,8 +493,8 @@ function holdover_model(data::PhaseData, train::Float64, drift::Bool)
     ntrain >= KALMAN_MIN_TRAIN || throw(CLIError(EXIT_ANALYSIS, "the clock model needs a training stretch of " *
         string(KALMAN_MIN_TRAIN) * " samples or more; this one has " * string(ntrain) *
         " (--train sets it, by default a quarter of the record)"))
-    pf = powerlaw_fit(PhaseData(data.x[1:ntrain], data.tau0))
-    return clock_model(Dict{Int,Float64}(zip(pf.alphas, pf.h)); tau0=tau0, drift, tau_max=length(data.x) * tau0), maximum(pf.x)
+    pl_fit = powerlaw_fit(PhaseData(data.x[1:ntrain], data.tau0))
+    return clock_model(Dict{Int,Float64}(zip(pl_fit.alphas, pl_fit.h)); tau0=tau0, drift, tau_max=length(data.x) * tau0), maximum(pl_fit.x)
 end
 
 function cmd_holdover(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
@@ -537,97 +505,92 @@ function cmd_holdover(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
     tau = isempty(opts.taus) ? nothing : opts.taus
     fitted = opts.kalman ? holdover_model(data, train, opts.fit_drift) : nothing
     model = fitted === nothing ? nothing : fitted[1]
-    h = model !== nothing ? holdover(data, model; train, tau, limit, confidence=opts.confidence) :
-        opts.grow > 0 ? holdover(data; grow=opts.grow, tau, drift=opts.fit_drift, anchor=opts.anchor, limit, confidence=opts.confidence) :
-                        holdover(data; train, tau, drift=opts.fit_drift, anchor=opts.anchor, limit, confidence=opts.confidence)
+    # One call per predictor and stretch kind so --trim resolves each call statically.
+    hold = model !== nothing ? holdover(data, model; train, tau, limit, confidence=opts.confidence) :
+           opts.grow > 0 ? holdover(data; grow=opts.grow, tau, drift=opts.fit_drift, anchor=opts.anchor, limit, confidence=opts.confidence) :
+                           holdover(data; train, tau, drift=opts.fit_drift, anchor=opts.anchor, limit, confidence=opts.confidence)
     src = source_name(opts, data)
     if opts.format != "json"
         print(io, CSV_HOLDOVER, '\n')
-        for i in eachindex(h.tau)
+        for i in eachindex(hold.tau)
             csv_field(io, src)
             print(io, ',')
-            csv_number(io, h.grow > 0 ? h.grow * h.tau[i] : h.train)
+            csv_number(io, hold.grow > 0 ? hold.grow * hold.tau[i] : hold.train)
             print(io, ',')
-            csv_number(io, h.tau[i])
+            csv_number(io, hold.tau[i])
             print(io, ',')
-            csv_number(io, h.rms[i])
+            csv_number(io, hold.rms[i])
             print(io, ',')
-            csv_number(io, h.quantile[i])
+            csv_number(io, hold.quantile[i])
             print(io, ',')
-            csv_number(io, h.worst[i])
+            csv_number(io, hold.worst[i])
             print(io, ',')
-            csv_number(io, h.mean[i])
-            print(io, ',', h.n[i], ',')
-            csv_number(io, h.limit)
+            csv_number(io, hold.mean[i])
+            print(io, ',', hold.n[i], ',')
+            csv_number(io, hold.limit)
             print(io, ',')
-            csv_number(io, h.time_to_limit)
+            csv_number(io, hold.time_to_limit)
             print(io, ',')
-            model === nothing || csv_number(io, h.claimed[i])
+            model === nothing || csv_number(io, hold.claimed[i])
             print(io, '\n')
         end
         return nothing
     end
-    json_head(io, opts, src)
-    json_key(io, "record")
-    json_record(io, opts, data)
-    json_key(io, "analysis")
-    print(io, '{')
-    json_kv(io, "quantity", quantity(opts), true)
-    json_preprocessing(io, opts)
-    print(io, '}')
-    json_key(io, "holdover")
-    print(io, '{')
-    json_kv(io, "train", h.train, true)
-    json_kv(io, "grow", h.grow)
-    json_kv(io, "drift", h.drift)
-    json_kv(io, "anchor", h.anchor)
-    json_kv(io, "confidence", h.confidence)
-    json_kv(io, "tau", h.tau)
-    json_kv(io, "rms", h.rms)
-    json_kv(io, "quantile", h.quantile)
-    json_kv(io, "worst", h.worst)
-    json_kv(io, "mean", h.mean)
-    json_kv(io, "n", h.n)
-    json_kv(io, "reference", holdover_reference(data, h))
-    json_kv(io, "limit", h.limit)
-    json_kv(io, "time_to_limit", h.time_to_limit)
-    if opts.fit
-        json_key(io, "predicted")
-        json_holdover_fit(io, data, h)
+    json_doc(io, opts, src, t_start) do obj
+        json_record(obj, "record", opts, data)
+        json_object(obj, "analysis") do ana
+            ana("quantity", quantity(opts))
+            json_preprocessing(ana, opts)
+        end
+        json_object(obj, "holdover") do ho
+            ho("train", hold.train)
+            ho("grow", hold.grow)
+            ho("drift", hold.drift)
+            ho("anchor", hold.anchor)
+            ho("confidence", hold.confidence)
+            ho("tau", hold.tau)
+            ho("rms", hold.rms)
+            ho("quantile", hold.quantile)
+            ho("worst", hold.worst)
+            ho("mean", hold.mean)
+            ho("n", hold.n)
+            ho("reference", holdover_reference(data, hold))
+            ho("limit", hold.limit)
+            ho("time_to_limit", hold.time_to_limit)
+            opts.fit && json_holdover_fit(ho, data, hold)
+            if model !== nothing
+                ho("claimed", hold.claimed)
+                json_clock_model(ho, "model", model)
+                ho("fit_tau_max", fitted[2])
+            end
+        end
     end
-    if model !== nothing
-        json_kv(io, "claimed", h.claimed)
-        json_key(io, "model")
-        json_clock_model(io, model)
-        json_kv(io, "fit_tau_max", fitted[2])
-    end
-    print(io, '}')
-    return elapsed(io, t_start)
+    return nothing
 end
 
 function run_model(io::IO, opts::Options)
     tau0 = isnan(opts.tau0) ? 1.0 : opts.tau0
     ms = tau_values(tau_mode(opts.grid), opts.synth, :mdev)
     tau = tau0 .* ms
-    json_head(io, opts, "model")
-    json_key(io, "model")
-    print(io, '{')
-    json_kv(io, "tau0", tau0, true)
-    json_kv(io, "n", opts.synth)
-    json_kv(io, "tau", tau)
-    json_key(io, "clocks")
-    print(io, '[')
-    for (i, (R, q1, q2, q3)) in enumerate(opts.models)
-        i > 1 && print(io, ',')
-        model = ClockModel(; tau0, R, q1, q2, q3)
-        print(io, '{')
-        for (j, dev) in enumerate((:mdev, :adev, :mhdev)) # q3 diverges for ADEV/MDEV
-            q3 > 0 && dev !== :mhdev ? json_null(io, String(dev), j == 1) :
-                                       json_kv(io, String(dev), powerlaw_sigma(model, tau; deviation=dev), j == 1)
+    json_doc(io, opts, "model") do obj
+        json_object(obj, "model") do mod
+            mod("tau0", tau0)
+            mod("n", opts.synth)
+            mod("tau", tau)
+            json_array(mod, "clocks") do aio
+                for (i, (R, q1, q2, q3)) in enumerate(opts.models)
+                    i > 1 && print(aio, ',')
+                    model = ClockModel(; tau0, R, q1, q2, q3)
+                    json_object(aio) do item
+                        for dev in (:mdev, :adev, :mhdev) # q3 diverges for ADEV/MDEV
+                            q3 > 0 && dev !== :mhdev ? item(String(dev), nothing) :
+                                                       item(String(dev), powerlaw_sigma(model, tau; deviation=dev))
+                        end
+                    end
+                end
+            end
         end
-        print(io, '}')
     end
-    print(io, "]}}\n")
     return nothing
 end
 
@@ -682,30 +645,29 @@ function run_phasenoise(io::IO, opts::Options, t_start::UInt64)
         end
         return nothing
     end
-    json_head(io, opts, opts.input)
-    json_key(io, "spectrum")
-    print(io, '{')
-    json_kv(io, "quantity", opts.density, true)
-    json_kv(io, "carrier", opts.carrier)
-    json_kv(io, "n", length(f))
-    json_kv(io, "band", Float64[band[1], band[2]])
-    json_kv(io, "f", f)
-    json_kv(io, "value", S)
-    print(io, '}')
-    json_key(io, "results")
-    print(io, '[')
-    for (j, dev) in enumerate(opts.devs)
-        j > 1 && print(io, ',')
-        print(io, '{')
-        json_kv(io, "deviation", String(dev), true)
-        json_kv(io, "tau", taus)
-        json_kv(io, "dev", devs[j])
-        json_kv(io, "below", below[j])
-        json_kv(io, "above", above[j])
-        print(io, '}')
+    json_doc(io, opts, opts.input, t_start) do obj
+        json_object(obj, "spectrum") do spec
+            spec("quantity", opts.density)
+            spec("carrier", opts.carrier)
+            spec("n", length(f))
+            spec("band", Float64[band[1], band[2]])
+            spec("f", f)
+            spec("value", S)
+        end
+        json_array(obj, "results") do aio
+            for (j, dev) in enumerate(opts.devs)
+                j > 1 && print(aio, ',')
+                json_object(aio) do item
+                    item("deviation", String(dev))
+                    item("tau", taus)
+                    item("dev", devs[j])
+                    item("below", below[j])
+                    item("above", above[j])
+                end
+            end
+        end
     end
-    print(io, ']')
-    return elapsed(io, t_start)
+    return nothing
 end
 
 function steer_prediction(model::ClockModel, gains::SteeringGains, tau::Vector{Float64})
@@ -728,14 +690,19 @@ function rms_finite(v::AbstractVector{Float64})
 end
 
 function json_clock_model(io::IO, model::ClockModel)
-    print(io, '{')
-    json_kv(io, "R", model.R, true)
-    json_kv(io, "q1", model.q1)
-    json_kv(io, "q2", model.q2)
-    json_kv(io, "q3", model.q3)
-    json_kv(io, "flicker_fm", model.flicker_fm)
-    json_kv(io, "flicker_pm", model.flicker_pm)
-    print(io, '}')
+    json_object(io) do out
+        out("R", model.R)
+        out("q1", model.q1)
+        out("q2", model.q2)
+        out("q3", model.q3)
+        out("flicker_fm", model.flicker_fm)
+        out("flicker_pm", model.flicker_pm)
+    end
+end
+
+function json_clock_model(obj::JsonObject, key::String, model::ClockModel)
+    json_key(obj, key)
+    json_clock_model(obj.io, model)
 end
 
 function cmd_steer(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
@@ -773,56 +740,50 @@ function cmd_steer(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
     end
     poles = steering_poles(gains)
     nstep = round(Int, interval / tau0)
-    json_head(io, opts, src)
-    json_key(io, "record")
-    json_record(io, opts, data)
-    json_key(io, "analysis")
-    print(io, '{')
-    json_kv(io, "quantity", quantity(opts), true)
-    json_preprocessing(io, opts)
-    print(io, '}')
-    json_key(io, "steer")
-    print(io, '{')
-    json_kv(io, "train", train, true)
-    json_kv(io, "interval", interval)
-    json_key(io, "gains")
-    print(io, '{')
-    json_kv(io, "phase", gains.phase, true)
-    json_kv(io, "frequency", gains.frequency)
-    json_kv(io, "integral", gains.integral)
-    print(io, '}')
-    json_kv(io, "time_constants", poles.time_constants)
-    json_kv(io, "frequencies", poles.frequencies)
-    json_kv(io, "drift", model.drift)
-    json_key(io, "model")
-    json_clock_model(io, model)
-    json_kv(io, "tau", sigma_free.tau)
-    json_kv(io, "free", sigma_free.dev)
-    json_kv(io, "steered", sigma_steered.dev)
-    json_kv(io, "phase_rms", rms_finite(steered.x))
-    json_kv(io, "steers_rms", rms_finite(res.steers[(ntrain ÷ nstep + 1) * nstep:nstep:N]))
-    json_key(io, "predicted")
-    print(io, '{')
-    if pred isa SteeringPrediction
-        json_kv(io, "phase", pred.phase, true)
-        json_kv(io, "frequency", pred.frequency)
-        json_kv(io, "steers", pred.steers)
-        json_kv(io, "adev", pred.adev)
-    else
-        json_kv(io, "error", pred, true)
+    json_doc(io, opts, src, t_start) do obj
+        json_record(obj, "record", opts, data)
+        json_object(obj, "analysis") do ana
+            ana("quantity", quantity(opts))
+            json_preprocessing(ana, opts)
+        end
+        json_object(obj, "steer") do st
+            st("train", train)
+            st("interval", interval)
+            json_object(st, "gains") do gn
+                gn("phase", gains.phase)
+                gn("frequency", gains.frequency)
+                gn("integral", gains.integral)
+            end
+            st("time_constants", poles.time_constants)
+            st("frequencies", poles.frequencies)
+            st("drift", model.drift)
+            json_clock_model(st, "model", model)
+            st("tau", sigma_free.tau)
+            st("free", sigma_free.dev)
+            st("steered", sigma_steered.dev)
+            st("phase_rms", rms_finite(steered.x))
+            st("steers_rms", rms_finite(res.steers[(ntrain ÷ nstep + 1) * nstep:nstep:N]))
+            json_object(st, "predicted") do pr
+                if pred isa SteeringPrediction
+                    pr("phase", pred.phase)
+                    pr("frequency", pred.frequency)
+                    pr("steers", pred.steers)
+                    pr("adev", pred.adev)
+                else
+                    pr("error", pred)
+                end
+            end
+            if opts.series > 0
+                idx = series_index(res.steered.x, opts.series)
+                json_object(st, "series") do ser
+                    ser("t", Float64[(i - 1) * tau0 for i in idx])
+                    ser("steered", res.steered.x[idx])
+                    ser("correction", res.correction[idx])
+                end
+            end
+        end
     end
-    print(io, '}')
-    if opts.series > 0
-        idx = series_index(res.steered.x, opts.series)
-        json_key(io, "series")
-        print(io, '{')
-        json_kv(io, "t", Float64[(i - 1) * tau0 for i in idx], true)
-        json_kv(io, "steered", res.steered.x[idx])
-        json_kv(io, "correction", res.correction[idx])
-        print(io, '}')
-    end
-    print(io, '}')
-    return elapsed(io, t_start)
+    return nothing
 end
 
 function synth_models(opts::Options)
@@ -838,8 +799,8 @@ function synth_models(opts::Options)
 end
 
 function synth_ensemble(opts::Options)
-    cc, _ = simulate_ensemble(synth_models(opts), opts.synth, reference=0, rng=Random.Xoshiro(opts.seed))
-    return cc
+    comparisons, _ = simulate_ensemble(synth_models(opts), opts.synth, reference=0, rng=Random.Xoshiro(opts.seed))
+    return comparisons
 end
 
 function clock_names(opts::Options)
@@ -868,28 +829,28 @@ function read_ensemble(opts::Options)
     return ClockComparisons(records; names=clock_names(opts))
 end
 
-function run_timescale(cc::ClockComparisons, opts::Options, kalman::Bool)
+function run_timescale(comparisons::ClockComparisons, opts::Options, kalman::Bool)
     alg = Symbol(opts.algorithm)
     opts.flicker && !(alg === :greenhall || alg === :jones_tryon) && throw(usage_error("--flicker needs --algorithm greenhall or jones_tryon"))
     if !kalman
-        isempty(opts.steps) && return timescale(cc; algorithm=alg, wmax=opts.wmax), ClockModel[]
-        return timescale(cc; algorithm=alg, wmax=opts.wmax, steps=Symbol(opts.steps)), ClockModel[]
+        isempty(opts.steps) && return timescale(comparisons; algorithm=alg, wmax=opts.wmax), ClockModel[]
+        return timescale(comparisons; algorithm=alg, wmax=opts.wmax, steps=Symbol(opts.steps)), ClockModel[]
     end
-    k = size(cc.x, 2)
+    k = size(comparisons.x, 2)
     k >= 3 || throw(usage_error("--algorithm $(opts.algorithm) fits a model per clock and needs three or more clocks"))
     1 <= opts.pivot <= k || throw(usage_error("--pivot must be between 1 and $k"))
-    models = opts.synth > 0 && !opts.fitted ? synth_models(opts) : clock_models(cc; flicker=opts.flicker)
-    return timescale(cc; algorithm=alg, models, pivot=opts.pivot, wmax=opts.wmax), models
+    models = opts.synth > 0 && !opts.fitted ? synth_models(opts) : clock_models(comparisons; flicker=opts.flicker)
+    return timescale(comparisons; algorithm=alg, models, pivot=opts.pivot, wmax=opts.wmax), models
 end
 
 function cmd_timescale(io::IO, opts::Options, ::PhaseData, t_start::UInt64)
-    cc = opts.synth > 0 ? synth_ensemble(opts) : read_ensemble(opts)
-    N, k = size(cc.x)
+    comparisons = opts.synth > 0 ? synth_ensemble(opts) : read_ensemble(opts)
+    N, k = size(comparisons.x)
     N >= 16 || throw(CLIError(EXIT_ANALYSIS, "a timescale needs at least 16 samples"))
     kalman = opts.algorithm in ("greenhall", "jones_tryon", "stein")
-    res, models = run_timescale(cc, opts, kalman)
+    res, models = run_timescale(comparisons, opts, kalman)
     fitted = kalman && (opts.synth == 0 || opts.fitted)
-    bare = String[cc.names[i] for i in eachindex(models) if fitted && models[i].q1 == 0 && models[i].flicker_fm == 0]
+    bare = String[comparisons.names[i] for i in eachindex(models) if fitted && models[i].q1 == 0 && models[i].flicker_fm == 0]
     isempty(bare) || (opts.note = "the fit finds no white FM in " * join(bare, ", ") *
                                   ": the record does not resolve it, and the scale follows it; --algorithm at1 takes no model")
     late = max(1, N ÷ 2):N
@@ -902,7 +863,7 @@ function cmd_timescale(io::IO, opts::Options, ::PhaseData, t_start::UInt64)
     if opts.format != "json"
         print(io, "clock,weight,weight_mean,error_rms\n")
         for i in 1:k
-            csv_field(io, cc.names[i])
+            csv_field(io, comparisons.names[i])
             print(io, ',')
             csv_number(io, res.weights[end, i])
             print(io, ',')
@@ -914,87 +875,82 @@ function cmd_timescale(io::IO, opts::Options, ::PhaseData, t_start::UInt64)
         return nothing
     end
     ms = tau_values(tau_mode(opts.grid), N, :adev)
-    json_head(io, opts, opts.synth > 0 ? "synthetic" : opts.input)
-    json_key(io, "timescale")
-    print(io, '{')
-    json_kv(io, "algorithm", opts.algorithm, true)
-    json_kv(io, "tau0", cc.tau0)
-    json_kv(io, "n", N)
-    json_kv(io, "reference", cc.reference)
-    json_kv(io, "wmax", opts.wmax)
-    kalman && json_kv(io, "pivot", opts.pivot)
-    isempty(opts.steps) || json_kv(io, "steps", opts.steps)
-    if opts.flicker
-        json_key(io, "flicker")
-        print(io, '{')
-        json_kv(io, "fm", Int[length(SigmaTau._fm_taus(m)) for m in models], true)
-        json_kv(io, "pm", Int[length(SigmaTau._pm_taus(m)) for m in models])
-        print(io, '}')
-    end
-    json_kv(io, "clocks", cc.names)
-    if kalman
-        json_kv(io, "fitted", fitted)
-        json_key(io, "models")
-        print(io, '[')
-        for (i, model) in enumerate(models)
-            i > 1 && print(io, ',')
-            json_clock_model(io, model)
+    json_doc(io, opts, opts.synth > 0 ? "synthetic" : opts.input, t_start) do obj
+        json_object(obj, "timescale") do ts
+            ts("algorithm", opts.algorithm)
+            ts("tau0", comparisons.tau0)
+            ts("n", N)
+            ts("reference", comparisons.reference)
+            ts("wmax", opts.wmax)
+            kalman && ts("pivot", opts.pivot)
+            isempty(opts.steps) || ts("steps", opts.steps)
+            if opts.flicker
+                json_object(ts, "flicker") do fl
+                    fl("fm", Int[length(SigmaTau._fm_taus(m)) for m in models])
+                    fl("pm", Int[length(SigmaTau._pm_taus(m)) for m in models])
+                end
+            end
+            ts("clocks", comparisons.names)
+            if kalman
+                ts("fitted", fitted)
+                json_array(ts, "models") do aio
+                    for (i, model) in enumerate(models)
+                        i > 1 && print(aio, ',')
+                        json_clock_model(aio, model)
+                    end
+                end
+            end
+            ts("weight", res.weights[end, :])
+            ts("weight_mean", wmean)
+            ts("error_rms", rms)
+            json_object(ts, "adev") do ad
+                scale_adev = adev(timescale_phase(res), ms; ci=false)
+                ad("tau", scale_adev.tau)
+                ad("scale", scale_adev.dev)
+                for (key, mat) in (("clocks", res.x), ("readings", comparisons.x))
+                    json_array(ad, key) do aio
+                        for i in 1:k
+                            i > 1 && print(aio, ',')
+                            json_array(aio, adev(PhaseData(mat[:, i], comparisons.tau0), ms; ci=false).dev)
+                        end
+                    end
+                end
+            end
+            if opts.series > 0
+                idx = collect(1:max(1, cld(N, opts.series)):N)
+                json_object(ts, "series") do ser
+                    ser("t", res.t[idx])
+                    ser("scale", timescale_phase(res).x[idx])
+                    json_array(ser, "weights") do aio
+                        for i in 1:k
+                            i > 1 && print(aio, ',')
+                            json_array(aio, res.weights[idx, i])
+                        end
+                    end
+                end
+            end
         end
-        print(io, ']')
     end
-    json_kv(io, "weight", res.weights[end, :])
-    json_kv(io, "weight_mean", wmean)
-    json_kv(io, "error_rms", rms)
-    json_key(io, "adev")
-    print(io, '{')
-    scale_adev = adev(timescale_phase(res), ms; ci=false)
-    json_kv(io, "tau", scale_adev.tau, true)
-    json_kv(io, "scale", scale_adev.dev)
-    for (key, mat) in (("clocks", res.x), ("readings", cc.x))
-        json_key(io, key)
-        print(io, '[')
-        for i in 1:k
-            i > 1 && print(io, ',')
-            json_array(io, adev(PhaseData(mat[:, i], cc.tau0), ms; ci=false).dev)
-        end
-        print(io, ']')
-    end
-    print(io, '}')
-    if opts.series > 0
-        idx = collect(1:max(1, cld(N, opts.series)):N)
-        json_key(io, "series")
-        print(io, '{')
-        json_kv(io, "t", res.t[idx], true)
-        json_kv(io, "scale", timescale_phase(res).x[idx])
-        json_key(io, "weights")
-        print(io, '[')
-        for i in 1:k
-            i > 1 && print(io, ',')
-            json_array(io, res.weights[idx, i])
-        end
-        print(io, "]}")
-    end
-    print(io, '}')
-    return elapsed(io, t_start)
+    return nothing
 end
 
 function hat_records(opts::Options)
-    cc = opts.synth > 0 ? synth_ensemble(opts) : read_ensemble(opts)
-    k = size(cc.x, 2)
+    comparisons = opts.synth > 0 ? synth_ensemble(opts) : read_ensemble(opts)
+    k = size(comparisons.x, 2)
     if opts.pairs
         opts.synth > 0 && throw(usage_error("--pairs goes with a FILE"))
         k == 3 && opts.reference || throw(usage_error("--pairs takes three columns, A−B, B−C and C−A, and no --no-reference"))
         records = Matrix{PhaseData{Float64}}(undef, 3, 3)
-        records[1, 2] = cc[1]
-        records[2, 3] = cc[2]
-        records[3, 1] = cc[3]
+        records[1, 2] = comparisons[1]
+        records[2, 3] = comparisons[2]
+        records[3, 1] = comparisons[3]
         return records, ["A", "B", "C"]
     end
     reference = opts.reference && opts.synth <= 0
     k + reference >= 3 || throw(usage_error(opts.synth > 0 ? "hat needs three or more simulated clocks (--clocks): their reference is perfect and counts as none" :
                                                              "--no-reference needs three or more clocks"))
-    records = SigmaTau._hat_records(cc, reference, "hat")
-    return records, size(records, 1) > k ? [cc.names; "reference"] : cc.names
+    records = SigmaTau._hat_records(comparisons, reference, "hat")
+    return records, size(records, 1) > k ? [comparisons.names; "reference"] : comparisons.names
 end
 
 hat_record(records::Matrix{PhaseData{Float64}}, i::Int, j::Int) =
@@ -1044,41 +1000,39 @@ function cmd_hat(io::IO, opts::Options, ::PhaseData, t_start::UInt64)
         end
         return nothing
     end
-    json_head(io, opts, opts.synth > 0 ? "synthetic" : opts.input)
-    json_key(io, "hat")
-    print(io, '{')
-    json_kv(io, "method", covariance ? "groslambert" : "hat", true)
-    json_kv(io, "interval", opts.klts ? "klts" : "chi2")
-    json_kv(io, "layout", opts.pairs ? "pairs" : "reference")
-    json_kv(io, "tau0", tau0)
-    json_kv(io, "n", N)
-    json_kv(io, "confidence", opts.confidence)
-    json_kv(io, "clocks", names)
-    json_key(io, "pairs")
-    print(io, '[')
-    for i in 1:k, j in i + 1:k
-        (i, j) == (1, 2) || print(io, ',')
-        json_array(io, [i, j])
-    end
-    print(io, ']')
-    json_key(io, "results")
-    print(io, '[')
-    for q in eachindex(opts.devs)
-        q > 1 && print(io, ',')
-        entry = registry_entry(opts.devs[q])
-        print(io, '{')
-        json_kv(io, "deviation", String(entry.name), true)
-        for (key, results) in (("clocks", clocks[q]), ("pairs", pairs[q]))
-            json_key(io, key)
-            print(io, '[')
-            for (c, res) in enumerate(results)
-                c > 1 && print(io, ',')
-                json_result(io, res, entry.label, String(entry.axis))
+    json_doc(io, opts, opts.synth > 0 ? "synthetic" : opts.input, t_start) do obj
+        json_object(obj, "hat") do hat
+            hat("method", covariance ? "groslambert" : "hat")
+            hat("interval", opts.klts ? "klts" : "chi2")
+            hat("layout", opts.pairs ? "pairs" : "reference")
+            hat("tau0", tau0)
+            hat("n", N)
+            hat("confidence", opts.confidence)
+            hat("clocks", names)
+            json_array(hat, "pairs") do aio
+                for i in 1:k, j in i + 1:k
+                    (i, j) == (1, 2) || print(aio, ',')
+                    json_array(aio, [i, j])
+                end
             end
-            print(io, ']')
+            json_array(hat, "results") do aio
+                for q in eachindex(opts.devs)
+                    q > 1 && print(aio, ',')
+                    entry = registry_entry(opts.devs[q])
+                    json_object(aio) do item
+                        item("deviation", String(entry.name))
+                        for (key, results) in (("clocks", clocks[q]), ("pairs", pairs[q]))
+                            json_array(item, key) do rio
+                                for (c, res) in enumerate(results)
+                                    c > 1 && print(rio, ',')
+                                    json_result(rio, res, entry.label, String(entry.axis))
+                                end
+                            end
+                        end
+                    end
+                end
+            end
         end
-        print(io, '}')
     end
-    print(io, "]}")
-    return elapsed(io, t_start)
+    return nothing
 end

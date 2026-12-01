@@ -95,6 +95,8 @@ function report_error(out::IO, err::IO, opts::Options, code::Int, msg::String)
 end
 
 """
+    sigmatau(args; out=stdout, err=stderr, tty=false) -> Int
+
 Run one `sigmatau` command and return its exit code (0 ok, 1 usage, 2 input, 3 analysis, 4 output).
 Never calls `exit`; when `tty=true` and neither `--format` nor `--out` is set, formats output as a table.
 """

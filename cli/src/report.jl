@@ -30,13 +30,13 @@ end
 function sci(io::IO, x::Float64, digits::Int=4) # e-notation to `digits` sig figs, "–" if non-finite
     isfinite(x) || return print(io, "–")
     x == 0 && return print(io, "0")
-    exp10_val = floor(Int, log10(abs(x)))
-    mant = round(x / exp10(exp10_val); digits=digits - 1)
+    exponent = floor(Int, log10(abs(x)))
+    mant = round(x / exp10(exponent); digits=digits - 1)
     if abs(mant) >= 10
         mant /= 10
-        exp10_val += 1
+        exponent += 1
     end
-    print(io, round(mant; digits=digits - 1), 'e', exp10_val)
+    print(io, round(mant; digits=digits - 1), 'e', exponent)
 end
 
 function plain(io::IO, x::Float64, digits::Int=5) # plain for moderate magnitudes, else e-notation
