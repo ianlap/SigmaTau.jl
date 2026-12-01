@@ -34,7 +34,8 @@ using Statistics
     # A short record with random-walk FM: the weights fall with the noise.
     rw = [ClockModel(; tau0=1.0, q1=1e-24 * 4.0^k, q2=1e-30 * 4.0^k) for k in 0:3]
     short, _ = simulate_ensemble(rw, 4096; reference=0, rng=Xoshiro(42))
-    @test all(<(0), diff(vec(mean(timescale(short).weights[2048:end, :]; dims=1))))
+    at_short = timescale(short)
+    @test all(<(0), diff(vec(mean(at_short.weights[2048:end, :]; dims=1))))
 
     @testset "EWFA is the plain mean of the phases" begin
         # Kettering 2023, section 3.1: the mean of the clocks' frequency steps
@@ -64,7 +65,7 @@ using Statistics
         # Random-walk FM clocks: the same steady state, so the same stability.
         rw2 = timescale(short; algorithm=:at2)
         @test adev(timescale_phase(rw2), [1, 100]; ci=false).dev ≈
-              adev(timescale_phase(timescale(short)), [1, 100]; ci=false).dev rtol=0.15
+              adev(timescale_phase(at_short), [1, 100]; ci=false).dev rtol=0.15
         x = copy(cc.x)
         x[30000:30100, 1] .= NaN
         x[1:5, 2] .= NaN
@@ -120,8 +121,11 @@ using Statistics
         # that of the readings alone, the caught step included.
         x4 = fill(NaN, 32000, 4)
         x4[1:4:end, :] = sx
+        ref_stepped = Dict((; algorithm=:ewfa) => timescale(stepped; algorithm=:ewfa),
+                           (; algorithm=:at1) => timescale(stepped; algorithm=:at1),
+                           (; algorithm=:at2, steps=:real) => re)
         for kw in ((; algorithm=:ewfa), (; algorithm=:at1), (; algorithm=:at2, steps=:real))
-            @test timescale(ClockComparisons(x4, 0.25); kw...).x[1:4:end, :] ≈ timescale(stepped; kw...).x rtol=1e-9
+            @test timescale(ClockComparisons(x4, 0.25); kw...).x[1:4:end, :] ≈ ref_stepped[kw].x rtol=1e-9
         end
     end
 
@@ -169,7 +173,8 @@ using Statistics
         lj = ClockComparisons(x, 1.0)
         @test mean(timescale(lj).weights[20002:22000, 1]) ≈ wopt[1] rtol=0.1
         turn(e) = abs((e[end] - e[20001]) / 29999 - (e[20000] - e[1]) / 19999)
-        @test turn(timescale_phase(timescale(lj; algorithm=:ewfa)).x) < 2e-13
+        lj_ew = timescale(lj; algorithm=:ewfa)
+        @test turn(timescale_phase(lj_ew).x) < 2e-13
         # :stein measures it against the pivot over its first tenth of the
         # record (2×10⁻¹⁴; 5×10⁻¹⁴ at most over 20 seeds, 1.1×10⁻¹³ from 16 readings).
         @test turn(timescale_phase(timescale(lj; algorithm=:stein, models=ms, pivot=2)).x) < 6e-14
@@ -177,9 +182,11 @@ using Statistics
         # its rate before the join leaves the scale as it is. τ_min is given:
         # its estimate takes some of the reference's noise.
         ρ = 1e-11 .* max.(0, (1:50000) .- 10000)
+        lj_ref = Dict((; algorithm=:ewfa) => lj_ew)
         for kw in ((; algorithm=:ewfa), (; algorithm=:at1, tau_min=1000.0),
                    (; algorithm=:greenhall, models=ms), (; algorithm=:jones_tryon, models=ms))
-            @test timescale(ClockComparisons(x .- ρ, 1.0); kw...).x[:, 2] ≈ timescale(lj; kw...).x[:, 2] rtol=1e-4
+            ref = get!(() -> timescale(lj; kw...), lj_ref, kw)
+            @test timescale(ClockComparisons(x .- ρ, 1.0); kw...).x[:, 2] ≈ ref.x[:, 2] rtol=1e-4
         end
         # First read while no other clock is: the scale has no reading at
         # those samples, and the clock joins when the others are back.
@@ -248,8 +255,8 @@ using Statistics
         @test size(timescale(ClockComparisons(cc.x[1:3, :], 1.0); algorithm=:ewfa).x, 1) == 3
     end
 
+    rk = timescale(cc; algorithm=:greenhall, models=ms)
     @testset "Greenhall Kalman" begin
-        rk = timescale(cc; algorithm=:greenhall, models=ms)
         @test vec(mean(rk.weights[late, :]; dims=1)) ≈ wopt rtol=0.01   # Greenhall 2003: ∝ 1/q1
         @test adev1(rk) ≈ sqrt(sum(wopt .^ 2 .* q)) rtol=0.05
         # Dissimilar clocks with white PM: quieter than every clock out to 100 s.
@@ -257,7 +264,8 @@ using Statistics
         cm, _ = simulate_ensemble(mix, 50000; reference=0, rng=Xoshiro(3))
         τs = [1, 10, 100]
         best = minimum(reduce(hcat, (adev(cm[i], τs; ci=false).dev for i in 1:4)); dims=2)
-        @test all(adev(timescale_phase(timescale(cm; algorithm=:greenhall, models=mix)), τs; ci=false).dev .< vec(best))
+        rmix = timescale(cm; algorithm=:greenhall, models=mix)
+        @test all(adev(timescale_phase(rmix), τs; ci=false).dev .< vec(best))
         x = copy(cc.x)
         x[30000:30100, 1] .= NaN
         g = timescale_phase(timescale(ClockComparisons(x, 1.0); algorithm=:greenhall, models=ms))
@@ -323,8 +331,8 @@ using Statistics
         @test all(iszero, rg.weights[1001:3000, 3])
         @test implicit_mean(rg, t0).x ≈ -eg
         @test abs(eg[3001] - eg[3000]) < 12 * sqrt(mean(abs2, diff(eg[1:1000])))
-        @test_throws ArgumentError implicit_mean(timescale(cc), t0)
-        a1 = timescale_phase(timescale(cm; algorithm=:greenhall, models=mix)).x
+        @test_throws ArgumentError implicit_mean(at, t0)
+        a1 = timescale_phase(rmix).x
         a2 = timescale_phase(timescale(cm; algorithm=:greenhall, models=mix, pivot=2)).x
         @test 1e-13 < std(a1 .- a2) < 3e-12                    # about the readings' noise, √R = 1e-12 s
     end
@@ -340,8 +348,7 @@ using Statistics
         @test adev1(st) ≈ sqrt(sum(wopt .^ 2 .* q)) rtol=0.05
         # The same optimum as Greenhall's reduced Kalman scale, to a few percent at every τ.
         τs = [1, 10, 100]
-        gr = timescale(cc; algorithm=:greenhall, models=ms)
-        @test adev(timescale_phase(st), τs; ci=false).dev ≈ adev(timescale_phase(gr), τs; ci=false).dev rtol=0.05
+        @test adev(timescale_phase(st), τs; ci=false).dev ≈ adev(timescale_phase(rk), τs; ci=false).dev rtol=0.05
         # Clocks differing in white FM and random-walk FM: quieter than each clock, as in the paper's figs 2–4.
         mix = [ClockModel(; tau0=1.0, q1=isodd(i) ? 1e-22 : 1e-24, q2=isodd(i) ? 1e-32 : 1e-28) for i in 1:4]
         cm, _ = simulate_ensemble(mix, 20000; reference=0, rng=Xoshiro(3))

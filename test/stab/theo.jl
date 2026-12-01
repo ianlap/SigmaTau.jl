@@ -89,25 +89,25 @@ using SigmaTau: _theo1_core, _theobr_ratio, _theoh_theo_m, _theoh_is_adev,
         ms = [16, 32, 64, 128]
         raw = theo1(p, ms; ci=false, correct_bias=false)
         cor = theo1(p, ms; ci=false, correct_bias=true)
-        ratio = _theobr_ratio(_f64(p.x), 1.0)
+        x = _f64(p.x)
+        ratio = _theobr_ratio(x, 1.0)
         @test cor.dev ≈ raw.dev .* sqrt(ratio)
         @test cor.tau == raw.tau
         # Thêo1 is unbiased for white FM, so the ratio sits near 1; rungs out to
         # T/2 scatter it more than Howe's, which stop at T/10.
         @test 0.5 < ratio < 2
-        @test 0.7 < _theobr_ratio(_f64(p.x), 1.0; howe=true) < 1.3
+        ratio_howe = _theobr_ratio(x, 1.0; howe=true)
+        @test 0.7 < ratio_howe < 1.3
 
         # The mean of AVAR(9+3i)/Theo1(12+4i) over i = 0…⌊N/6 − 3⌋ (SP1065 eq. 33),
         # or over i = 0…⌊N/30 − 3⌋ (Howe 2006 eq. 6) for :published.
-        x = _f64(p.x)
-        function ladder(n)
-            i = 0:n
-            mean(adev(p, collect(9 .+ 3i); ci=false).dev .^ 2 ./
-                 _theo1_core(x, collect(12 .+ 4i), 1.0) .^ 2)
-        end
-        @test _theobr_ratio(x, 1.0; exact=true) ≈ ladder(2048 ÷ 6 - 3)
-        @test _theobr_ratio(x, 1.0; exact=true, howe=true) ≈ ladder(2048 ÷ 30 - 3)
-        @test theo1(p, ms; ci=false, correct_bias=:published).dev ≈ raw.dev .* sqrt(_theobr_ratio(x, 1.0; howe=true))
+        i_full = 0:(2048 ÷ 6 - 3)
+        rung_ratios = adev(p, collect(9 .+ 3 .* i_full); ci=false).dev .^ 2 ./
+                      _theo1_core(x, collect(12 .+ 4 .* i_full), 1.0) .^ 2
+        n_howe = 2048 ÷ 30 - 3
+        @test _theobr_ratio(x, 1.0; exact=true) ≈ mean(rung_ratios)
+        @test _theobr_ratio(x, 1.0; exact=true, howe=true) ≈ mean(view(rung_ratios, 1:(n_howe + 1)))
+        @test theo1(p, ms; ci=false, correct_bias=:published).dev ≈ raw.dev .* sqrt(ratio_howe)
 
         # White PM: Table 2 bias a + b/m^c ≈ 0.09 + 0.74/m^0.4 — the ratio
         # average lands well below 1.

@@ -188,15 +188,20 @@ end
     P[1, 2] = d(1, 2)
     P[3, 2] = d(3, 2)   # mixed orientation
     P[1, 3] = d(1, 3)
-    @test all(groslambert(P, [1, 2, 4])[i].dev ≈ g3[i].dev for i in 1:3)
-    P[1, 1] = PhaseData(zeros(16), 1.0)                         # ignored, also for the grid
-    @test groslambert(P)[1].tau == groslambert(d(1, 2), d(2, 3), d(3, 1))[1].tau
+    gP = groslambert(P, [1, 2, 4])
+    @test all(gP[i].dev ≈ g3[i].dev for i in 1:3)
+    ds(i, j) = PhaseData(d(i, j).x[1:256], 1.0)
+    Ps = Matrix{PhaseData}(undef, 3, 3)
+    Ps[1, 2], Ps[3, 2], Ps[1, 3] = ds(1, 2), ds(3, 2), ds(1, 3)
+    Ps[1, 1] = PhaseData(zeros(16), 1.0)                        # ignored, also for the grid
+    @test groslambert(Ps)[1].tau == groslambert(ds(1, 2), ds(2, 3), ds(3, 1))[1].tau
     g32 = groslambert(d(1, 2), PhaseData(Float32.(x[2] .- x[3]), 1.0), d(3, 1), [1, 2, 4])
     @test isapprox(g32[1].dev, g3[1].dev; rtol=1e-5)
     # CI without noise types: shown and saved with an empty noise column.
     @test occursin("ci_lo", sprint(show, MIME"text/plain"(), g3[1]))
     path = save(tempname() * ".tsv", g3[1])
-    @test load(path).dev == g3[1].dev && isempty(load(path).noise_type)
+    loaded = load(path)
+    @test loaded.dev == g3[1].dev && isempty(loaded.noise_type)
     # Four clocks: each clock's estimate averages the three couples of the others.
     Q = Matrix{PhaseData}(undef, 4, 4)
     for i in 1:3, j in i+1:4

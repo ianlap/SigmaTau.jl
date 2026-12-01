@@ -32,9 +32,11 @@ using SigmaTau
     rows = [(r[1], parse(Int, r[2]), parse(Float64, r[7]))
             for r in split.(readlines(joinpath(dir, "stable32out", "stable32_data_full.csv"))[2:end], ',')
             if length(r) >= 7 && haskey(raw, r[1])]
+    raw_cache = Dict{Tuple{String,Int},Float64}()
+    eval_raw(k, m) = get!(() -> raw[k][1](m), raw_cache, (String(k), m))
     @test length(rows) >= 50
     @test isempty([(k, m) for (k, m, ref) in rows
-                   if !isapprox(raw[k][1](m), ref; rtol=raw[k][2])])
+                   if !isapprox(eval_raw(k, m), ref; rtol=raw[k][2])])
 
     pd = PhaseData(x, 1.0)
     # Non-overlapped ADEV / HDEV: Stable32's counts, and its intervals from the
@@ -97,5 +99,6 @@ using SigmaTau
           if length(r) >= 5 && r[5] != "nan" && haskey(raw, r[1])]
     @test length(at) >= 30
     @test isempty([(k, m) for (k, m, ref) in at
-                   if !isapprox(raw[k][1](m), ref; rtol = k == "Total" ? 1e-7 : 1e-11)])
+                   if !isapprox(k == "Total" ? raw[k][1](m) : eval_raw(k, m), ref;
+                                rtol = k == "Total" ? 1e-7 : 1e-11)])
 end

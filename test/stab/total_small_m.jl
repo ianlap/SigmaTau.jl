@@ -20,6 +20,14 @@ using SigmaTau: _mtotdev_core, _mdev_core, _htotdev_core, _hdev_core, _mhtotdev_
     end
 
     s = sq.(_mhtotdev_core, white, 2)
-    Q = [(sq(_mhtotdev_core, white[i] + white[j], 2) - s[i] - s[j]) / 2 for i in 1:N, j in 1:N]
+    Q = Matrix{Float64}(undef, N, N)
+    for i in 1:N
+        Q[i, i] = s[i]
+        for j in i+1:N
+            v = (sq(_mhtotdev_core, white[i] + white[j], 2) - s[i] - s[j]) / 2
+            Q[i, j] = v
+            Q[j, i] = v
+        end
+    end
     @test calculate_edf(:mhtotdev, [1.0], [:WPM], [2], [2.0], N, N - 1.0)[1] ≈ sum(s)^2 / sum(abs2, Q) rtol = 0.03
 end

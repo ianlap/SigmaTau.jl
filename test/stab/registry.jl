@@ -7,6 +7,7 @@ using Test, Random, SigmaTau
     x = cumsum(randn(rng, 2048)) .* 1e-9
     pd = PhaseData(x, 1.0)
     fd = FrequencyData(diff(x), 1.0)
+    small = PhaseData(x[1:512], 1.0)
 
     @testset "estimators()" begin
         e = estimators()
@@ -31,7 +32,6 @@ using Test, Random, SigmaTau
                    :mtotdev => mtotdev, :ttotdev => ttotdev, :htotdev => htotdev,
                    :mhtotdev => mhtotdev, :theo1 => theo1, :theoh => theoh,
                    :pdev => pdev, :mtie => mtie, :tierms => tierms)
-        small = PhaseData(x[1:512], 1.0)
         same(a, b) = a.deviation_type === b.deviation_type && a.tau == b.tau &&
                      isequal(a.dev, b.dev) && isequal(a.ci, b.ci)
         @test isempty([r.name for r in estimators()
@@ -65,10 +65,9 @@ using Test, Random, SigmaTau
         @test_throws "pass [4] for the one factor" deviation(:adev, pd, 4)
         @test_throws "the averaging factors are the keyword m" stability(pd; m_values = [1, 2])
         @test_throws "stability: no keyword overlapping" stability(pd; overlapping = false)
-        s2 = stability(pd; devs = (:mhtotdev,), remove_drift = false)
-        @test s2[:mhtotdev].dev == mhtotdev(pd; remove_drift = false).dev
-        @test deviation(:mhtotdev, pd, [1, 2]; remove_drift = false).dev ==
-              mhtotdev(pd, [1, 2]; remove_drift = false).dev
+        s2 = stability(small; devs = (:mhtotdev,), m = [1, 4], ci = false, remove_drift = false)
+        @test s2[:mhtotdev].dev == mhtotdev(small, [1, 4]; ci = false, remove_drift = false).dev
+        @test deviation(:mhtotdev, small, [1, 4]; ci = false, remove_drift = false).dev == s2[:mhtotdev].dev
     end
 
     @testset "tau_mode()" begin

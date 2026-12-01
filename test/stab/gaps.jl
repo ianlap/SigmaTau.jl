@@ -44,10 +44,13 @@ end
 function _bf_mtie(x, m; ybad=nothing)
     best = 0.0
     run = ybad === nothing ? zeros(Int, length(x)) : [0; cumsum(ybad)]
-    for a in eachindex(x), b in a+1:min(a + m, length(x))
-        isfinite(x[a]) && isfinite(x[b]) && run[a] == run[b] || continue
-        count(==(run[a]), run) > m || continue
-        best = max(best, abs(x[b] - x[a]))
+    run_len = [count(==(r), run) for r in 0:run[end]]
+    for a in eachindex(x)
+        isfinite(x[a]) && run_len[run[a] + 1] > m || continue
+        for b in a+1:min(a + m, length(x))
+            isfinite(x[b]) && run[a] == run[b] || continue
+            best = max(best, abs(x[b] - x[a]))
+        end
     end
     return best
 end

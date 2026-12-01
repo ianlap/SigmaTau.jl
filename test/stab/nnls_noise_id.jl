@@ -35,7 +35,10 @@ end
 
 @testset "noise_id_nnls" begin
     N = 8192
-    pure = (α, σ; seed = 20260807) -> noise_gen(PhaseData, N, 1.0; sigma1 = Dict(α => σ), rng = Xoshiro(seed + α))
+    pure_cache = Dict{Tuple{Int,Float64,Int,Int},PhaseData{Float64}}()
+    pure(α, σ; seed = 20260807, len = N) = get!(pure_cache, (α, Float64(σ), seed, len)) do
+        noise_gen(PhaseData, len, 1.0; sigma1 = Dict(α => σ), rng = Xoshiro(seed + α))
+    end
     cases = ((2, :WPM, 1e-11), (0, :WFM, 1e-12), (-2, :RWFM, 1e-14))
 
     @testset "basis bookkeeping" begin
@@ -93,9 +96,10 @@ end
     end
 
     @testset "grid, weights and FrequencyData entry" begin
-        p = pure(0, 1e-12; seed = 5)
+        N_api = 1024
+        p = pure(0, 1e-12; seed = 5, len = N_api)
         r = noise_id_nnls(p; deviation = :mhdev)
-        @test r.tau == Float64.(filter(>=(4), SigmaTau._default_m_values(N, :mhdev)))
+        @test r.tau == Float64.(filter(>=(4), SigmaTau._default_m_values(N_api, :mhdev)))
         @test length(r.weights) == length(r.tau) && all(>(0.0), r.weights)
         @test noise_id_nnls(p, 8:8:64; deviation = :mhdev).tau == 8.0:8.0:64.0
         for w in (:relative, fill(1.0, length(r.tau)))
@@ -106,7 +110,7 @@ end
     end
 
     @testset "argument validation" begin
-        p = noise_gen(PhaseData, 2048, 1.0; sigma1 = Dict(0 => 1e-12), rng = Xoshiro(2))
+        p = noise_gen(PhaseData, 1024, 1.0; sigma1 = Dict(0 => 1e-12), rng = Xoshiro(2))
         @test_throws ArgumentError noise_id_nnls(p; deviation = :adev)
         @test_throws ArgumentError noise_id_nnls(p; alphas = Int[])
         @test_throws ArgumentError noise_id_nnls(p; alphas = [3, 0])

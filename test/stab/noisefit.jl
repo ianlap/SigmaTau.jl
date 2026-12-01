@@ -41,17 +41,19 @@ using Random
     @test length(f.components) == 2 && noise_residual(f)[14] > before[14]
     @test [c.h for c in f.components] ≈
           [c.h for c in add_component!(add_component!(noise_fit(r), :WPM, 1:2), 0, 6:9).components]
-    @test noise_fit(mhtotdev(p)).response == :mhdev
+    p_small = PhaseData(p.x[1:64], 1.0)
+    @test noise_fit(mhtotdev(p_small, [1, 2]; ci=false)).response == :mhdev
     a = add_component!(noise_fit(adev(p; ci=false)), :WPM, 1:2)    # no intervals: equal weights
     @test add_component!(a, 0, 4:7).components[2].h ≈ 1e-24 rtol=0.1
 
     @test_throws ArgumentError add_component!(f, 0, 6:9)          # already in
-    @test_throws ArgumentError add_component!(noise_fit(adev(p)), -4, 1:3)
+    ad = adev(p_small, [1, 2]; ci=false)
+    @test_throws ArgumentError add_component!(noise_fit(ad), -4, 1:3)
     @test_throws "unknown noise type :PINK; use an integer α or one of WPM," add_component!(
-        noise_fit(adev(p)), :PINK, 1:3)
+        noise_fit(ad), :PINK, 1:3)
     over = add_component!(noise_fit(r), 0, 12:14)                 # white FM fitted on random walk
     @test_throws ArgumentError add_component!(over, 2, 6:9)       # residual ≤ 0 there
-    @test_throws ArgumentError noise_fit(tdev(p))
+    @test_throws ArgumentError noise_fit(tdev(p_small, [1, 2]; ci=false))
     @test_throws ArgumentError undo!(noise_fit(r))
     # The builder starts empty, and a model made of nothing is refused.
     @test_throws "no components yet" clock_model(noise_fit(r))

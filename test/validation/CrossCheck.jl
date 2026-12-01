@@ -72,11 +72,16 @@ function nbs14_frequency()
     return n ./ 2147483647
 end
 
+const _DATASET_CACHE = Dict{String,PhaseData{Float64}}()
+const _DEV_CACHE = Dict{Tuple{String,String,Int},Float64}()
+
 function dataset(name::AbstractString)
-    name == "phasedat"    && return phasedat()
-    name == "stable32gen" && return stable32gen()
-    startswith(name, "alpha_") && return noise_record(parse(Int, name[7:end]))
-    error("unknown dataset $name")
+    get!(_DATASET_CACHE, String(name)) do
+        name == "phasedat"    && return phasedat()
+        name == "stable32gen" && return stable32gen()
+        startswith(name, "alpha_") && return noise_record(parse(Int, name[7:end]))
+        error("unknown dataset $name")
+    end
 end
 
 function _csv(path)
@@ -92,20 +97,20 @@ _f(s) = s == "nan" ? NaN : parse(Float64, s)
 # SigmaTau call reproducing each allantools estimator. allantools reports the
 # raw (bias-free) total estimators, so those run with correct_bias=false.
 const AT_MAP = Dict(
-    "adev"    => (p, m) -> adev(p, [m]; ci=false, overlapping=false).dev[1],
-    "oadev"   => (p, m) -> adev(p, [m]; ci=false).dev[1],
-    "mdev"    => (p, m) -> mdev(p, [m]; ci=false).dev[1],
-    "tdev"    => (p, m) -> tdev(p, [m]; ci=false).dev[1],
-    "hdev"    => (p, m) -> hdev(p, [m]; ci=false, overlapping=false).dev[1],
-    "ohdev"   => (p, m) -> hdev(p, [m]; ci=false).dev[1],
-    "totdev"  => (p, m) -> totdev(p, [m]; ci=false, correct_bias=false).dev[1],
-    "mtotdev" => (p, m) -> mtotdev(p, [m]; ci=false, correct_bias=false).dev[1],
-    "ttotdev" => (p, m) -> ttotdev(p, [m]; ci=false, correct_bias=false).dev[1],
-    "htotdev" => (p, m) -> htotdev(p, [m]; ci=false, correct_bias=false).dev[1],
-    "tierms"  => (p, m) -> tierms(p, [m]).dev[1],
-    "mtie"    => (p, m) -> mtie(p, [m]).dev[1],
-    "pdev"    => (p, m) -> pdev(p, [m]; ci=false).dev[1],
-    "theo1"   => (p, m) -> theo1(p, [m]; ci=false, correct_bias=false).dev[1],
+    "adev"    => (p, ms) -> adev(p, ms; ci=false, overlapping=false),
+    "oadev"   => (p, ms) -> adev(p, ms; ci=false),
+    "mdev"    => (p, ms) -> mdev(p, ms; ci=false),
+    "tdev"    => (p, ms) -> tdev(p, ms; ci=false),
+    "hdev"    => (p, ms) -> hdev(p, ms; ci=false, overlapping=false),
+    "ohdev"   => (p, ms) -> hdev(p, ms; ci=false),
+    "totdev"  => (p, ms) -> totdev(p, ms; ci=false, correct_bias=false),
+    "mtotdev" => (p, ms) -> mtotdev(p, ms; ci=false, correct_bias=false),
+    "ttotdev" => (p, ms) -> ttotdev(p, ms; ci=false, correct_bias=false),
+    "htotdev" => (p, ms) -> htotdev(p, ms; ci=false, correct_bias=false),
+    "tierms"  => (p, ms) -> tierms(p, ms),
+    "mtie"    => (p, ms) -> mtie(p, ms),
+    "pdev"    => (p, ms) -> pdev(p, ms; ci=false),
+    "theo1"   => (p, ms) -> theo1(p, ms; ci=false, correct_bias=false),
 )
 
 # Per-estimator tolerance (relative) and the note that explains it.
@@ -118,20 +123,39 @@ end
 
 # One row per σ in a reference table laid out as allantools' devs.csv.
 function _dev_rows(dir, group)
-    rows = Row[]
-    cache = Dict{String,PhaseData}()
-    for r in _csv(joinpath(dir, "devs.csv"))
-        est = r["estimator"]
-        haskey(AT_MAP, est) || continue
-        ds = r["dataset"]
-        p = get!(() -> dataset(ds), cache, ds)
-        m = parse(Int, r["m"])
-        ref = _f(r["dev"])
-        got = try
-            AT_MAP[est](p, m)
+    raw_rows = [(String(r["dataset"]), String(r["estimator"]), parse(Int, r["m"]), _f(r["dev"]))
+                for r in _csv(joinpath(dir, "devs.csv")) if haskey(AT_MAP, r["estimator"])]
+    needed = Dict{Tuple{String,String},Vector{Int}}()
+    for (ds, est, m, _) in raw_rows
+        haskey(_DEV_CACHE, (ds, est, m)) && continue
+        push!(get!(needed, (ds, est), Int[]), m)
+    end
+    for ((ds, est), ms_raw) in needed
+        p = dataset(ds)
+        ms = sort!(unique(ms_raw))
+        scale = est == "theo1" ? 0.75 * p.tau0 : p.tau0
+        try
+            res = AT_MAP[est](p, ms)
+            tau_to_idx = Dict(round(Int, t / scale) => i for (i, t) in enumerate(res.tau) if isfinite(t))
+            for m in ms
+                i = get(tau_to_idx, m, 0)
+                _DEV_CACHE[(ds, est, m)] = i == 0 ? NaN : res.dev[i]
+            end
         catch
-            NaN
+            for m in ms
+                _DEV_CACHE[(ds, est, m)] = try
+                    res = AT_MAP[est](p, [m])
+                    isempty(res.dev) ? NaN : res.dev[1]
+                catch
+                    NaN
+                end
+            end
         end
+    end
+    rows = Row[]
+    sizehint!(rows, length(raw_rows))
+    for (ds, est, m, ref) in raw_rows
+        got = _DEV_CACHE[(ds, est, m)]
         tol, note = at_tol(est, ds, m)
         push!(rows, Row(group, ds, est, m, ref, got, tol, note))
     end

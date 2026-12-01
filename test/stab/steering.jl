@@ -70,19 +70,20 @@ using Statistics
             return w.phase * q.phase^2 + w.frequency * q.frequency^2 + w.steer * q.steers^2
         end
         l = lqg_gains(1.0; w...)
-        @test all(J(SteeringGains(a * l.phase, b * l.frequency, 0, 1.0)) > J(l)
+        Jl = J(l)
+        @test all(J(SteeringGains(a * l.phase, b * l.frequency, 0, 1.0)) > Jl
                   for (a, b) in ((1.05, 1), (0.95, 1), (1, 1.05), (1, 0.95)))
         @test_throws ArgumentError lqg_gains(1.0; phase=0.0, steer=1.0)
     end
 
     p, X = simulate_clock(m, 100_000; rng=MersenneTwister(5))
     s = steer(p, m, g)
+    kf = kalman_filter(p, m)
     rms(v) = sqrt(mean(abs2, v))
 
     @testset "replay" begin
         # The steered estimate obeys x̂⁺ = (Φ − BG) x̂ + K ν⁺ (eqs A.11, A.12);
         # K ν⁺ is what the free-running filter adds to its own prediction.
-        kf = kalman_filter(p, m)
         Φ = [1 1; 0 1.0]
         A = Φ .- [1, 1] * [g.phase g.frequency]
         x̂ = [s.phase s.frequency]'
@@ -123,14 +124,15 @@ using Statistics
         @test z.adev[1] > 10q.adev[1] && (z.frequency, z.steers) == (q.frequency, q.steers)
         # The settled filter is the one a long run reaches.
         f = SigmaTau._steady_filter(m)
-        @test (I - f.K * f.h') * f.P ≈ kalman_filter(p, m).P[:, :, end] rtol=1e-6
+        @test (I - f.K * f.h') * f.P ≈ kf.P[:, :, end] rtol=1e-6
         # Flicker FM and PM as Markov states, with an integral gain.
         fm = ClockModel(; tau0=1.0, R=1e-24, q1=1e-24, flicker_fm=1e-24, flicker_pm=1e-22)
         c = steering_gains(30.0, 1.0; integral=true)
         pf, Xf = simulate_clock(fm, 100_000; rng=MersenneTwister(6))
         sf = steer(pf, fm, c)
-        @test rms(Xf[1000:end, 1] .+ (sf.steered.x.-pf.x)[1000:end]) ≈ steer(fm, c).phase rtol=0.1
-        @test rms(sf.steers[1000:end]) ≈ steer(fm, c).steers rtol=0.05
+        qf = steer(fm, c)
+        @test rms(Xf[1000:end, 1] .+ (sf.steered.x.-pf.x)[1000:end]) ≈ qf.phase rtol=0.1
+        @test rms(sf.steers[1000:end]) ≈ qf.steers rtol=0.05
         @test adev(PhaseData(sf.steered.x[1000:end], 1.0), [1]; ci=false).dev ≈
               steer(fm, c; tau=[1.0], readings=true).adev rtol=0.02
         @test steer(m, g).tau == 2.0 .^ (0:9)

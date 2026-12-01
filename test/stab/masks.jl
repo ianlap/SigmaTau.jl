@@ -31,8 +31,9 @@
     c = mask_check(tdev(PhaseData(x, 1 / 30); ci=false), :G8262_opt1)
     @test c.pass && c.margin > 3 && length(c.limit) == length(c.tau)
     @test !mask_check(tdev(PhaseData(10 .* x, 1 / 30); ci=false), :G8262_opt1).pass
-    @test mask_check(mtie(PhaseData(10 .* x, 1 / 30)), :G811).margin < 1   # ~80 ns p-p > 25 ns
+    m10 = mtie(PhaseData(10 .* x, 1 / 30))
+    @test mask_check(m10, :G811).margin < 1   # ~80 ns p-p > 25 ns
     @test mask_check(mtie(PhaseData(x, 1 / 30)), :G8272_PRTC_B).pass &&
-          !mask_check(mtie(PhaseData(10 .* x, 1 / 30)), :G8272_PRTC_A).pass
-    @test_throws ArgumentError mask_check(adev(PhaseData(x, 1.0)), :G811)
+          !mask_check(m10, :G8272_PRTC_A).pass
+    @test_throws ArgumentError mask_check(adev(PhaseData(x[1:64], 1.0), [1]; ci=false), :G811)
 end

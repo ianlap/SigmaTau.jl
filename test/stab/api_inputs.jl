@@ -25,9 +25,11 @@ using Test, Random, SigmaTau
         fns = (adev, mdev, tdev, hdev, mhdev, htdev, totdev, mtotdev, ttotdev,
                htotdev, mhtotdev, mtie, tierms, pdev, theoh)
         forms = (2 .^ (0:3), Int32.(ms), view(ms, :), UInt8.(ms))
+        refs = Dict(f => f(pd, ms).dev for f in fns)
         @test isempty([(f, typeof(m)) for f in fns, m in forms
-                       if !isequal(f(pd, m).dev, f(pd, ms).dev)])
-        @test isempty([f for f in fns if f(fd, 2 .^ (0:3)).tau != f(fd, ms).tau])
+                       if !isequal(f(pd, m).dev, refs[f])])
+        fd_refs = Dict(f => f(fd, ms).tau for f in fns)
+        @test isempty([f for f in fns if f(fd, 2 .^ (0:3)).tau != fd_refs[f]])
         @test theo1(pd, 10:10:40).tau == theo1(pd, [10, 20, 30, 40]).tau
         @test dadev(pd, 1:4; window=256).tau == dadev(pd, [1, 2, 3, 4]; window=256).tau
         @test dhdev(pd, 1:4; window=256).tau == dhdev(pd, [1, 2, 3, 4]; window=256).tau

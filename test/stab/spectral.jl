@@ -139,10 +139,11 @@ end
         # and over a tenth of it √(1/10) of that, from any of the three spectra.
         Random.seed!(23)
         p = PhaseData(1e-9 .* randn(2^16), 1e-3)
-        for s in (psd_x(p), psd_y(p), ssb_phase_noise(p; f_carrier=1e6))
+        px = psd_x(p)
+        for s in (px, psd_y(p), ssb_phase_noise(p; f_carrier=1e6))
             @test isapprox(integrated_jitter(s; f_carrier=1e6).time, 1e-9; rtol=0.02)
         end
-        @test isapprox(integrated_jitter(psd_x(p); f_carrier=1e6, band=(400.0, 450.0)).time, √0.1 * 1e-9; rtol=0.05)
+        @test isapprox(integrated_jitter(px; f_carrier=1e6, band=(400.0, 450.0)).time, √0.1 * 1e-9; rtol=0.05)
         @test_throws ArgumentError integrated_jitter(f, [-100.0, -110.0, -120.0]; f_carrier=10e6, band=(10.0, 1e4))
         @test_throws ArgumentError integrated_jitter(reverse(f), [-100.0, -110.0, -120.0]; f_carrier=10e6)
         @test integrated_jitter(f, [2e-10, 2e-11, 2e-12]; quantity=:Sphi, f_carrier=10e6) == j

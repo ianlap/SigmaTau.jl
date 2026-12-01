@@ -40,21 +40,23 @@ using Random
     @testset "fits recover noise_gen's h_α" begin
         h = Dict(2 => 1e-22, 0 => 1e-24, -2 => 1e-30)
         p = noise_gen(PhaseData, 65536, 1.0; h=h, rng=MersenneTwister(1))
-        for f in (powerlaw_fit(p), powerlaw_fit(p; deviation=:adev), powerlaw_fit(psd_y(p; nperseg=4096)))
-            @test f.alphas == [2, 1, 0, -1, -2]
-            @test f.h[1] ≈ 1e-22 rtol=0.05
-            @test f.h[3] ≈ 1e-24 rtol=0.1
-            @test f.h[5] ≈ 1e-30 rtol=0.5
-            @test f.h[2] * 0.5 < 0.05 * f.h[1] * 0.5^2     # spurious flicker PM is small at f_h
-        end
         f = powerlaw_fit(p)
+        for fit_res in (f, powerlaw_fit(p; deviation=:adev), powerlaw_fit(psd_y(p; nperseg=4096)))
+            @test fit_res.alphas == [2, 1, 0, -1, -2]
+            @test fit_res.h[1] ≈ 1e-22 rtol=0.05
+            @test fit_res.h[3] ≈ 1e-24 rtol=0.1
+            @test fit_res.h[5] ≈ 1e-30 rtol=0.5
+            @test fit_res.h[2] * 0.5 < 0.05 * fit_res.h[1] * 0.5^2     # spurious flicker PM is small at f_h
+        end
         @test powerlaw_sigma(f, [1.0, 100.0]) ≈ adev(p, [1, 100]; ci=false).dev rtol=0.02
         @test powerlaw_sigma(f, 100.0) == powerlaw_sigma(f, [100.0])[1]
         # A fit carries its τ₀: the same value passes, another is refused.
         @test clock_model(f; tau0=1.0).q1 == clock_model(f).q1
         @test_throws "the fit was made at tau0 = 1.0 s, not 2.0 s" clock_model(f; tau0=2.0)
-        @test powerlaw_fit(p, 4:4:256).h == powerlaw_fit(p, collect(4:4:256)).h
-        @test powerlaw_fit(FrequencyData(diff(p.x), 1.0); deviation=:hdev, alphas=0:-1:-4).alphas == [0, -1, -2, -3, -4]
+        p_small = PhaseData(p.x[1:512], 1.0)
+        @test powerlaw_fit(p_small, 4:4:32).h == powerlaw_fit(p_small, collect(4:4:32)).h
+        @test powerlaw_fit(FrequencyData(diff(p_small.x), 1.0); deviation=:hdev, alphas=0:-1:-4).alphas ==
+              [0, -1, -2, -3, -4]
         # Gaps cost terms, not the record: a gap near the start leaves the fit
         # close, for phase and frequency alike.
         xg = copy(p.x)

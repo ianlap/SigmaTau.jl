@@ -45,11 +45,12 @@ import SigmaTau as S
         # A third difference (dmax = 3, the Hadamard family) tells the two
         # from random-walk FM; sampled, the three read α = −3.0, −3.93, −4.57.
         record(alpha) = noise_gen(PhaseData, 4096, 1.0; h=Dict(alpha => 1.0), rng=Xoshiro(11))
-        h3(alpha) = identify_noise(record(alpha), [1, 16, 64]; dmax=3)
-        @test h3(-2) == fill(:RWFM, 3)
-        @test h3(-3) == fill(:FWFM, 3)
-        @test h3(-4) == fill(:RRFM, 3)
-        @test hdev(record(-3), [16]).noise_type == [:FWFM]
+        r_m3 = record(-3)
+        h3(p) = identify_noise(p, [1, 16, 64]; dmax=3)
+        @test h3(record(-2)) == fill(:RWFM, 3)
+        @test h3(r_m3) == fill(:FWFM, 3)
+        @test h3(record(-4)) == fill(:RRFM, 3)
+        @test hdev(r_m3, [16]).noise_type == [:FWFM]
         r1(alpha) = let s = t -> SigmaTau._compute_sw(Float64(t), alpha + 2)
             (s(4) - 6s(3) + 16s(2) - 26s(1)) / (2s(3) - 12s(2) + 30s(1))
         end
@@ -140,10 +141,10 @@ import SigmaTau as S
         @test hits[:averaged] > 4 * hits[:record]
         # Default is :averaged, and the lag-1 ACF path (N/m ≥ 30) ignores it.
         x = noise_gen(PhaseData, 1024, 1.0; h=Dict(0 => 1.0), rng).x
-        @test identify_noise(x, ms) == identify_noise(x, ms; b1_length=:averaged)
+        id_avg = identify_noise(x, ms; b1_length=:averaged)
+        @test identify_noise(x, ms) == id_avg
         @test identify_noise(x, [1, 4, 16]; b1_length=:record) == identify_noise(x, [1, 4, 16])
-        @test identify_noise(PhaseData(x, 1.0), ms; b1_length=:averaged) ==
-              identify_noise(x, ms; b1_length=:averaged)
+        @test identify_noise(PhaseData(x, 1.0), ms; b1_length=:averaged) == id_avg
         @test_throws ArgumentError identify_noise(x, ms; b1_length=:bogus)
         # Below 6 averaged points the label is the one measured at N ÷ 6.
         @test identify_noise(x, [341, 512]) == identify_noise(x, [170, 170])

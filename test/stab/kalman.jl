@@ -67,7 +67,8 @@ using Statistics
         @test all(t -> t.converged && t.model.R == 1e-20, ends)
         @test all(t -> isapprox([t.model.q1, t.model.q2], [ends[1].model.q1, ends[1].model.q2]; rtol=0.05), ends)
         @test ends[1].model.q1 ≈ 1e-22 rtol=0.5            # the generating level
-        @test ends[1].cost ≈ nll(ends[1].model) && all(t -> t.cost <= nll(starts[1]), ends)
+        c0 = nll(starts[1])
+        @test ends[1].cost ≈ nll(ends[1].model) && all(t -> t.cost <= c0, ends)
         @test !tune_q(p, starts[1]; maxiter=3).converged
         @test_throws ArgumentError tune_q(p, ClockModel(; tau0=1.0, q1=1e-22))
         @test_throws "maxiter must be at least 1" tune_q(p, starts[1]; maxiter=0)
@@ -90,7 +91,7 @@ using Statistics
         err = prediction_error(kf, pf, [100, 1000]; burnin=8192)
         @test err[2] < 0.9 * prediction_error(kw, pf, [1000]; burnin=8192)[1]
         @test holdover_error(kf, [100.0, 1000.0]) ≈ err rtol=0.3
-        @test tune_q(pf, mf; maxiter=5).model.fm_band == mf.fm_band
+        @test tune_q(PhaseData(pf.x[1:2048], 1.0), mf; maxiter=5).model.fm_band == mf.fm_band
         # A record of the model itself has flicker FM's ADEV, and the filter
         # follows its frequency, Markov states included.
         ms = ClockModel(; tau0=1.0, flicker_fm=1e-26)

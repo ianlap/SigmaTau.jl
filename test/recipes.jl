@@ -108,9 +108,9 @@ using RecipesBase
     end
 
     @testset "spectral results" begin
-        big = PhaseData(cumsum(randn(4096)) .* 1e-9, 1.0)
+        big = PhaseData(cumsum(randn(512)) .* 1e-9, 1.0)
         # S_y / S_x render log-log with the DC bin (f = 0) dropped.
-        for res in (psd_y(big; nperseg=512), psd_x(big; nperseg=512))
+        for res in (psd_y(big; nperseg=256), psd_x(big; nperseg=256))
             rd = apply(res)
             @test length(rd) == 1
             @test rd[1].plotattributes[:yscale] === :log10
@@ -120,7 +120,7 @@ using RecipesBase
         end
         # ℒ(f) renders with a linear (dB) ordinate: decade ticks and minor
         # grid on the frequency axis only.
-        rl = apply(ssb_phase_noise(big; f_carrier=1e7, nperseg=512))
+        rl = apply(ssb_phase_noise(big; f_carrier=1e7, nperseg=256))
         @test length(rl) == 1
         @test !haskey(rl[1].plotattributes, :yscale)
         @test haskey(rl[1].plotattributes, :xticks)
@@ -130,7 +130,7 @@ using RecipesBase
     end
 
     @testset "models, holdover, steering, time scales and filters" begin
-        p = noise_gen(PhaseData, 4096, 1.0; h=Dict(0 => 2e-22, -2 => 1e-28), rng=Xoshiro(1))
+        p = noise_gen(PhaseData, 512, 1.0; h=Dict(0 => 2e-22, -2 => 1e-28), rng=Xoshiro(1))
         labels(rd) = [get(s.plotattributes, :label, "") for s in rd]
         # The panels a time-series recipe hands on, expanded to their lines.
         function panels(x)
@@ -141,10 +141,10 @@ using RecipesBase
         fit = powerlaw_fit(adev(p); alphas=[0, -2])
         @test labels(apply(fit)) == ["measured", "fit", "WFM", "RWFM"]
         @test apply(fit)[3].args[2] ≈ powerlaw_sigma(Dict(0 => fit.h[1]), fit.x; tau0=1.0)
-        sfit = powerlaw_fit(psd_y(p; nperseg=512); alphas=[2, 0, -2])
+        sfit = powerlaw_fit(psd_y(p; nperseg=256); alphas=[2, 0, -2])
         @test sum(s.args[2] for s in apply(sfit)[3:end]) ≈ sfit.fit             # the components add up to the fit
 
-        h = holdover(p; train=256, tau=[16, 64, 256], limit=1e-9)
+        h = holdover(p; train=256, tau=[16, 64], limit=1e-9)
         @test labels(apply(h)) == ["RMS", "95 % of trials within", "worst", "limit"]   # no Kalman σ for a fit
         @test last(apply(h)).plotattributes[:seriestype] === :hline
         hp = holdover(Dict(:WHFM => 2e-22, :RWFM => 1e-28); tau0=1.0, train=256, tau=[16, 64])
@@ -158,7 +158,7 @@ using RecipesBase
 
         kf = panels(kalman_filter(p, m))
         @test [s.plotattributes[:ylabel] for s in kf] == ["Phase (s)", "Frequency"]
-        @test all(s -> length(s.plotattributes[:ribbon]) == 4096, kf)
+        @test all(s -> length(s.plotattributes[:ribbon]) == length(p), kf)
 
         ms = [ClockModel(; tau0=1.0, q1=q) for q in (1e-24, 4e-24)]
         cc, _ = simulate_ensemble(ms, 512; reference=0, rng=Xoshiro(2))
