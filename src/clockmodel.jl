@@ -1,67 +1,22 @@
-# Clock states and noise for Kalman filters and time scales.
+# Clock state-space model (phase, frequency, optional drift, and decade-spaced Markov flicker states).
+
+const _PM_HANDOVER_MAX = 2^16 # max lag m for PM-to-FM handover bisection
 
 """
-    ClockModel(; tau0, R=0, q1=0, q2=0, q3=0, drift=q3 > 0, flicker_fm=0,
-               flicker_pm=0, tau_max=1e6 * tau0, fm_band=nothing, pm_band=nothing)
-
-Phase and frequency state model for a clock sampled every `tau0` seconds.
-Add a drift state with `drift=true` and Markov states with the flicker levels.
-See [Noise levels](@ref) for units and conversions and [Flicker states](@ref)
-for band selection.
-
-# Keywords
-
-- `tau0`: sample interval in seconds.
-- `R`: white PM variance of a reading, in s².
-- `q1`, `q2`, `q3`: white FM, random-walk FM and random-run FM levels.
-- `drift`: whether the state carries a frequency drift; `q3 > 0` needs it.
-- `flicker_fm`, `flicker_pm`: flicker levels ``h_{-1}`` and ``h_1``.
-- `tau_max`: longest τ, in seconds, at which the default bands are looked
-  for.
-- `fm_band`, `pm_band`: first and last τ, in seconds, that the Markov
-  states span, in place of the default; `(0, 0)` for no states.
-
-# Fields
-
-$(TYPEDFIELDS)
-
-# Examples
-
-A hydrogen maser with white FM of ``10^{-12}`` at 1 s and a flicker floor
-of ``1.5 × 10^{-13}``:
-
-```jldoctest
-julia> using SigmaTau
-
-julia> ClockModel(; tau0 = 1.0, q1 = 5e-25, q2 = 1e-33, flicker_fm = 1.6e-26)
-8-state ClockModel, τ₀ = 1.0 s
-  R  0 s²
-  q1 5e-25 s
-  q2 1e-33 1/s
-  flicker FM 1.6e-26, 6 Markov states, 10 to 1e+06 s
-```
+State-space clock model sampled at `tau0` [s]: white PM `R` [s²], white/RW/RR FM `q1` [s], `q2` [1/s], `q3` [1/s³],
+optional `drift` state, and decade-spaced Markov states for `flicker_fm` (`h_{-1}`) and `flicker_pm` (`h_1`).
 """
 struct ClockModel
-    "Sample interval in seconds, to which `R` refers."
-    tau0::Float64
-    "White PM variance of a reading (s²)."
-    R::Float64
-    "White FM level ``q_1`` (s)."
-    q1::Float64
-    "Random-walk FM level ``q_2`` (1/s)."
-    q2::Float64
-    "Random-run FM level ``q_3`` (1/s³)."
-    q3::Float64
-    "Whether the state carries a frequency drift."
-    drift::Bool
-    "Flicker FM level ``h_{-1}``."
-    flicker_fm::Float64
-    "First and last τ (s) that the Markov frequency states span; `(0, 0)` for none."
-    fm_band::NTuple{2,Float64}
-    "Flicker PM level ``h_1`` (s²)."
-    flicker_pm::Float64
-    "First and last τ (s) that the Markov phase states span; `(0, 0)` for none."
-    pm_band::NTuple{2,Float64}
+    tau0::Float64                 # sample interval [s]
+    R::Float64                    # white PM reading variance [s²]
+    q1::Float64                   # white FM diffusion (h_0 / 2) [s]
+    q2::Float64                   # random-walk FM diffusion (2π² h_{-2}) [1/s]
+    q3::Float64                   # random-run FM diffusion (8π⁴ h_{-4}) [1/s³]
+    drift::Bool                   # include frequency drift state
+    flicker_fm::Float64           # flicker FM level h_{-1} [dimensionless]
+    fm_band::NTuple{2,Float64}    # Markov FM time-constant band [s], (0,0) = none
+    flicker_pm::Float64           # flicker PM level h_1 [s²]
+    pm_band::NTuple{2,Float64}    # Markov PM time-constant band [s], (0,0) = none
     function ClockModel(tau0, R, q1, q2, q3, drift, flicker_fm=0.0, fm_band=(0.0, 0.0), flicker_pm=0.0, pm_band=(0.0, 0.0))
         tau0 > 0 || throw(ArgumentError("ClockModel: tau0 must be positive, got $tau0"))
         min(R, q1, q2, q3, flicker_fm, flicker_pm) >= 0 || throw(ArgumentError("ClockModel: noise levels must be ≥ 0"))
@@ -77,87 +32,69 @@ end
 function ClockModel(; tau0::Real, R::Real=0.0, q1::Real=0.0, q2::Real=0.0, q3::Real=0.0, drift::Bool=q3 > 0,
                     flicker_fm::Real=0.0, flicker_pm::Real=0.0, tau_max::Real=1e6 * tau0,
                     fm_band::Union{Nothing,NTuple{2,Real}}=nothing, pm_band::Union{Nothing,NTuple{2,Real}}=nothing)
-    fm, pm = _flicker_bands(Float64(tau0), Float64(R), Float64(q1), Float64(q2), Float64(flicker_fm), Float64(flicker_pm), Float64(tau_max))
+    fm, pm = _flicker_bands(Float64(tau0), Float64(R), Float64(q1), Float64(q2),
+                            Float64(flicker_fm), Float64(flicker_pm), Float64(tau_max))
     return ClockModel(Float64(tau0), Float64(R), Float64(q1), Float64(q2), Float64(q3), drift,
                       Float64(flicker_fm), fm_band === nothing ? fm : Float64.(fm_band),
                       Float64(flicker_pm), pm_band === nothing ? pm : Float64.(pm_band))
 end
 
-# Where each flicker is needed: the first and last τ, on a grid of eight per
-# decade from τ₀ to tau_max, at which it holds at least a quarter of the
-# model's Allan variance (3 × flicker ≥ the rest). SP1065's long-τ forms:
-# 3R/τ², h₁(1.038 + 3 ln(πτ/τ₀))/(4π²τ²), q1/τ, 2 ln 2 h₋₁, q2 τ/3.
-function _flicker_bands(tau0::Float64, R::Float64, q1::Float64, q2::Float64, hfm::Float64, hpm::Float64, tau_max::Float64)
+function _flicker_bands(tau0::Float64, R::Float64, q1::Float64, q2::Float64,
+                        h_fm::Float64, h_pm::Float64, tau_max::Float64)
     fm_lo = fm_hi = pm_lo = pm_hi = 0.0
     0 < tau0 <= tau_max < Inf || return (0.0, 0.0), (0.0, 0.0)
     for j in 0:floor(Int, 8 * log10(tau_max / tau0) + 1e-9)
-        τ = tau0 * 10.0^(j / 8)
-        white = 3R / τ^2 + q1 / τ + q2 * τ / 3
-        fm = 2log(2) * hfm
-        pm = hpm * (1.038 + 3log(π * τ / tau0)) / (4π^2 * τ^2)
-        if fm > 0 && 3fm >= white + pm
-            fm_lo == 0 && (fm_lo = τ)
-            fm_hi = τ
+        tau = tau0 * 10.0^(j / 8)
+        white = 3R / tau^2 + q1 / tau + q2 * tau / 3
+        fm = 2log(2) * h_fm
+        pm = h_pm * (1.038 + 3log(π * tau / tau0)) / (4π^2 * tau^2)
+        if fm > 0 && 3fm >= white + pm # flicker holds >= 1/4 of total AVAR
+            fm_lo == 0 && (fm_lo = tau)
+            fm_hi = tau
         end
         if pm > 0 && 3pm >= white + fm
-            pm_lo == 0 && (pm_lo = τ)
-            pm_hi = τ
+            pm_lo == 0 && (pm_lo = tau)
+            pm_hi = tau
         end
     end
     return (fm_lo, fm_hi), (pm_lo, pm_hi)
 end
 
-# Time constants of the Markov states on a band, a decade apart.
 _band_taus(b::NTuple{2,Float64}) =
     b[1] > 0 ? Float64[b[1] * 10.0^j for j in 0:ceil(Int, log10(b[2] / b[1]) - 1e-9)] : Float64[]
 _fm_taus(m::ClockModel) = _band_taus(m.fm_band)
 _pm_taus(m::ClockModel) = _band_taus(m.pm_band)
-
-# Variance of each Markov state: a sum of processes whose rates are a factor
-# ρ apart has spectrum σ²/(f ln ρ) inside its band. For the frequency states
-# that is S_y = h₋₁/f, so σ² = h₋₁ ln 10; for the phase states
-# S_x = h₁/(4π² f), so σ² = h₁ ln 10/4π².
 _fm_var(m::ClockModel) = m.flicker_fm * log(10)
 _pm_var(m::ClockModel) = m.flicker_pm * log(10) / (4π^2)
 
-# g(x) = 2x − 3 + 4e⁻ˣ − e⁻²ˣ: the phase variance an integrated Markov process
-# of rate 1/T gains over δ = xT is σ²T² g(x), and its Allan variance at
-# τ = xT is σ² g(x)/x². The series avoids the cancellation at small x.
-function _markov_g(x::Float64)
+function _markov_g(x::Float64) # 2x - 3 + 4e^-x - e^-2x, Taylor series for small x
     x > 0.05 && return 2x - 3 + 4exp(-x) - exp(-2x)
     return x^3 * (2 / 3 + x * (-1 / 2 + x * (7 / 30 + x * (-1 / 12 + x * (31 / 1260 + x * (-1 / 160 + x * 127 / 90720))))))
 end
 
-# White FM that stands for the flicker FM the Markov states leave out at τ₀:
-# it brings the model's Allan variance there to that of sampled flicker FM,
-# 2 h₋₁.
-function _fm_q1(m::ClockModel)
-    σ², x = _fm_var(m), 0.0
+function _fm_q1(m::ClockModel) # white FM compensating flicker FM omitted by Markov states at tau0
+    sigma2, acc = _fm_var(m), 0.0
     for T in _fm_taus(m)
-        x += σ² * _markov_g(m.tau0 / T) / (m.tau0 / T)^2
+        acc += sigma2 * _markov_g(m.tau0 / T) / (m.tau0 / T)^2
     end
-    return m.tau0 * (2m.flicker_fm - x)
+    return m.tau0 * (2m.flicker_fm - acc)
 end
 
-# White PM that does the same for the flicker PM: a stationary Markov phase
-# process has Allan variance σ²(1 − a)(3 − a)/τ², a = exp(−τ/T).
-function _pm_R(m::ClockModel)
+function _pm_R(m::ClockModel) # white PM compensating flicker PM omitted by Markov states at tau0
     m.flicker_pm > 0 || return 0.0
-    σ², x = _pm_var(m), 0.0
+    sigma2, acc = _pm_var(m), 0.0
     for T in _pm_taus(m)
         a = exp(-m.tau0 / T)
-        x += σ² * (1 - a) * (3 - a)
+        acc += sigma2 * (1 - a) * (3 - a)
     end
-    return max(m.flicker_pm * _powerlaw_var(:adev, 1, 1, m.tau0) * m.tau0^2 - x, 0.0) / 3
+    return max(m.flicker_pm * _powerlaw_var(:adev, 1, 1, m.tau0) * m.tau0^2 - acc, 0.0) / 3
 end
 
-# Variance of the white noise on a reading.
 _reading_var(m::ClockModel) = m.R + _pm_R(m)
-
-# No reading noise and no process noise: a filter's gain is 0/0 once its start is used up.
 _noiseless(m::ClockModel) = _reading_var(m) == 0 && iszero(process_noise(m, m.tau0))
+_npoly(m::ClockModel) = m.drift ? 3 : 2
+_nstates(m::ClockModel) = _npoly(m) + length(_fm_taus(m)) + length(_pm_taus(m))
 
-# A reading in state terms: the phase plus the Markov phase states.
 function _reading_row(m::ClockModel)
     h = zeros(_nstates(m))
     h[1] = 1.0
@@ -165,15 +102,9 @@ function _reading_row(m::ClockModel)
     return h
 end
 
-# The model with other white levels.
 _with(m::ClockModel; R=m.R, q1=m.q1, q2=m.q2) =
     ClockModel(m.tau0, R, q1, q2, m.q3, m.drift, m.flicker_fm, m.fm_band, m.flicker_pm, m.pm_band)
 
-_npoly(m::ClockModel) = m.drift ? 3 : 2
-_nstates(m::ClockModel) = _npoly(m) + length(_fm_taus(m)) + length(_pm_taus(m))
-
-# One line in the keyword form, with the noise levels that are set; the line
-# builds the same model.
 function Base.show(io::IO, m::ClockModel)
     print(io, "ClockModel(; tau0 = ", m.tau0)
     for (name, v) in (("R", m.R), ("q1", m.q1), ("q2", m.q2), ("q3", m.q3),
@@ -190,53 +121,16 @@ function Base.show(io::IO, ::MIME"text/plain", m::ClockModel)
     print(io, _nstates(m), "-state ClockModel, τ₀ = ", m.tau0, " s")
     @printf(io, "\n  R  %.4g s²\n  q1 %.4g s\n  q2 %.4g 1/s", m.R, m.q1, m.q2)
     m.drift && @printf(io, "\n  q3 %.4g 1/s³", m.q3)
-    for (name, h, T) in (("FM", m.flicker_fm, _fm_taus(m)), ("PM", m.flicker_pm, _pm_taus(m)))
+    for (name, h, taus) in (("FM", m.flicker_fm, _fm_taus(m)), ("PM", m.flicker_pm, _pm_taus(m)))
         h > 0 || continue
         @printf(io, "\n  flicker %s %.4g, ", name, h)
-        isempty(T) ? print(io, "no states") : @printf(io, "%d Markov states, %.4g to %.4g s", length(T), first(T), last(T))
+        isempty(taus) ? print(io, "no states") : @printf(io, "%d Markov states, %.4g to %.4g s", length(taus), first(taus), last(taus))
     end
 end
 
 """
-    clock_model(fit; drift, flicker=true, tau_max, fm_band, pm_band) → ClockModel
-    clock_model(h::AbstractDict; tau0, drift, flicker=true, tau_max, fm_band,
-                pm_band) → ClockModel
-
-Return a [`ClockModel`](@ref) from a [`PowerLawFit`](@ref), [`NoiseFit`](@ref)
-or a dictionary of power-law levels keyed by exponent or noise type.
-
-Use the fit's sample interval, or supply `tau0` in seconds for a dictionary.
-If supplied with a fit, `tau0` must match the fit's interval.
-By default the model includes drift if the random-run FM level is positive.
-Use `flicker=false` to drop flicker FM and fold flicker PM into `R`.
-The `:stein` scale uses this form. A fit with flicker FM as its only
-frequency noise requires `flicker=true`. Both forms omit flicker-walk FM.
-
-The bands and `tau_max` are in seconds. A fit supplies the default upper
-bound from its largest averaging time or half the period at its lowest
-frequency. A dictionary defaults to ``10^6 τ_0``.
-See [Flicker PM in the readings](@ref) and [Where the states sit](@ref).
-
-# Examples
-
-```jldoctest
-julia> using SigmaTau
-
-julia> h = Dict(2 => 8π^2 * 1e-22, 0 => 2e-24, -2 => 1e-30 / 2π^2);
-
-julia> m = clock_model(h; tau0 = 1.0);
-
-julia> (m.R, m.q1, m.q2) .≈ (1e-22, 1e-24, 1e-30)
-(true, true, true)
-```
-
-From a record, with the flicker that the fit finds kept as states:
-
-```julia
-p = noise_gen(PhaseData, 65536, 1.0;
-              h = Dict(0 => 1e-24, -1 => 1.6e-26, -2 => 5e-34))
-m = clock_model(powerlaw_fit(p; alphas = [2, 1, 0, -1, -2]))
-```
+Construct a [`ClockModel`](@ref) from a `PowerLawFit`, `NoiseFit`, or `Dict` of `h_α` coefficients.
+`flicker=true` keeps Markov flicker states; `flicker=false` drops flicker FM and folds flicker PM into `R`.
 """
 function clock_model(fit::PowerLawFit; tau0::Real=fit.tau0, tau_max::Real=_fit_tau_max(fit), kw...)
     isfinite(fit.tau0) || throw(ArgumentError(
@@ -244,44 +138,34 @@ function clock_model(fit::PowerLawFit; tau0::Real=fit.tau0, tau_max::Real=_fit_t
     return clock_model(_powerlaw_h(fit); tau0=_fit_tau0(fit.tau0, tau0), tau_max, kw...)
 end
 
-# The longest τ the fit saw. A spectrum's lowest frequency f stands for
-# τ = 1/2f, as f = 1/2τ₀ does for τ₀.
 _fit_tau_max(fit::PowerLawFit) = fit.source in POWERLAW_DEVIATIONS ? maximum(fit.x) : 1 / (2 * minimum(fit.x))
-
-# The fit's own τ₀; a keyword that says otherwise is refused, not obeyed.
-_fit_tau0(τ₀::Float64, tau0::Real) = isapprox(tau0, τ₀; rtol=1e-9) ? τ₀ : throw(ArgumentError(
-    "clock_model: the fit was made at tau0 = $τ₀ s, not $tau0 s; leave tau0 out, or fit the record at that interval"))
+_fit_tau0(t0::Float64, tau0::Real) = isapprox(tau0, t0; rtol=1e-9) ? t0 : throw(ArgumentError(
+    "clock_model: the fit was made at tau0 = $t0 s, not $tau0 s; leave tau0 out, or fit the record at that interval"))
 
 function clock_model(h::AbstractDict; tau0::Real, drift::Union{Bool,Nothing}=nothing, flicker::Bool=true, kw...)
     hd = _powerlaw_h(h)
-    hα(α) = get(hd, α, 0.0)
-    q3 = 8π^4 * hα(-4)
-    flicker || hα(-1) <= 0 || hα(0) > 0 || hα(-2) > 0 || q3 > 0 || throw(ArgumentError(
+    h_alpha(alpha) = get(hd, alpha, 0.0)
+    q3 = 8π^4 * h_alpha(-4)
+    flicker || h_alpha(-1) <= 0 || h_alpha(0) > 0 || h_alpha(-2) > 0 || q3 > 0 || throw(ArgumentError(
         "clock_model: flicker = false leaves out the flicker FM, the only frequency noise of this fit, " *
         "and the model would have a frozen frequency; fit with alphas = [2, 0, -2] or keep flicker = true"))
-    return ClockModel(; tau0, R=flicker ? hα(2) / (8π^2 * tau0) : _reading_noise(hd, Float64(tau0)),
-                      q1=hα(0) / 2, q2=2π^2 * hα(-2), q3, drift=drift === nothing ? q3 > 0 : drift,
-                      flicker_fm=flicker ? hα(-1) : 0.0, flicker_pm=flicker ? hα(1) : 0.0, kw...)
+    return ClockModel(; tau0, R=flicker ? h_alpha(2) / (8π^2 * tau0) : _reading_noise(hd, Float64(tau0)),
+                      q1=h_alpha(0) / 2, q2=2π^2 * h_alpha(-2), q3, drift=drift === nothing ? q3 > 0 : drift,
+                      flicker_fm=flicker ? h_alpha(-1) : 0.0, flicker_pm=flicker ? h_alpha(1) : 0.0, kw...)
 end
 
-# Variance `dev` at lag m of the components `αs` of a power-law model.
-function _model_var(dev::Symbol, hd::Dict{Int,Float64}, αs::NTuple{N,Int}, m::Int, τ₀::Float64) where {N}
-    σ² = 0.0
-    for α in αs
-        h = get(hd, α, 0.0)
-        h > 0 && (σ² += h * _powerlaw_var(dev, α, m, τ₀))
+function _model_var(dev::Symbol, hd::Dict{Int,Float64}, alphas::NTuple{N,Int}, m::Int, tau0::Float64) where {N}
+    var_sum = 0.0
+    for alpha in alphas
+        h = get(hd, alpha, 0.0)
+        h > 0 && (var_sum += h * _powerlaw_var(dev, alpha, m, tau0))
     end
-    return σ²
+    return var_sum
 end
 
-# Last lag, up to `_PM_HANDOVER_MAX`, at which the PM is still the larger part
-# of the model's variance, and 1 when it never is: the Allan variance, or the
-# Hadamard where a term steeper than random-walk FM keeps the Allan from
-# converging. PM over FM falls steadily with the lag, so bisection finds it.
-const _PM_HANDOVER_MAX = 2^16
-function _pm_handover(hd::Dict{Int,Float64}, τ₀::Float64)
-    dev = get(hd, -3, 0.0) > 0 || get(hd, -4, 0.0) > 0 ? :hdev : :adev
-    leads(m) = _model_var(dev, hd, (2, 1), m, τ₀) > _model_var(dev, hd, (0, -1, -2, -3, -4), m, τ₀)
+function _pm_handover(hd::Dict{Int,Float64}, tau0::Float64)
+    dev = (get(hd, -3, 0.0) > 0 || get(hd, -4, 0.0) > 0) ? :hdev : :adev
+    leads(m) = _model_var(dev, hd, (2, 1), m, tau0) > _model_var(dev, hd, (0, -1, -2, -3, -4), m, tau0)
     leads(1) || return 1
     lo, hi = 1, _PM_HANDOVER_MAX
     leads(hi) && return hi
@@ -292,12 +176,10 @@ function _pm_handover(hd::Dict{Int,Float64}, τ₀::Float64)
     return lo
 end
 
-# R for white plus flicker PM: the white PM with the same Allan variance,
-# 3R/τ², at the handover lag. White PM alone gives h₂/8π²τ₀ at every lag.
-function _reading_noise(hd::Dict{Int,Float64}, τ₀::Float64)
-    get(hd, 1, 0.0) > 0 || return get(hd, 2, 0.0) / (8π^2 * τ₀)
-    m = _pm_handover(hd, τ₀)
-    return _model_var(:adev, hd, (2, 1), m, τ₀) * (m * τ₀)^2 / 3
+function _reading_noise(hd::Dict{Int,Float64}, tau0::Float64)
+    get(hd, 1, 0.0) > 0 || return get(hd, 2, 0.0) / (8π^2 * tau0)
+    m = _pm_handover(hd, tau0)
+    return _model_var(:adev, hd, (2, 1), m, tau0) * (m * tau0)^2 / 3
 end
 
 _powerlaw_tau0(m::ClockModel) = m.tau0
@@ -311,88 +193,53 @@ function _powerlaw_h(m::ClockModel)
 end
 
 """
-    state_transition(m::ClockModel, δ) → Matrix{Float64}
-
-Return the state transition matrix for a step of `δ` seconds. Markov
-frequency states precede Markov phase states after the polynomial
-states. See [Over one step](@ref) and [Flicker states](@ref).
-
-# Examples
-
-```jldoctest
-julia> using SigmaTau
-
-julia> state_transition(ClockModel(; tau0 = 1.0, q1 = 1e-24, q3 = 1e-40), 10.0)
-3×3 Matrix{Float64}:
- 1.0  10.0  50.0
- 0.0   1.0  10.0
- 0.0   0.0   1.0
-```
+State transition matrix `Φ(δ)` `(n, n)` propagating `ClockModel` state over step `δ` [s].
 """
-function state_transition(m::ClockModel, δ::Real)
-    # Filled in place: matrix literals are not trim-safe.
+function state_transition(m::ClockModel, delta::Real)
     np, n = _npoly(m), _nstates(m)
-    Φ = Matrix{Float64}(I, n, n)
-    Φ[1, 2] = δ
-    m.drift && (Φ[1, 3] = δ^2 / 2; Φ[2, 3] = δ)
+    Phi = Matrix{Float64}(I, n, n)
+    Phi[1, 2] = delta
+    if m.drift
+        Phi[1, 3] = delta^2 / 2
+        Phi[2, 3] = delta
+    end
     for (j, T) in enumerate(_fm_taus(m))
-        Φ[1, np+j] = -T * expm1(-δ / T)
-        Φ[np+j, np+j] = exp(-δ / T)
+        Phi[1, np + j] = -T * expm1(-delta / T)
+        Phi[np + j, np + j] = exp(-delta / T)
     end
     nf = np + length(_fm_taus(m))
     for (j, T) in enumerate(_pm_taus(m))
-        Φ[nf+j, nf+j] = exp(-δ / T)
+        Phi[nf + j, nf + j] = exp(-delta / T)
     end
-    return Φ
+    return Phi
 end
 
 """
-    process_noise(m::ClockModel, δ) → Matrix{Float64}
-
-Return the state-error covariance added by the model over `δ` seconds.
-The matrix uses the state order of [`state_transition`](@ref). See
-[Over one step](@ref) and [Flicker states](@ref) for its terms.
-
-# Examples
-
-```jldoctest
-julia> using SigmaTau
-
-julia> m = ClockModel(; tau0 = 1.0, q1 = 1e-24, q2 = 3e-30);
-
-julia> process_noise(m, 10.0) ≈ [1e-23+1e-27 1.5e-28; 1.5e-28 3e-29]
-true
-
-julia> Φ, Q = state_transition(m, 5.0), process_noise(m, 5.0);
-
-julia> process_noise(m, 10.0) ≈ Φ * Q * Φ' + Q
-true
-```
+Process noise covariance `Q(δ)` `(n, n)` accumulated by `ClockModel` over step `δ` [s].
 """
-function process_noise(m::ClockModel, δ::Real)
+function process_noise(m::ClockModel, delta::Real)
     (; q2, q3) = m
     q1 = m.q1 + _fm_q1(m)  # Match the sampled flicker level at τ₀.
     np, n = _npoly(m), _nstates(m)
-    q11 = q1 * δ + q2 * δ^3 / 3 + q3 * δ^5 / 20
-    q12 = q2 * δ^2 / 2 + q3 * δ^4 / 8
-    q22 = q2 * δ + q3 * δ^3 / 3
+    q11 = q1 * delta + q2 * delta^3 / 3 + q3 * delta^5 / 20
+    q12 = q2 * delta^2 / 2 + q3 * delta^4 / 8
+    q22 = q2 * delta + q3 * delta^3 / 3
     Q = zeros(n, n)
     Q[1, 1], Q[1, 2], Q[2, 1], Q[2, 2] = q11, q12, q12, q22
     if m.drift
-        Q[1, 3] = Q[3, 1] = q3 * δ^3 / 6
-        Q[2, 3] = Q[3, 2] = q3 * δ^2 / 2
-        Q[3, 3] = q3 * δ
+        Q[1, 3] = Q[3, 1] = q3 * delta^3 / 6
+        Q[2, 3] = Q[3, 2] = q3 * delta^2 / 2
+        Q[3, 3] = q3 * delta
     end
-    σ² = _fm_var(m)
+    sigma2 = _fm_var(m)
     for (j, T) in enumerate(_fm_taus(m))
-        Q[1, 1] += σ² * T^2 * _markov_g(δ / T)
-        Q[1, np+j] = Q[np+j, 1] = σ² * T * expm1(-δ / T)^2
-        Q[np+j, np+j] = -σ² * expm1(-2δ / T)
+        Q[1, 1] += sigma2 * T^2 * _markov_g(delta / T)
+        Q[1, np + j] = Q[np + j, 1] = sigma2 * T * expm1(-delta / T)^2
+        Q[np + j, np + j] = -sigma2 * expm1(-2delta / T)
     end
     nf = np + length(_fm_taus(m))
     for (j, T) in enumerate(_pm_taus(m))
-        # Flicker PM changes only the variance of its own state.
-        Q[nf+j, nf+j] = -_pm_var(m) * expm1(-2δ / T)
+        Q[nf + j, nf + j] = -_pm_var(m) * expm1(-2delta / T)
     end
     return Q
 end

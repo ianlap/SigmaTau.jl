@@ -1,64 +1,28 @@
-# Rolling stability sums that match the batch estimators on the samples so far.
+# O(1)-per-sample streaming accumulators for ADEV, MDEV, HDEV, and MHDEV (Dobrogowski & Kasznia 2007).
 
-# Samples behind the newest that each update reads, in units of m: the
-# second difference of ADEV reaches x[t−2m], the third difference of HDEV
-# and of the MDEV slide x[t−3m], the fourth difference of the MHDEV slide
-# x[t−4m].
-const _STREAMING_LAG = Dict{Symbol,Int}(:adev => 2, :mdev => 3, :hdev => 3, :mhdev => 4)
+const _STREAMING_LAG = Dict{Symbol,Int}(:adev => 2, :mdev => 3, :hdev => 3, :mhdev => 4) # lag depth in units of m
 
 """
-    StreamingStability(dev, tau0, m_values)
-
-Update ADEV, MDEV, HDEV or MHDEV as finite phase samples arrive.
-Pass an estimator symbol, `tau0` in seconds and averaging factors `m_values`.
-Use `push!` or `append!` to add samples and [`snapshot`](@ref) to read the
-same estimate as a batch calculation on the samples so far.
-
-An update costs O(1) per factor and stores the last `k * maximum(m_values) + 1` samples,
-where `k` is 2 for ADEV, 3 for MDEV and HDEV, and 4 for MHDEV.
-The running sums follow
-[Dobrogowski and Kasznia (2007), Eqs. (6)–(14)](@cite dobrogowski-2007-realtime-adev).
-
-# Examples
-
-```jldoctest
-julia> using SigmaTau
-
-julia> x = [0.0, 1.0, 3.0, 2.0, 5.0, 4.0, 7.0, 9.0];
-
-julia> acc = StreamingStability(:adev, 1.0, [1, 2]);
-
-julia> append!(acc, x);
-
-julia> snapshot(acc).dev ≈ adev(PhaseData(x, 1.0), [1, 2]; ci=false).dev
-true
-```
+Streaming accumulator for `:adev`, `:mdev`, `:hdev`, or `:mhdev` at `tau0` [s] and `m_values`.
+Feed finite phase samples via `push!`/`append!`; read exact running `StabilityResult` via [`snapshot`](@ref).
 """
 mutable struct StreamingStability
     const dev::Symbol
     const tau0::Float64
     const m_values::Vector{Int}
-    "Ring buffer of the most recent `cap` samples; sample t lives at mod1(t, cap)."
-    const buf::Vector{Float64}
+    const buf::Vector{Float64}   # ring buffer of length cap; sample t at mod1(t, cap)
     const cap::Int
-    "Per-m running sum: Σd² (`:adev`/`:hdev`) or Σ Sᵢ(m)² (`:mdev`/`:mhdev`)."
-    const sumsq::Vector{Float64}
-    "Per-m sliding inner sum Sᵢ(m) (modified family only; unused otherwise)."
-    const inner::Vector{Float64}
-    "Total samples pushed so far."
-    count::Int
+    const sumsq::Vector{Float64} # running Σ d² or Σ S_i(m)² per m
+    const inner::Vector{Float64} # sliding inner sum S_i(m) (modified family)
+    count::Int                   # samples pushed so far
 
-    function StreamingStability(dev::Symbol, tau0::Real,
-                                m_values::AbstractVector{<:Integer})
+    function StreamingStability(dev::Symbol, tau0::Real, m_values::AbstractVector{<:Integer})
         haskey(_STREAMING_LAG, dev) || throw(ArgumentError(
             "StreamingStability: dev must be one of :adev, :mdev, :hdev, :mhdev " *
             "(totals and Thêo re-read the whole record and cannot stream), got :$dev"))
-        tau0 > 0 || throw(ArgumentError(
-            "StreamingStability: tau0 must be positive, got $tau0"))
-        isempty(m_values) && throw(ArgumentError(
-            "StreamingStability: m_values must be non-empty"))
-        all(>=(1), m_values) || throw(ArgumentError(
-            "StreamingStability: every m must be ≥ 1, got $(minimum(m_values))"))
+        tau0 > 0 || throw(ArgumentError("StreamingStability: tau0 must be positive, got $tau0"))
+        isempty(m_values) && throw(ArgumentError("StreamingStability: m_values must be non-empty"))
+        all(>=(1), m_values) || throw(ArgumentError("StreamingStability: every m must be ≥ 1, got $(minimum(m_values))"))
         ms = Vector{Int}(m_values)
         cap = _STREAMING_LAG[dev] * maximum(ms) + 1
         return new(dev, Float64(tau0), ms, zeros(Float64, cap), cap,
@@ -66,45 +30,25 @@ mutable struct StreamingStability
     end
 end
 
-# Sample with absolute stream index `idx` (1-based since the first push).
-# Valid only while idx is within the last `cap` samples.
-@inline _ring_get(buf::Vector{Float64}, cap::Int, idx::Int) =
-    @inbounds buf[mod1(idx, cap)]
+@inline _ring_get(buf::Vector{Float64}, cap::Int, idx::Int) = @inbounds buf[mod1(idx, cap)]
 
 """
-    push!(acc::StreamingStability, x) → acc
-
-Add one phase sample `x`, in seconds, and update the running sum of every
-averaging factor: the sum of squared second differences for `:adev`
-([Dobrogowski and Kasznia (2007), Eq. (9)](@cite dobrogowski-2007-realtime-adev)),
-the inner sum and the sum of its squares for `:mdev` (their Eqs. (11) to
-(14)), and the same with third differences for `:hdev` and `:mhdev`.
-
-A sample that is not finite throws an `ArgumentError` and leaves the
-accumulator as it was.
+Push one finite phase sample `x_next` [s] into `acc::StreamingStability` -> `acc`.
 """
 function Base.push!(acc::StreamingStability, x_next::Real)
-    isfinite(x_next) || throw(ArgumentError(
-        "StreamingStability: samples must be finite, got $x_next"))
+    isfinite(x_next) || throw(ArgumentError("StreamingStability: samples must be finite, got $x_next"))
     t = acc.count + 1
-    buf = acc.buf
-    cap = acc.cap
+    buf, cap = acc.buf, acc.cap
     @inbounds buf[mod1(t, cap)] = Float64(x_next)
     acc.count = t
-
-    ms = acc.m_values
-    sumsq = acc.sumsq
-    dev = acc.dev
+    ms, sumsq, dev = acc.m_values, acc.sumsq, acc.dev
     if dev === :adev
-        # Eq. (9): S_t(m) = S_{t−1}(m) + (x_t − 2x_{t−m} + x_{t−2m})².
         for (k, m) in enumerate(ms)
             t >= 2m + 1 || continue
-            d = _ring_get(buf, cap, t) - 2.0 * _ring_get(buf, cap, t - m) +
-                _ring_get(buf, cap, t - 2m)
+            d = _ring_get(buf, cap, t) - 2.0 * _ring_get(buf, cap, t - m) + _ring_get(buf, cap, t - 2m)
             @inbounds sumsq[k] += d * d
         end
     elseif dev === :hdev
-        # The same with the third difference.
         for (k, m) in enumerate(ms)
             t >= 3m + 1 || continue
             d = _ring_get(buf, cap, t) - 3.0 * _ring_get(buf, cap, t - m) +
@@ -115,47 +59,27 @@ function Base.push!(acc::StreamingStability, x_next::Real)
         inner = acc.inner
         for (k, m) in enumerate(ms)
             if t > 3m
-                # Slide the inner sum (Eq. (14)): the oldest second difference
-                # leaves and the newest enters, a single third difference.
-                @inbounds inner[k] += _ring_get(buf, cap, t) -
-                    3.0 * _ring_get(buf, cap, t - m) +
-                    3.0 * _ring_get(buf, cap, t - 2m) -
-                    _ring_get(buf, cap, t - 3m)
-                @inbounds sumsq[k] += inner[k]^2     # Eq. (11)
+                @inbounds inner[k] += _ring_get(buf, cap, t) - 3.0 * _ring_get(buf, cap, t - m) +
+                                      3.0 * _ring_get(buf, cap, t - 2m) - _ring_get(buf, cap, t - 3m)
+                @inbounds sumsq[k] += inner[k]^2
             elseif t >= 2m + 1
-                # Build the first inner sum (Eq. (13)), one second difference
-                # at a time. It is complete at t = 3m.
-                @inbounds inner[k] += _ring_get(buf, cap, t) -
-                    2.0 * _ring_get(buf, cap, t - m) +
-                    _ring_get(buf, cap, t - 2m)
-                if t == 3m
-                    @inbounds sumsq[k] += inner[k]^2 # Eq. (11), first term
-                end
+                @inbounds inner[k] += _ring_get(buf, cap, t) - 2.0 * _ring_get(buf, cap, t - m) +
+                                      _ring_get(buf, cap, t - 2m)
+                t == 3m && (@inbounds sumsq[k] += inner[k]^2)
             end
         end
     else # :mhdev
         inner = acc.inner
         for (k, m) in enumerate(ms)
             if t > 4m
-                # As for MDEV, with third differences: the inner sum slides by
-                # the fourth difference x_t − 4x_{t−m} + 6x_{t−2m} − 4x_{t−3m}
-                # + x_{t−4m}.
-                @inbounds inner[k] += _ring_get(buf, cap, t) -
-                    4.0 * _ring_get(buf, cap, t - m) +
-                    6.0 * _ring_get(buf, cap, t - 2m) -
-                    4.0 * _ring_get(buf, cap, t - 3m) +
-                    _ring_get(buf, cap, t - 4m)
+                @inbounds inner[k] += _ring_get(buf, cap, t) - 4.0 * _ring_get(buf, cap, t - m) +
+                                      6.0 * _ring_get(buf, cap, t - 2m) - 4.0 * _ring_get(buf, cap, t - 3m) +
+                                      _ring_get(buf, cap, t - 4m)
                 @inbounds sumsq[k] += inner[k]^2
             elseif t >= 3m + 1
-                # The first inner sum, of m third differences, is complete at
-                # t = 4m.
-                @inbounds inner[k] += _ring_get(buf, cap, t) -
-                    3.0 * _ring_get(buf, cap, t - m) +
-                    3.0 * _ring_get(buf, cap, t - 2m) -
-                    _ring_get(buf, cap, t - 3m)
-                if t == 4m
-                    @inbounds sumsq[k] += inner[k]^2
-                end
+                @inbounds inner[k] += _ring_get(buf, cap, t) - 3.0 * _ring_get(buf, cap, t - m) +
+                                      3.0 * _ring_get(buf, cap, t - 2m) - _ring_get(buf, cap, t - 3m)
+                t == 4m && (@inbounds sumsq[k] += inner[k]^2)
             end
         end
     end
@@ -163,11 +87,7 @@ function Base.push!(acc::StreamingStability, x_next::Real)
 end
 
 """
-    append!(acc::StreamingStability, xs) → acc
-
-Add the phase samples `xs`, in seconds and in order. The result is that of
-`push!` on each in turn: the samples before one that is not finite are
-added, and the error is thrown at that one.
+Push a vector of finite phase samples `xs` [s] into `acc::StreamingStability` in order -> `acc`.
 """
 function Base.append!(acc::StreamingStability, xs::AbstractVector{<:Real})
     for v in xs
@@ -177,59 +97,38 @@ function Base.append!(acc::StreamingStability, xs::AbstractVector{<:Real})
 end
 
 """
-    snapshot(acc::StreamingStability) → StabilityResult
-    snapshot(live::LiveStability) → Vector{StabilityResult}
-
-Deviation over all the samples received so far, as a
-[`StabilityResult`](@ref); for a [`LiveStability`](@ref), one result per
-deviation.
-
-`dev` is `NaN` at an averaging factor with fewer than two terms, and `neff`
-holds the number of terms. The result carries no noise type, EDF or
-confidence interval: for those, run the estimator on the record.
+Current stability estimate from `StreamingStability` (`StabilityResult`) or `LiveStability` (`Vector{StabilityResult}`); no CI/EDF.
 """
 function snapshot(acc::StreamingStability)
-    ms = acc.m_values
-    t = acc.count
-    tau0 = acc.tau0
-    dev = acc.dev
+    ms, t, tau0, dev = acc.m_values, acc.count, acc.tau0, acc.dev
     devs = Vector{Float64}(undef, length(ms))
     neff = Vector{Int}(undef, length(ms))
     for (k, m) in enumerate(ms)
         if dev === :adev
-            L = t - 2m
-            ok = L >= 2
-            devs[k] = ok ? sqrt(acc.sumsq[k] / (2.0 * L * Float64(m)^2 * tau0^2)) : NaN
-            neff[k] = ok ? L : 0
+            n = t - 2m
+            scale = 2.0 * n * Float64(m)^2 * tau0^2
         elseif dev === :hdev
-            L = t - 3m
-            ok = L >= 2
-            devs[k] = ok ? sqrt(acc.sumsq[k] / (6.0 * L * Float64(m)^2 * tau0^2)) : NaN
-            neff[k] = ok ? L : 0
+            n = t - 3m
+            scale = 6.0 * n * Float64(m)^2 * tau0^2
         elseif dev === :mdev
-            Ne = t - 3m + 1
-            ok = Ne >= 2
-            devs[k] = ok ? sqrt(acc.sumsq[k] / (2.0 * Ne * Float64(m)^4 * tau0^2)) : NaN
-            neff[k] = ok ? Ne : 0
+            n = t - 3m + 1
+            scale = 2.0 * n * Float64(m)^4 * tau0^2
         else # :mhdev
-            Ne = t - 4m + 1
-            ok = Ne >= 2
-            devs[k] = ok ? sqrt(acc.sumsq[k] / (6.0 * Ne * Float64(m)^4 * tau0^2)) : NaN
-            neff[k] = ok ? Ne : 0
+            n = t - 4m + 1
+            scale = 6.0 * n * Float64(m)^4 * tau0^2
         end
+        ok = n >= 2
+        devs[k] = ok ? sqrt(acc.sumsq[k] / scale) : NaN
+        neff[k] = ok ? n : 0
     end
-    return StabilityResult(dev, ms .* tau0, devs, Symbol[], _CIBound[], Float64[], neff,
-                           tau0, t, NaN)
+    return StabilityResult(dev, ms .* tau0, devs, Symbol[], _CIBound[], Float64[], neff, tau0, t, NaN)
 end
 
 """
-    nsamples(acc::StreamingStability) → Int
-
-Number of phase samples the accumulator has received.
+Number of samples received by a `StreamingStability` or `LiveStability` accumulator.
 """
 nsamples(acc::StreamingStability) = acc.count
 
-function Base.show(io::IO, acc::StreamingStability)
+Base.show(io::IO, acc::StreamingStability) =
     print(io, "StreamingStability(:", acc.dev, ", ", length(acc.m_values),
           " m-values, τ₀=", _show4g(acc.tau0), " s, ", acc.count, " samples)")
-end

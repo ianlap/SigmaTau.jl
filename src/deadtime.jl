@@ -1,175 +1,88 @@
-# Barnes's bias factors for frequency averages with dead time.
+# Barnes dead-time bias functions B1, B2, B3 (TN 375 / TN 1318) and dead-time ADEV correction.
 
-# expm1 preserves the small numerator near μ = 0, where the quotient tends to log(t).
-_dt_e(t::Float64, μ::Float64) = μ == 0 ? log(t) : expm1(μ * log(t)) / μ
+_dt_e(t::Float64, mu::Float64) = mu == 0 ? log(t) : expm1(mu * log(t)) / mu # (t^μ - 1)/μ, smooth at μ=0
+_dt_term(t::Float64, mu::Float64) = t == 0 ? 0.0 : t^2 * _dt_e(t, mu)
 
-# t²·e(t). At t = 0 the term is 0 for every μ, 0^(μ+2) = 0 at μ = −2 included
-# (TN 375 p. 6, which gives B2(1, −2) = 1 and 2/3 for any other r > 0).
-_dt_term(t::Float64, μ::Float64) = t == 0 ? 0.0 : t^2 * _dt_e(t, μ)
-
-# Squared-difference kernel (2 + F(A))/μ; the common 1/μ cancels in each bias ratio.
-function _dt_g(A::Float64, μ::Float64)
+function _dt_g(A::Float64, mu::Float64) # (2 + F(A)) / μ; series in 1/A² for A >= 32 avoids cancellation
     if A >= 32
         # Expand in 1/A² where subtracting the direct terms would lose precision.
         u = 1 / A^2
-        c = (μ + 2) * (μ + 1) * (μ - 1) / 24 * u
-        s = c * (1 + (μ - 2) * (μ - 3) / 30 * u * (1 + (μ - 4) * (μ - 5) / 56 * u * (1 + (μ - 6) * (μ - 7) / 90 * u)))
-        return -2 * _dt_e(A, μ) - (3 + μ + 2s) * A^μ
+        c = (mu + 2) * (mu + 1) * (mu - 1) / 24 * u
+        s = c * (1 + (mu - 2) * (mu - 3) / 30 * u * (1 + (mu - 4) * (mu - 5) / 56 * u * (1 + (mu - 6) * (mu - 7) / 90 * u)))
+        return -2 * _dt_e(A, mu) - (3 + mu + 2s) * A^mu
     end
-    d = abs(A - 1)  # Treat a lag within rounding of 1 as adjacent at the white-PM jump.
-    return 2 * _dt_term(A, μ) - _dt_term(A + 1, μ) - _dt_term(d < 8eps() ? 0.0 : d, μ)
+    d = abs(A - 1)
+    return 2 * _dt_term(A, mu) - _dt_term(A + 1, mu) - _dt_term(d < 8eps() ? 0.0 : d, mu)
 end
 
-# Σ (M − |d|)·g((kM + d)r) over d = −(M−1) … M−1, less 2·Σ (M − n)·g(nr) over
-# n = 1 … M−1: M² times the expected squared difference of two averages of M
-# measurements that start kM measurement periods apart (TN 1318 Appendix,
-# where k = 1 gives the numerator of Eq. (13)).
-function _dt_distributed(k::Int, M::Int, r::Float64, μ::Float64)
-    s = M * _dt_g(k * M * r, μ)
+function _dt_distributed(k::Int, M::Int, r::Float64, mu::Float64)
+    s = M * _dt_g(k * M * r, mu)
     for n in 1:M-1
-        s += (M - n) * (_dt_g((k * M + n) * r, μ) + _dt_g((k * M - n) * r, μ) - 2 * _dt_g(n * r, μ))
+        s += (M - n) * (_dt_g((k * M + n) * r, mu) + _dt_g((k * M - n) * r, mu) - 2 * _dt_g(n * r, mu))
     end
     return s
 end
 
-function _dt_args(f::Symbol, r::Real, μ::Real; zero_ok::Bool=false)
-    -2 <= μ <= 2 || throw(ArgumentError("$f: μ must lie in −2 … 2, got $μ"))
+function _dt_args(f::Symbol, r::Real, mu::Real; zero_ok::Bool=false)
+    -2 <= mu <= 2 || throw(ArgumentError("$f: μ must lie in −2 … 2, got $mu"))
     (isfinite(r) && (r > 0 || (zero_ok && r == 0))) || throw(ArgumentError(
         "$f: the ratio r = T/τ must be finite and " * (zero_ok ? "≥ 0" : "positive") * ", got $r"))
-    return Float64(r), Float64(μ)
+    return Float64(r), Float64(mu)
 end
 
-"""
-    _noise_mu(noise::Symbol) → Float64
-
-Exponent ``μ`` of ``σ_y^2(τ) ∝ τ^μ`` for a noise type the Allan variance
-converges for: −2 for white and flicker PM, −1, 0 and 1 for white, flicker
-and random-walk FM (TN 375, Fig. 1).
-"""
 function _noise_mu(noise::Symbol)
-    α = get(_NOISE_ALPHA, noise, -9)
-    -2 <= α <= 2 || throw(ArgumentError(
+    alpha = get(_NOISE_ALPHA, noise, -9)
+    -2 <= alpha <= 2 || throw(ArgumentError(
         "the dead-time bias functions cover :WPM, :FPM, :WFM, :FFM and :RWFM; got :$noise"))
-    return Float64(max(-α - 1, -2))
+    return Float64(max(-alpha - 1, -2))
 end
 
 """
-    bias_b1(N, r, μ) → Float64
-
-Return the expected `N`-sample frequency variance divided by the
-expected two-sample variance of the same averages. `N` is an integer
-value of at least 2, or `Inf` for the long-record limit.
-
-Pass the finite period-to-averaging-time ratio `r > 0` and the Allan
-variance slope `μ` or a noise label. See [Bias function parameters](@ref)
-and [Closed forms of the bias functions](@ref).
-
-# Examples
-
-```jldoctest
-julia> using SigmaTau
-
-julia> bias_b1(4, 1, :RWFM)          # N/2 without dead time
-2.0
-
-julia> round(bias_b1(8, 2, 0.2); sigdigits=4)
-1.629
-```
+Barnes bias function `B1(N, r, μ) = E[σ²(N, T, τ)] / E[σ²(2, T, τ)]` with `r = T/τ > 0` and `μ ∈ [-2, 2]` (or noise `Symbol`).
+Accepts integer `N >= 2` or `Inf`; evaluated in cancellation-free form at `μ = 0`.
 """
-function bias_b1(N::Real, r::Real, μ::Real)
-    r, μ = _dt_args(:bias_b1, r, μ)
-    g1 = _dt_g(r, μ)
-    if N == Inf
-        return μ < 0 ? 2 / (μ * g1) : Inf
-    end
+function bias_b1(N::Real, r::Real, mu::Real)
+    r, mu = _dt_args(:bias_b1, r, mu)
+    g1 = _dt_g(r, mu)
+    N == Inf && return mu < 0 ? 2 / (mu * g1) : Inf
     (isinteger(N) && N >= 2) || throw(ArgumentError("bias_b1: N must be an integer ≥ 2 or Inf, got $N"))
     n_avg = Int(N)
     s = 0.0
     for n in 1:n_avg-1
-        s += (n_avg - n) * _dt_g(n * r, μ)
+        s += (n_avg - n) * _dt_g(n * r, mu)
     end
     return 2s / (n_avg * (n_avg - 1) * g1)
 end
 
 """
-    bias_b2(r, μ) → Float64
-
-Return the expected two-sample frequency variance divided by the Allan
-variance at the same averaging time. For readings with dead time,
-divide by this factor to get the Allan variance. At `r = 1` the factor is 1.
-
-Pass the finite period-to-averaging-time ratio `r ≥ 0` and the Allan
-variance slope `μ` or a noise label. See [Bias function parameters](@ref).
-
-# Examples
-
-```jldoctest
-julia> using SigmaTau
-
-julia> bias_b2(36, :RWFM)            # 100 s measured once an hour
-53.5
-
-julia> round(sqrt(bias_b2(36, :FFM)); digits=3)
-1.915
-```
+Barnes bias function `B2(r, μ) = E[σ²(2, T, τ)] / E[σ²(2, τ, τ)]` with `r = T/τ >= 0` and `μ ∈ [-2, 2]` (or noise `Symbol`).
 """
-function bias_b2(r::Real, μ::Real)
-    r, μ = _dt_args(:bias_b2, r, μ; zero_ok=true)
-    return _dt_g(r, μ) / _dt_g(1.0, μ)
+function bias_b2(r::Real, mu::Real)
+    r, mu = _dt_args(:bias_b2, r, mu; zero_ok=true)
+    return _dt_g(r, mu) / _dt_g(1.0, mu)
 end
 
 """
-    bias_b3(N, M, r, μ) → Float64
-
-Return the variance ratio for dead time spread across `M` readings
-versus the same dead time gathered at the end of the block.
-
-Use integers `N ≥ 2` for the number of block averages and `M ≥ 1` for
-the readings per block. Pass the finite period-to-averaging-time ratio
-`r > 0` for individual readings and the Allan variance slope `μ` or a
-noise label. See [Bias function parameters](@ref) and
-[Closed forms of the bias functions](@ref).
-
-# Examples
-
-```jldoctest
-julia> using SigmaTau
-
-julia> bias_b3(2, 8, 36, :WPM)
-8.0
-
-julia> round(bias_b3(2, 4, 2, :FFM); sigdigits=4)
-0.7052
-```
+Barnes-Allan distributed dead-time bias `B3(N, M, r, μ)` for `N >= 2`, `M >= 1`, `r = T₀/τ₀ > 0`, `μ ∈ [-2, 2]` (or noise `Symbol`).
 """
-function bias_b3(N::Integer, M::Integer, r::Real, μ::Real)
+function bias_b3(N::Integer, M::Integer, r::Real, mu::Real)
     N >= 2 || throw(ArgumentError("bias_b3: N must be ≥ 2, got $N"))
     M >= 1 || throw(ArgumentError("bias_b3: M must be ≥ 1, got $M"))
-    r, μ = _dt_args(:bias_b3, r, μ)
+    r, mu = _dt_args(:bias_b3, r, mu)
     num = den = 0.0
     for k in 1:Int(N)-1
-        num += (N - k) * _dt_distributed(k, Int(M), r, μ)
-        den += (N - k) * _dt_g(k * r, μ)
+        num += (N - k) * _dt_distributed(k, Int(M), r, mu)
+        den += (N - k) * _dt_g(k * r, mu)
     end
-    return num / (Float64(M)^(μ + 2) * den)
+    return num / (Float64(M)^(mu + 2) * den)
 end
 
 bias_b1(N::Real, r::Real, noise::Symbol) = bias_b1(N, r, _noise_mu(noise))
 bias_b2(r::Real, noise::Symbol) = bias_b2(r, _noise_mu(noise))
 bias_b3(N::Integer, M::Integer, r::Real, noise::Symbol) = bias_b3(N, M, r, _noise_mu(noise))
 
-# ── The Allan deviation of averages taken with dead time ──────────────────
+_dead_time_bias(m::Int, r::Float64, mu::Float64) = bias_b2(r, mu) * bias_b3(2, m, r, mu)
 
-# B2(r, μ)·B3(2, m, r, μ): the two-sample variance of m-averages of frequency
-# measurements with dead time between them, over the Allan variance at
-# τ = m·τ₀ (TN 1318 §5; SP1065 §5.15).
-_dead_time_bias(m::Int, r::Float64, μ::Float64) = bias_b2(r, μ) * bias_b3(2, m, r, μ)
-
-# ADEV of a frequency record whose samples average over τ₀ and start every
-# τ₀ + dead_time. The record summed to phase with step τ₀ gives the two-sample
-# deviation of the m-averages, which `_dead_time_scaled` turns into σ_y(m·τ₀).
-# The noise type cannot be identified on such a record, whose σ(τ) slope is
-# not that of the noise, so it has to be stated.
 function _dead_time_adev(data::FrequencyData, m_values::Vector{Int}, dead_time::Float64;
                          ci::Bool=true, overlapping::Bool=true, noise::_NoiseChoice=:auto,
                          confidence::Float64=DEFAULT_CONFIDENCE)
@@ -180,8 +93,6 @@ function _dead_time_adev(data::FrequencyData, m_values::Vector{Int}, dead_time::
     return _dead_time_scaled(res, m_values, dead_time, noise)
 end
 
-# `res`, the ADEV of dead-time readings at `m_values`, over √(B2·B3) for the
-# stated noise type at each τ. The interval is scaled with the deviation.
 function _dead_time_scaled(res::StabilityResult, m_values::Vector{Int}, dead_time::Float64, noise::_NoiseChoice)
     r = 1 + dead_time / res.tau0
     (isfinite(r) && r > 0) || throw(ArgumentError(

@@ -1,105 +1,33 @@
-# Sample statistics, histograms and autocorrelation of timing records.
+# Sample statistics, Scott-rule histograms, and FFT autocorrelation (Stable32 Statistics/Histogram/ACF).
+
+const _MAX_BINS = 1000 # upper cap on automatic histogram bins
 
 """
-    sample_statistics(data::PhaseData) → NamedTuple
-    sample_statistics(data::FrequencyData) → NamedTuple
-
-Basic statistics of a record's samples, the quantities of Stable32's
-Statistics function
-([Stable32 User Manual](@cite hamilton-2008-stable32-manual)):
-
-- `n`: number of samples measured.
-- `gaps`: number of `NaN` samples.
-- `min`, `max`, `mean`, `median`: of the samples measured, phase in seconds
-  or fractional frequency.
-- `std`: their standard deviation, with ``n - 1`` in the denominator.
-- `std_y`: that of the fractional frequency, the Std Dev that Stable32
-  shows for either kind of record: of the samples for a frequency record,
-  of ``(x_{i+1} - x_i)/τ_0`` where both were measured for a phase record.
-- `adev`: the Allan deviation at ``τ_0``, from the terms whose samples were
-  all measured, as [`adev`](@ref) takes them.
-- `noise`: the dominant noise type at ``τ_0``, by [`identify_noise`](@ref)
-  on the record with each gap bridged by a straight line.
-
-The record needs three samples measured.
-
-!!! note "Standard deviation of a phase record"
-    `std` is that of the samples as given. Under any FM noise that of phase
-    grows with the length of the record, so it describes this record only.
-    `std_y` is the one to read against `adev`: for white FM the two agree,
-    apart from the scatter of the estimates.
-
-# Examples
-
-```jldoctest
-julia> using SigmaTau
-
-julia> s = sample_statistics(FrequencyData([1.0, 3.0, 2.0, NaN, 6.0], 1.0));
-
-julia> (s.n, s.gaps, s.min, s.max, s.mean, s.median)
-(4, 1, 1.0, 6.0, 3.0, 2.5)
-
-julia> s.adev ≈ sqrt(((3 - 1)^2 + (2 - 3)^2) / 4)
-true
-```
+Summary statistics of `PhaseData` or `FrequencyData` (`NaN`-safe, needs >= 3 finite samples) ->
+`(n, gaps, min, max, mean, median, std, std_y, adev, noise)`.
 """
-sample_statistics(data::PhaseData) =
-    _sample_statistics(_f64(data.x), data.tau0, false)
-sample_statistics(data::FrequencyData) =
-    _sample_statistics(_f64(data.y), data.tau0, true)
+sample_statistics(data::PhaseData) = _sample_statistics(_f64(data.x), data.tau0, false)
+sample_statistics(data::FrequencyData) = _sample_statistics(_f64(data.y), data.tau0, true)
 
-function _sample_statistics(v::Vector{Float64}, tau0::Float64, freq::Bool)
+function _sample_statistics(v::Vector{Float64}, tau0::Float64, is_freq::Bool)
     w = filter(isfinite, v)
     n = length(w)
     n >= 3 || throw(ArgumentError("sample_statistics needs three samples measured, got $n"))
-    # σ_y(τ₀) from the first differences of frequency or the second of phase,
-    # each term only where every sample it reads was measured.
-    s = 0.0; k = 0
-    d = freq ? 1 : 2
+    s, k, d = 0.0, 0, is_freq ? 1 : 2
     @inbounds for i in 1:length(v)-d
-        t = freq ? v[i+1] - v[i] : (v[i+2] - 2v[i+1] + v[i]) / tau0
+        t = is_freq ? v[i + 1] - v[i] : (v[i + 2] - 2v[i + 1] + v[i]) / tau0
         isfinite(t) || continue
-        s += t * t; k += 1
+        s += t * t
+        k += 1
     end
-    y = freq ? w : filter(isfinite, diff(v) ./ tau0)
-    noise_x = _gap_noise_record(v, freq)
-    return (n = n, gaps = length(v) - n, min = minimum(w), max = maximum(w),
-            mean = mean(w), median = _middle(w), std = std(w),
-            std_y = length(y) >= 2 ? std(y) : NaN,
-            adev = k > 0 ? sqrt(s / (2k)) : NaN,
-            noise = identify_noise(noise_x, [1])[1])
+    y = is_freq ? w : filter(isfinite, diff(v) ./ tau0)
+    noise_x = _gap_noise_record(v, is_freq)
+    return (n=n, gaps=length(v) - n, min=minimum(w), max=maximum(w),
+            mean=mean(w), median=_middle(w), std=std(w),
+            std_y=length(y) >= 2 ? std(y) : NaN,
+            adev=k > 0 ? sqrt(s / (2k)) : NaN,
+            noise=identify_noise(noise_x, [1])[1])
 end
-
-"""
-    sample_histogram(data::PhaseData; bins) → NamedTuple
-    sample_histogram(data::FrequencyData; bins) → NamedTuple
-
-Return equal-width bin `edges` and `counts`, plus the count `n`, `mean`
-and sample `std` of the finite readings. The edges, mean and standard
-deviation are in seconds for phase or fractional frequency for frequency
-data. At least two finite readings are required.
-
-Use `bins` to set the count. By default Scott's rule chooses up to 1000
-bins. A constant record has one zero-width bin. Bins include their lower
-edge, and the last includes its upper edge. See [Histogram binning](@ref).
-
-# Examples
-
-```jldoctest
-julia> using SigmaTau
-
-julia> h = sample_histogram(FrequencyData([0.0, 1.0, 1.5, 2.0, 4.0], 1.0); bins = 2);
-
-julia> (h.edges, h.counts)
-([0.0, 2.0, 4.0], [3, 2])
-```
-"""
-sample_histogram(data::PhaseData; bins::Integer = _scott_bins(_f64(data.x))) =
-    _sample_histogram(_f64(data.x), Int(bins))
-sample_histogram(data::FrequencyData; bins::Integer = _scott_bins(_f64(data.y))) =
-    _sample_histogram(_f64(data.y), Int(bins))
-
-const _MAX_BINS = 1000
 
 function _scott_bins(v::Vector{Float64})
     w = filter(isfinite, v)
@@ -110,6 +38,12 @@ function _scott_bins(v::Vector{Float64})
     return clamp(ceil(Int, (hi - lo) / h), 1, _MAX_BINS)
 end
 
+"""
+Equal-width histogram of finite samples (Scott's rule by default) -> `(edges, counts, n, mean, std)`.
+"""
+sample_histogram(data::PhaseData; bins::Integer=_scott_bins(_f64(data.x))) = _sample_histogram(_f64(data.x), Int(bins))
+sample_histogram(data::FrequencyData; bins::Integer=_scott_bins(_f64(data.y))) = _sample_histogram(_f64(data.y), Int(bins))
+
 function _sample_histogram(v::Vector{Float64}, bins::Int)
     bins >= 1 || throw(ArgumentError("bins must be at least 1, got $bins"))
     w = filter(isfinite, v)
@@ -118,75 +52,50 @@ function _sample_histogram(v::Vector{Float64}, bins::Int)
     lo, hi = extrema(w)
     counts = zeros(Int, hi > lo ? bins : 1)
     nb = length(counts)
-    edges = nb == 1 ? [lo, hi] : collect(range(lo, hi; length = nb + 1))
+    edges = nb == 1 ? [lo, hi] : collect(range(lo, hi; length=nb + 1))
     width = (hi - lo) / nb
     @inbounds for x in w
         k = clamp(width > 0 ? floor(Int, (x - lo) / width) + 1 : 1, 1, nb)
-        # Against the edges themselves, which round apart from the division.
-        k < nb && x >= edges[k+1] && (k += 1)
+        k < nb && x >= edges[k + 1] && (k += 1)
         k > 1 && x < edges[k] && (k -= 1)
         counts[k] += 1
     end
-    return (edges = edges, counts = counts, n = n, mean = mean(w), std = std(w))
+    return (edges=edges, counts=counts, n=n, mean=mean(w), std=std(w))
 end
 
+_check_acf_m(m::Integer) = m >= 1 || throw(ArgumentError("acf: m must be at least 1, got $m"))
+
 """
-    acf(data::PhaseData; m=1, lags) → NamedTuple
-    acf(data::FrequencyData; m=1, lags) → NamedTuple
-
-Return sample `lag` and dimensionless autocorrelation `r`, from lag 0
-through `lags`. The result also gives `m`, averaging time `tau` in
-seconds, series length `n`, lag-1 noise exponent `alpha` and noise label.
-
-Take every `m`th phase reading or nonoverlapping means of `m` frequency
-readings. The series must have at least three points and vary. NaN gaps
-are rejected. The default largest lag is `n ÷ 2`, and the maximum is
-`n - 1`. `alpha` is NaN when fewer than `30m` phase samples are available. See
-[Interpreting autocorrelation](@ref).
-
-# Examples
-
-```jldoctest
-julia> using SigmaTau
-
-julia> a = acf(FrequencyData([1.0, -1.0, 1.0, -1.0, 1.0, -1.0], 1.0); lags = 2);
-
-julia> a.r ≈ [1.0, -5 / 6, 4 / 6]
-true
-```
+Sample autocorrelation `r_k` at averaging factor `m` (gap-free record required) -> `(lag, r, m, tau, n, alpha, noise)`.
 """
-function acf(data::PhaseData; m::Integer = 1, lags::Integer = -1)
+function acf(data::PhaseData; m::Integer=1, lags::Integer=-1)
     _check_acf_m(m)
     x = _f64(data.x)
     return _acf(x, x[1:m:end], m, lags, data.tau0)
 end
 
-function acf(data::FrequencyData; m::Integer = 1, lags::Integer = -1)
+function acf(data::FrequencyData; m::Integer=1, lags::Integer=-1)
     _check_acf_m(m)
     y = _f64(data.y)
     z = Float64[sum(@view y[(j - 1) * m + 1:j * m]) / m for j in 1:length(y) ÷ m]
     return _acf(_freq_to_phase(data).x, z, m, lags, data.tau0)
 end
 
-_check_acf_m(m::Integer) = m >= 1 || throw(ArgumentError("acf: m must be at least 1, got $m"))
-
 function _acf(x::Vector{Float64}, z::Vector{Float64}, m::Integer, lags::Integer, tau0::Float64)
-    _anynan(x) && throw(ArgumentError(
-        "acf: the record has NaN gaps; fill them with fillgaps first"))
+    _anynan(x) && throw(ArgumentError("acf: the record has NaN gaps; fill them with fillgaps first"))
     N = length(z)
     N >= 3 || throw(ArgumentError("acf: m = $m leaves $N points; it needs 3"))
     K = lags == -1 ? N ÷ 2 : Int(lags)
     0 <= K <= N - 1 || throw(ArgumentError("acf: lags must lie between 0 and $(N - 1), got $lags"))
     zbar = mean(z)
-    L = nextpow(2, N + K)   # padded so that no lag up to K wraps around
+    L = nextpow(2, N + K) # zero-padded to avoid circular wrap-around
     pad = zeros(L)
     @inbounds for t in 1:N
         pad[t] = z[t] - zbar
     end
     c = irfft(abs2.(rfft(pad)), L)  # Lagged products before normalization by c[1].
     c[1] > 0 || throw(ArgumentError("acf: the series is constant"))
-    alpha = length(x) ÷ m >= NEFF_RELIABLE ?
-        _noise_id_lag1acf(_preprocess(x), Int(m), 0, 2; detrend=true)[1] : NaN
-    return (lag = collect(0:K), r = c[1:K+1] ./ c[1], m = Int(m), tau = m * tau0, n = N,
-            alpha = alpha, noise = identify_noise(x, [Int(m)])[1])
+    alpha = length(x) ÷ m >= NEFF_RELIABLE ? _noise_id_lag1acf(_preprocess(x), Int(m), 0, 2; detrend=true)[1] : NaN
+    return (lag=collect(0:K), r=c[1:K+1] ./ c[1], m=Int(m), tau=m * tau0, n=N,
+            alpha=alpha, noise=identify_noise(x, [Int(m)])[1])
 end

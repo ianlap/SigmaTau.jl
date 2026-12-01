@@ -1,20 +1,24 @@
-# Measurement file formats: detection, and readers for the files that are
-# not plain numeric columns (TimeLab .tim, Stable32 .phd and .frd, counter
-# logs, tables with named columns, BIPM UTC - UTC(k) files, RINEX clock
-# files). Plain columns go through read_phase and read_frequency.
+# Format detection and readers for TimeLab, Stable32, SCPI counter, CSV table, BIPM UTC, and RINEX clock files.
 
 """
-    INPUT_FORMATS
-
-The file formats that [`read_data`](@ref) reads, under the names that
-[`detect_format`](@ref) returns: `:columns`, `:stable32`, `:timelab`,
-`:counter`, `:table`, `:bipm_utc` and `:rinex_clk`.
+Supported measurement file formats returned by [`detect_format`](@ref) and accepted by [`read_data`](@ref).
 """
 const INPUT_FORMATS = (:columns, :stable32, :timelab, :counter, :table, :bipm_utc, :rinex_clk)
 
-# What a format reader returns: the samples, τ₀, whether they are phase,
-# which samples fillgaps put back (empty when none were) and the start time
-# (NaN when unknown).
+const _SCPI_REAL     = r"^[+-]\d\.\d+E[+-]\d+$"                                  # SCPI real reading
+const _BIPM_UTC_HEAD = r"^\s*#?\s*MJD\s+\[UTCr?-UTC\(.+\)\]\s*/\s*ns"i           # BIPM UTC/UTCr header
+const _TIMELAB_FIELD = r"^(STR|DBL|S32|BLN|S64|U32) 0x[0-9A-Fa-f]+ \"([^\"]*)\"\s?(.*)$"
+const _RINEX_CLK_HEAD = r"^\s*\d+\.\d+\s+C\b.*RINEX VERSION / TYPE"
+const _PHASE_NAMES   = r"phase|time ?err|\btie\b|pps|time ?offset|time ?diff|\bx\b"i
+const _FREQ_NAMES    = r"freq|\bffe\b|osc|fractional|ratio|\by\b"i
+const _TIME_NAMES    = r"^(t|mjd|time|timestamp|date|datetime|utc|epoch|elapsed|sec|seconds)\s*([(\[].*)?$"i
+const _UNITS         = [(Regex("(^|[\\s(\\[_/-])" * u * "([\\s)\\]]|\$)"), f, k) # (regex, SI scale, +1 phase / -1 freq)
+                        for (u, f, k) in (("ps/s", 1e-12, -1), ("ns/s", 1e-9, -1), ("us/s", 1e-6, -1),
+                                          ("µs/s", 1e-6, -1), ("μs/s", 1e-6, -1), ("ms/s", 1e-3, -1),
+                                          ("s/s", 1.0, -1), ("ps", 1e-12, 1), ("ns", 1e-9, 1), ("us", 1e-6, 1),
+                                          ("µs", 1e-6, 1), ("μs", 1e-6, 1), ("ms", 1e-3, 1), ("ppt", 1e-12, -1),
+                                          ("ppb", 1e-9, -1), ("ppm", 1e-6, -1), ("hz", NaN, -1), ("s", 1.0, 1))]
+
 struct _Record
     v::Vector{Float64}
     tau0::Float64
@@ -27,6 +31,8 @@ _Record(vf::Tuple{Vector{Float64},BitVector}, tau0::Float64, phase::Bool, start:
 
 _split_fields(line::AbstractString, d::Union{Char,Nothing}) =
     d === nothing ? split(line; keepempty=false) : map(strip, split(line, d))
+_isnumfield(f::AbstractString) = tryparse(Float64, f) !== nothing
+_scpi_nan(v::Float64) = v == 9.91e37 ? NaN : v # SCPI IEEE-488.2 NaN sentinel
 
 function _head_lines(path::AbstractString, n::Int)
     out = String[]
@@ -42,21 +48,6 @@ function _head_lines(path::AbstractString, n::Int)
     return out
 end
 
-_isnumfield(f::AbstractString) = tryparse(Float64, f) !== nothing
-
-# The exponent format in which SCPI instruments return a reading:
-# "+1.00000000012345E+07".
-const _SCPI_REAL = r"^[+-]\d\.\d+E[+-]\d+$"
-# The SCPI not-a-number value, which a counter returns for a gate without a
-# measurement.
-_scpi_nan(v::Float64) = v == 9.91e37 ? NaN : v
-
-# The header of a BIPM UTC - UTC(k) file, "MJD  [UTC-UTC(NIST)]/ns  uA/ns  uB/ns  u/ns",
-# or of a rapid UTC file, "# MJD  [UTCr-UTC(NIST)]/ns".
-const _BIPM_UTC_HEAD = r"^\s*#?\s*MJD\s+\[UTCr?-UTC\(.+\)\]\s*/\s*ns"i
-
-const _TIMELAB_FIELD = r"^(STR|DBL|S32|BLN|S64|U32) 0x[0-9A-Fa-f]+ \"([^\"]*)\"\s?(.*)$"
-
 function _delim_for(line::AbstractString, delim::Char)
     delim == '\0' || return delim
     occursin(',', line) && return ','
@@ -65,29 +56,7 @@ function _delim_for(line::AbstractString, delim::Char)
 end
 
 """
-    detect_format(path; delim=nothing) → Symbol
-
-Name the format of a measurement file, one of [`INPUT_FORMATS`](@ref), from
-its extension and its first 200 lines. The tests are made in the order of
-the table, and the first that holds decides.
-
-| Format       | Recognized by                                                          |
-|:-------------|:-----------------------------------------------------------------------|
-| `:timelab`   | a `TIC` block after header fields such as `DBL 0x… "Sample Interval" 0.1` |
-| `:stable32`  | the extension `.phd` or `.frd`                                         |
-| `:bipm_utc`  | a heading `MJD  [UTC-UTC(k)]/ns` or `MJD  [UTCr-UTC(k)]/ns` in the first five lines |
-| `:rinex_clk` | a `RINEX VERSION / TYPE` line of type `C` in the first five lines      |
-| `:counter`   | one or two fields on every line, the last a reading such as `+1.00000000012345E+07` and the first, if any, a number or an ISO 8601 timestamp |
-| `:table`     | a line of column names above rows of numbers                           |
-| `:columns`   | anything else                                                          |
-
-A file with a `# Header End` line, which closes the header of a Stable32
-export, is `:columns` unless one of the first four tests holds. The counter
-and table tests read the first eight lines of data, and split them at
-`delim`: by default at commas, or at tabs, when the first of the lines
-holds one, and at runs of blanks otherwise.
-
-[`read_data`](@ref) says how each format is read.
+Detect measurement file format from extension and first 200 lines -> `Symbol` in [`INPUT_FORMATS`](@ref).
 """
 function detect_format(path::AbstractString; delim::Union{AbstractChar,Nothing}=nothing)
     try
@@ -98,8 +67,6 @@ function detect_format(path::AbstractString; delim::Union{AbstractChar,Nothing}=
     end
 end
 
-const _RINEX_CLK_HEAD = r"^\s*\d+\.\d+\s+C\b.*RINEX VERSION / TYPE"
-
 function _detect_format(path::AbstractString, delim::Char)
     _check_file(path)
     lines = _head_lines(path, 200)
@@ -108,8 +75,6 @@ function _detect_format(path::AbstractString, delim::Char)
     lowercase(splitext(path)[2]) in (".phd", ".frd") && return :stable32
     any(l -> occursin(_BIPM_UTC_HEAD, l), first(lines, 5)) && return :bipm_utc
     any(l -> occursin(_RINEX_CLK_HEAD, l), first(lines, 5)) && return :rinex_clk
-    # Any other Stable32 export (a text header closed by "# Header End") is
-    # plain columns to read_phase.
     any(l -> strip(l) == "# Header End", lines) && return :columns
     data = String[]
     for l in lines
@@ -120,22 +85,19 @@ function _detect_format(path::AbstractString, delim::Char)
     end
     isempty(data) && return :columns
     d = _delim_for(data[1], delim)
-    # Counter readings, after a timestamp or none.
     all(data) do l
         f = _split_fields(l, d)
         1 <= length(f) <= 2 && occursin(_SCPI_REAL, f[end]) &&
             (length(f) == 1 || _isnumfield(f[1]) || !isnan(_iso_seconds(f[1])))
     end && return :counter
-    first_fields = _split_fields(data[1], d)
-    if length(data) >= 2 && !all(_isnumfield, first_fields)
-        next = _split_fields(data[2], d)
-        length(next) == length(first_fields) && any(_isnumfield, next) && return :table
-        return :columns
+    f1 = _split_fields(data[1], d)
+    if length(data) >= 2 && !all(_isnumfield, f1)
+        f2 = _split_fields(data[2], d)
+        length(f2) == length(f1) && any(_isnumfield, f2) && return :table
     end
     return :columns
 end
 
-# τ₀: the explicit value, else the header's, else the time column's step.
 function _resolve_tau0(tau0::Float64, header::Float64, t::Vector{Float64}, what::String, which::String="")
     isnan(tau0) || return tau0
     isnan(header) || return header
@@ -144,9 +106,7 @@ function _resolve_tau0(tau0::Float64, header::Float64, t::Vector{Float64}, what:
 end
 
 function _read_timelab(path::AbstractString, tau0::Float64)
-    fields = Dict{String,String}()
-    v = Float64[]
-    block = false
+    fields, v, block = Dict{String,String}(), Float64[], false
     l = _Lines(path)
     try
         while true
@@ -164,7 +124,7 @@ function _read_timelab(path::AbstractString, tau0::Float64)
             line = _field_string(l.buf, r)
             m = match(_TIMELAB_FIELD, line)
             if m !== nothing
-                k = m.captures[2]; val = m.captures[3]
+                k, val = m.captures[2], m.captures[3]
                 (k === nothing || val === nothing) || (fields[String(k)] = String(strip(val)))
                 continue
             end
@@ -184,9 +144,8 @@ function _read_timelab(path::AbstractString, tau0::Float64)
     return _Record(v, t0, true, falses(0), NaN)
 end
 
-function _read_stable32(path::AbstractString, tau0::Float64, hint::Int, fillgaps::Bool, keep_zeros::Bool)
+function _read_stable32(path::AbstractString, tau0::Float64, hint::Int, do_fill::Bool, keep_zeros::Bool)
     nskip, htau, hstart = _scan_comment_header(path)
-    # Record type: the header's "Type:" line, else the extension.
     phase = lowercase(splitext(path)[2]) != ".frd"
     for l in _head_lines(path, nskip)
         m = match(r"^Type:\s*(phase|freq)"i, strip(l))
@@ -196,25 +155,21 @@ function _read_stable32(path::AbstractString, tau0::Float64, hint::Int, fillgaps
     (t, v), ncols, _ = _read_cols(path, nskip, nothing, [1, 0])
     length(v) >= 2 || throw(ArgumentError("read_data: fewer than 2 samples in " * String(path)))
     ncols >= 2 || (t = Float64[])
-    # Stable32 writes a gap as a zero; only the end points of phase data may be zero.
-    keep_zeros || for i in eachindex(v)
+    keep_zeros || for i in eachindex(v) # Stable32 encodes gaps as 0 (except phase endpoints)
         v[i] == 0 && !(phase && (i == 1 || i == length(v))) && (v[i] = NaN)
     end
-    # A Stable32 time tag is an MJD (days); a large value with sub-day steps.
     start = hstart
-    if length(t) >= 2 && t[1] > 30000 && _median_step(t) < 1
+    if length(t) >= 2 && t[1] > _MJD_RANGE[1] && _median_step(t) < 1
         isnan(start) && (start = _mjd_seconds(t[1]))
-        t .*= 86400
+        t .*= _SEC_DAY
     end
     t0 = _resolve_tau0(tau0, htau, t, "this Stable32 file")
-    return _Record(_gridded(t, v, fillgaps, phase), t0, phase, start)
+    return _Record(_gridded(t, v, do_fill, phase), t0, phase, start)
 end
 
-# Nominal frequency of a counter log: the mean reading to 4 significant
-# figures (10 MHz, 5 MHz, 10.23 MHz, 1 Hz ...), unless given.
 function _nominal(f::Vector{Float64}, nominal::Float64)
     isnan(nominal) || return nominal
-    s = 0.0; n = 0
+    s, n = 0.0, 0
     for x in f
         isfinite(x) && (s += x; n += 1)
     end
@@ -222,8 +177,6 @@ function _nominal(f::Vector{Float64}, nominal::Float64)
     return round(s / n; sigdigits=4)
 end
 
-# A time field: seconds (or days) as a number, else an ISO 8601 timestamp;
-# NaN if neither. Sets iso[] when it was a timestamp.
 function _time_field(buf::Vector{UInt8}, r::UnitRange{Int}, iso::Base.RefValue{Bool})
     x = _parse_f64(buf, r)
     x === nothing || return x
@@ -232,21 +185,18 @@ function _time_field(buf::Vector{UInt8}, r::UnitRange{Int}, iso::Base.RefValue{B
 end
 
 function _read_counter(path::AbstractString, tau0::Float64, nominal::Float64, hint::Int,
-                       delim::Char, fillgaps::Bool)
-    t = Float64[]; v = Float64[]
-    iso = Ref(false)
-    d = '\0'; first_line = true
-    fields = UnitRange{Int}[]
+                       delim::Char, do_fill::Bool)
+    t, v, iso = Float64[], Float64[], Ref(false)
+    d, first_ln, fields = '\0', true, UnitRange{Int}[]
     l = _Lines(path)
     try
         while true
             r = _nextline!(l)
             r === nothing && break
             _blank_or_comment(l.buf, r) && continue
-            if first_line
+            if first_ln
                 dd = _delim_for(_field_string(l.buf, _strip(l.buf, r)), delim)
-                d = dd === nothing ? '\0' : dd
-                first_line = false
+                d, first_ln = (dd === nothing ? '\0' : dd), false
             end
             _fields!(fields, l.buf, r, d)
             x = _parse_f64(l.buf, fields[end])
@@ -264,27 +214,14 @@ function _read_counter(path::AbstractString, tau0::Float64, nominal::Float64, hi
     t0 = _resolve_tau0(tau0, NaN, t, "this counter log, without timestamps,", ", the gate time")
     finite = filter(isfinite, v)
     isempty(finite) && throw(ArgumentError("read_data: no finite counter readings in " * String(path)))
-    # Time-interval readings (seconds) are phase; anything ≥ 1 is a frequency
-    # in Hz, unless the caller says which.
-    phase = hint == 0 ? _median_nonan(abs.(finite)) < 1 : hint > 0
+    phase = hint == 0 ? _median_nonan(abs.(finite)) < 1 : hint > 0 # < 1 s = time interval, >= 1 = Hz
     if !phase
         f0 = _nominal(v, nominal)
         v = (v .- f0) ./ f0
     end
-    return _Record(_gridded(t, v, fillgaps, phase), t0, phase, start)
+    return _Record(_gridded(t, v, do_fill, phase), t0, phase, start)
 end
 
-# Units a column name may carry ("(ns)", "[ps]", "_us", " ppb", "ns/s", "Hz"):
-# the scale to SI, NaN for absolute Hz, and whether they are time units
-# (phase, +1) or frequency units (-1). Ratios of times come first.
-const _UNITS = [(Regex("(^|[\\s(\\[_/-])" * u * "([\\s)\\]]|\$)"), f, k)
-                for (u, f, k) in (("ps/s", 1e-12, -1), ("ns/s", 1e-9, -1), ("us/s", 1e-6, -1),
-                                  ("µs/s", 1e-6, -1), ("μs/s", 1e-6, -1), ("ms/s", 1e-3, -1),
-                                  ("s/s", 1.0, -1), ("ps", 1e-12, 1), ("ns", 1e-9, 1), ("us", 1e-6, 1), ("µs", 1e-6, 1),
-                                  ("μs", 1e-6, 1), ("ms", 1e-3, 1), ("ppt", 1e-12, -1), ("ppb", 1e-9, -1),
-                                  ("ppm", 1e-6, -1), ("hz", NaN, -1), ("s", 1.0, 1))]
-
-# (scale, kind) of a column name's unit; (1, 0) without one.
 function _unit(name::AbstractString)
     n = lowercase(name)
     for (re, f, k) in _UNITS
@@ -293,18 +230,14 @@ function _unit(name::AbstractString)
     return 1.0, 0
 end
 
-const _PHASE_NAMES = r"phase|time ?err|\btie\b|pps|time ?offset|time ?diff|\bx\b"i
-const _FREQ_NAMES  = r"freq|\bffe\b|osc|fractional|ratio|\by\b"i
-const _TIME_NAMES  = r"^(t|mjd|time|timestamp|date|datetime|utc|epoch|elapsed|sec|seconds)\s*([(\[].*)?$"i
-
-function _pick_column(names::Vector{String}, column::Int, column_name::String, time::Int)
-    if column > 0
-        column <= length(names) || throw(ArgumentError("read_data: column=" * string(column) * " exceeds " * string(length(names)) * " columns"))
-        return column
+function _pick_column(names::Vector{String}, col::Int, col_name::String, time::Int)
+    if col > 0
+        col <= length(names) || throw(ArgumentError("read_data: column=" * string(col) * " exceeds " * string(length(names)) * " columns"))
+        return col
     end
-    if !isempty(column_name)
-        i = findfirst(n -> lowercase(n) == lowercase(column_name), names)
-        i === nothing && throw(ArgumentError("read_data: no column named \"" * column_name * "\"; columns: " * join(names, ", ")))
+    if !isempty(col_name)
+        i = findfirst(n -> lowercase(n) == lowercase(col_name), names)
+        i === nothing && throw(ArgumentError("read_data: no column named \"" * col_name * "\"; columns: " * join(names, ", ")))
         return i
     end
     length(names) == 2 && time > 0 && return 3 - time
@@ -312,21 +245,13 @@ function _pick_column(names::Vector{String}, column::Int, column_name::String, t
         hits = [i for i in eachindex(names) if i != time && occursin(re, names[i])]
         length(hits) == 1 && return hits[1]
     end
-    throw(ArgumentError("read_data: cannot tell which column holds the clock; pass column= one of " *
-                        join(names, ", ")))
+    throw(ArgumentError("read_data: cannot tell which column holds the clock; pass column= one of " * join(names, ", ")))
 end
 
-# A table is read in one pass that keeps only its clock and time columns,
-# chosen from the names and the first row.
-function _read_table(path::AbstractString, tau0::Float64, column::Int, column_name::String,
-                     nominal::Float64, phase_hint::Int, delim::Char, fillgaps::Bool)
-    names = String[]
-    d = '\0'
-    c = 0; time = 0
-    v = Float64[]; t = Float64[]
-    iso = Ref(false)
-    fields = UnitRange{Int}[]
-    nrow = 0
+function _read_table(path::AbstractString, tau0::Float64, col::Int, col_name::String,
+                     nominal::Float64, hint::Int, delim::Char, do_fill::Bool)
+    names, d, c, time, nrow = String[], '\0', 0, 0, 0
+    v, t, iso, fields = Float64[], Float64[], Ref(false), UnitRange{Int}[]
     l = _Lines(path)
     try
         while true
@@ -343,13 +268,11 @@ function _read_table(path::AbstractString, tau0::Float64, column::Int, column_na
             _fields!(fields, l.buf, r, d)
             nrow += 1
             length(fields) == length(names) || throw(ArgumentError(
-                "read_data: row " * string(nrow) * " has " * string(length(fields)) * " fields, expected " *
-                string(length(names))))
+                "read_data: row " * string(nrow) * " has " * string(length(fields)) * " fields, expected " * string(length(names))))
             if nrow == 1
-                # The time column by name, else the first one holding ISO timestamps.
                 time = something(findfirst(n -> occursin(_TIME_NAMES, n), names),
                                  findfirst(f -> !isnan(_iso_seconds(l.buf, f)), fields), 0)
-                c = _pick_column(names, column, column_name, time)
+                c = _pick_column(names, col, col_name, time)
             end
             x = _parse_f64(l.buf, fields[c])
             push!(v, x === nothing ? NaN : x)
@@ -360,26 +283,21 @@ function _read_table(path::AbstractString, tau0::Float64, column::Int, column_na
     end
     nrow >= 2 || throw(ArgumentError("read_data: fewer than 2 rows under the column names in " * String(path)))
     any(isnan, t) && empty!(t)
-    # On a time axis a row without a reading is a missing reading, which the
-    # grid puts back where it belongs, so a column sampled more sparsely than
-    # the table keeps its own step.
-    if !isempty(t) && any(isnan, v)
+    if !isempty(t) && any(isnan, v) # drop NaN rows before gridding so sparse columns keep their step
         keep = .!isnan.(v)
         count(keep) >= 2 || throw(ArgumentError("read_data: fewer than 2 readings in column \"" * names[c] * "\""))
-        t = t[keep]; v = v[keep]
+        t, v = t[keep], v[keep]
     end
     start = iso[] && !isempty(t) ? t[1] : NaN
     t_start = _time_seconds!(t, time > 0 ? names[time] : "", iso[])
     isnan(t_start) || (start = t_start)
-    scale, unit_kind = _unit(names[c])
-    # A unit in the name fixes the record type, else the name's words do; an
-    # override must agree with the unit.
-    phase = phase_hint != 0 ? phase_hint > 0 : unit_kind != 0 ? unit_kind > 0 :
+    scale, ukind = _unit(names[c])
+    phase = hint != 0 ? hint > 0 : ukind != 0 ? ukind > 0 :
             !occursin(_FREQ_NAMES, names[c]) || occursin(_PHASE_NAMES, names[c])
-    (phase_hint != 0 && unit_kind != 0 && phase_hint != unit_kind) && throw(ArgumentError(
-        "read_data: column \"" * names[c] * "\" is in " * (unit_kind > 0 ? "time" : "frequency") *
-        " units and cannot be read as " * (phase_hint > 0 ? "phase" : "frequency")))
-    if isnan(scale)            # absolute frequency in Hz
+    (hint != 0 && ukind != 0 && hint != ukind) && throw(ArgumentError(
+        "read_data: column \"" * names[c] * "\" is in " * (ukind > 0 ? "time" : "frequency") *
+        " units and cannot be read as " * (hint > 0 ? "phase" : "frequency")))
+    if isnan(scale) # Hz -> fractional frequency
         f0 = _nominal(v, nominal)
         v = (v .- f0) ./ f0
         phase = false
@@ -387,23 +305,17 @@ function _read_table(path::AbstractString, tau0::Float64, column::Int, column_na
         v .*= scale
     end
     t0 = _resolve_tau0(tau0, NaN, t, "this table (no time column)")
-    return _Record(_gridded(t, v, fillgaps, phase), t0, phase, start)
+    return _Record(_gridded(t, v, do_fill, phase), t0, phase, start)
 end
 
-# A BIPM UTC - UTC(k) file: rows of an integer MJD and the difference in ns,
-# then uncertainties and notes that vary from row to row ("+/-", a Circular T
-# tag, a "# erroneous value" remark), so only the first two fields count; the
-# header, blank lines and the DOS end-of-file mark are skipped. The record is
-# phase in seconds on the MJD axis (five days apart, or one for rapid UTC), a
-# missing row a gap.
-function _read_bipm_utc(path::AbstractString, tau0::Float64, fillgaps::Bool)
-    t = Float64[]; v = Float64[]
+function _read_bipm_utc(path::AbstractString, tau0::Float64, do_fill::Bool)
+    t, v = Float64[], Float64[]
     io = open(path, "r")
     try
         for line in eachline(io)
             f = split(line; keepempty=false)
             length(f) >= 2 || continue
-            mjd = tryparse(Int, f[1]); x = tryparse(Float64, f[2])
+            mjd, x = tryparse(Int, f[1]), tryparse(Float64, f[2])
             (mjd === nothing || x === nothing) && continue
             push!(t, Float64(mjd)); push!(v, x * 1e-9)
         end
@@ -412,19 +324,13 @@ function _read_bipm_utc(path::AbstractString, tau0::Float64, fillgaps::Bool)
     end
     length(t) >= 2 || throw(ArgumentError("read_data: no UTC - UTC(k) rows in " * String(path)))
     start = _mjd_seconds(t[1])
-    t .*= 86400
+    t .*= _SEC_DAY
     t0 = _resolve_tau0(tau0, NaN, t, "this BIPM file")
-    return _Record(_gridded(t, v, fillgaps, true), t0, true, start)
+    return _Record(_gridded(t, v, do_fill, true), t0, true, start)
 end
 
-# A RINEX 3 clock file: "AS G08 2025 08 17 00 00 00.000000  2  bias  sigma"
-# records after the header, a satellite (AS) or station (AR) clock bias in
-# seconds per line (old IGS files write the exponent with D). The chosen clock's
-# biases are the phase record, on the MJD axis; an epoch it is missing from is a gap.
-function _read_rinex_clk(path::AbstractString, tau0::Float64, column::Int, column_name::String, fillgaps::Bool)
-    seen = Set{String}()
-    t = Float64[]; v = Float64[]
-    target = column_name
+function _read_rinex_clk(path::AbstractString, tau0::Float64, col::Int, col_name::String, do_fill::Bool)
+    seen, t, v, target = Set{String}(), Float64[], Float64[], col_name
     io = open(path, "r")
     try
         body = false
@@ -439,16 +345,16 @@ function _read_rinex_clk(path::AbstractString, tau0::Float64, column::Int, colum
             name = String(f[2])
             if !(name in seen)
                 push!(seen, name)
-                isempty(target) && length(seen) == max(column, 1) && (target = name)
+                isempty(target) && length(seen) == max(col, 1) && (target = name)
             end
             (isempty(target) ? false : lowercase(name) == lowercase(target)) || continue
-            y = tryparse(Int, f[3]); mo = tryparse(Int, f[4]); d = tryparse(Int, f[5])
-            h = tryparse(Int, f[6]); mi = tryparse(Int, f[7])
-            sec = tryparse(Float64, f[8]); x = tryparse(Float64, replace(f[10], 'D' => 'E', 'd' => 'e'))
+            y, mo, d = tryparse(Int, f[3]), tryparse(Int, f[4]), tryparse(Int, f[5])
+            h, mi = tryparse(Int, f[6]), tryparse(Int, f[7])
+            sec, x = tryparse(Float64, f[8]), tryparse(Float64, replace(f[10], 'D' => 'E', 'd' => 'e'))
             (y === nothing || mo === nothing || d === nothing || h === nothing || mi === nothing ||
              sec === nothing || x === nothing) && continue
             days = Dates.value(Date(y, mo, d) - Date(1858, 11, 17))
-            push!(t, days + (3600h + 60mi + sec) / 86400); push!(v, x)
+            push!(t, days + (3600h + 60mi + sec) / _SEC_DAY); push!(v, x)
         end
     finally
         close(io)
@@ -456,17 +362,15 @@ function _read_rinex_clk(path::AbstractString, tau0::Float64, column::Int, colum
     if length(t) < 2
         n = string(length(seen))
         throw(ArgumentError("read_data: " * (isempty(seen) ? "no clock records" :
-            isempty(target) ? "column=" * string(column) * " exceeds the " * n * " clocks" :
+            isempty(target) ? "column=" * string(col) * " exceeds the " * n * " clocks" :
             "no records for clock \"" * target * "\" among the " * n * " clocks") * " in " * String(path)))
     end
     start = _mjd_seconds(t[1])
-    t .*= 86400
+    t .*= _SEC_DAY
     t0 = _resolve_tau0(tau0, NaN, t, "this RINEX clock file")
-    return _Record(_gridded(t, v, fillgaps, true), t0, true, start)
+    return _Record(_gridded(t, v, do_fill, true), t0, true, start)
 end
 
-# The trim-friendly core of read_data: every argument concrete, NaN / 0 / ""
-# meaning "not given", `kind` one of :auto, :phase, :frequency.
 function _read_data(path::AbstractString, format::Symbol; tau0::Float64=NaN, column::Int=0,
                     column_name::String="", nominal::Float64=NaN, kind::Symbol=:auto,
                     scaling::Float64=1.0, delim::Char='\0', fillgaps::Bool=false, keep_zeros::Bool=false)
@@ -490,8 +394,9 @@ function _read_data(path::AbstractString, format::Symbol; tau0::Float64=NaN, col
     elseif fmt === :columns
         isempty(column_name) || throw(ArgumentError(
             "read_data: a :columns file has no column names; pass column= a number, or format=:table for a file with a header"))
-        v, t0, start, phase = _ingest(path; tau0=isnan(tau0) ? nothing : tau0, time_col=1, value_col=column > 0 ? column : 2,
-                                      header=0, delim=delim == '\0' ? nothing : delim, scaling=1.0,
+        v, t0, start, phase = _ingest(path; tau0=isnan(tau0) ? nothing : tau0, time_col=1,
+                                      value_col=column > 0 ? column : 2, header=0,
+                                      delim=delim == '\0' ? nothing : delim, scaling=1.0,
                                       detrend=:none, fillgaps=fillgaps, hint=hint)
         _Record(v, t0, phase, falses(0), start)
     else
@@ -503,70 +408,8 @@ function _read_data(path::AbstractString, format::Symbol; tau0::Float64=NaN, col
 end
 
 """
-    read_data(path; format=:auto, tau0=nothing, column=nothing, nominal=nothing,
-              kind=:auto, scaling=1.0, delim=nothing,
-              fillgaps=false, keep_zeros=false) → PhaseData or FrequencyData
-
-Read a measurement file in one of the [`INPUT_FORMATS`](@ref) and return
-its record, phase or frequency as the file has it. The format is found by
-[`detect_format`](@ref) unless `format` names it.
-
-See [Instrument file formats](@ref) and [Named columns](@ref) for format-specific rules.
-
-# Keywords
-
-- `format=:auto`: one of [`INPUT_FORMATS`](@ref), or `:auto` to detect it.
-- `tau0`: sample interval in seconds. By default that of the header of the
-  file, else that of its timestamps. An error is thrown when the file has
-  neither.
-- `column`: the clock to read. In a `:columns` file, the number of the
-  column of samples, counted from 1, 2 by default, the first being the time
-  tags. In a `:table` file, the number of its
-  column, counted from 1, or its name. In a `:rinex_clk` file, its position
-  in order of first appearance, or its name, such as `"G08"`; by default
-  the first clock. Names are matched without regard to case.
-- `nominal`: nominal frequency in hertz, for readings in hertz. By default
-  the mean reading rounded to four significant figures.
-- `kind=:auto`: `:phase` or `:frequency` sets the type of the record
-  whatever the file suggests. Counter readings are then read as seconds
-  under `:phase` and as hertz under `:frequency`, and a table column whose
-  unit is of the other kind throws an error.
-- `scaling=1.0`: factor applied to the samples after any conversion of
-  units.
-- `delim`: character that separates the fields of a `:columns`, `:counter`
-  or `:table` file. By default a `:columns` file follows the rule of
-  [`read_phase`](@ref). In the other two a comma, else a tab, separates the
-  fields when the first line holds one, and runs of blanks otherwise.
-- `fillgaps=false`: `true` fills the missing samples with
-  [`fillgaps`](@ref), with the reservations stated there: the readings
-  that the timestamps show to be absent, and those that are `NaN`.
-- `keep_zeros=false`: `true` reads the zeros of a `:stable32` file as
-  samples and not as gaps.
-
-# Examples
-
-```jldoctest
-julia> using SigmaTau
-
-julia> path = joinpath(mktempdir(), "gpsdo.csv");
-
-julia> write(path, "t,PPS offset (ns),temp\\n0,12.5,31\\n1,13.5,31\\n2,11.0,31\\n");
-
-julia> detect_format(path)
-:table
-
-julia> p = read_data(path);
-
-julia> p.x ≈ [12.5e-9, 13.5e-9, 11.0e-9]
-true
-```
-
-```julia
-p = read_data("trace.tim")                      # TimeLab, τ₀ from its header
-y = read_data("counter.csv"; tau0=1.0)          # readings in hertz at a 1 s gate
-p = read_data("utc-nist")                       # BIPM UTC − UTC(NIST)
-p = read_data("clocks.clk"; column="G08")       # one satellite clock
-```
+Read a measurement file in any [`INPUT_FORMATS`](@ref) format -> `PhaseData` or `FrequencyData`.
+Auto-detects format, units, timestamps, and record kind unless overridden by keywords.
 """
 function read_data(path::AbstractString; format::Symbol=:auto, tau0::Union{Real,Nothing}=nothing,
                    column::Union{Integer,AbstractString,Nothing}=nothing,
@@ -580,8 +423,8 @@ function read_data(path::AbstractString; format::Symbol=:auto, tau0::Union{Real,
                    column_name=column isa AbstractString ? String(column) : "",
                    nominal=nominal === nothing ? NaN : Float64(nominal),
                    kind=kind, scaling=Float64(scaling),
-                   delim=delim === nothing ? '\0' : Char(delim), fillgaps=fillgaps,
-                   keep_zeros=keep_zeros)
+                   delim=delim === nothing ? '\0' : Char(delim),
+                   fillgaps=fillgaps, keep_zeros=keep_zeros)
     catch e
         e isa ArgumentError || rethrow()
         throw(_reader_error(e, "read_data"))
