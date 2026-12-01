@@ -119,7 +119,8 @@ function main()
         worst = isempty(fin) ? NaN : maximum(relerr, fin)
         wtxt = endswith(k[1], "α") ? join(unique("$(Int(r.ref)) vs $(Int(r.got))" for r in rs), ", ") : e(worst)
         ms = join(unique(r.m for r in rs)[1:min(end, 6)], ", ")
-        println(io, "| $(k[1]) | $(k[2]) (m = $ms$(length(unique(r.m for r in rs)) > 6 ? ", …" : "")) | $(length(rs)) | $(wtxt) | $(k[3]) |")
+        more = length(unique(r.m for r in rs)) > 6 ? ", …" : ""
+        println(io, "| $(k[1]) | $(k[2]) (m = $ms$more) | $(length(rs)) | $(wtxt) | $(k[3]) |")
     end
     print(io, NOTES)
     write(OUT, String(take!(io)))

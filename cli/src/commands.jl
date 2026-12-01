@@ -26,7 +26,10 @@ end
 
 function need_samples(data::PhaseData, n::Int, what::String)
     N = length(data.x)
-    N >= n || throw(CLIError(EXIT_ANALYSIS, what * " needs at least " * string(n) * " samples; the record has " * string(N)))
+    N >= n || throw(CLIError(
+        EXIT_ANALYSIS,
+        what * " needs at least " * string(n) * " samples; the record has " * string(N),
+    ))
 end
 
 function run_command(io::IO, err::IO, opts::Options, data::PhaseData, t_start::UInt64, args::Vector{String})
@@ -48,7 +51,8 @@ end
 function cmd_check(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
     need_samples(data, 3, "a record")
     described = isempty(opts.quantity) ? quantity(opts) : opts.quantity
-    described == "frequency" ? check_samples(io, opts, data, FrequencyData(data), t_start) : # one concrete record type per call (--trim)
+    # One concrete record type per call (--trim).
+    described == "frequency" ? check_samples(io, opts, data, FrequencyData(data), t_start) :
                                check_samples(io, opts, data, data, t_start)
 end
 
@@ -77,8 +81,11 @@ function unit_warnings(opts::Options, data::PhaseData)
     else
         x = filter(isfinite, data.x)
         span = isempty(x) ? 0.0 : maximum(x) - minimum(x)
-        span > 1 && push!(warnings, "the phase moves by " * string(round(span; sigdigits=3)) *
-                                    " s over the record; check the units of the readings (--scaling 1e-9 for nanoseconds)")
+        span > 1 && push!(
+            warnings,
+            "the phase moves by " * string(round(span; sigdigits=3)) *
+            " s over the record; check the units of the readings (--scaling 1e-9 for nanoseconds)",
+        )
     end
     return warnings
 end
@@ -331,7 +338,8 @@ function second_channel(opts::Options)
         return channel_b, (opts.filled, opts.removed_offset, opts.removed_drift)
     catch e
         e isa CLIError && rethrow()
-        throw(CLIError(EXIT_INPUT, (isempty(opts.with) ? "column " * string(opts.value_col) : "--with " * opts.with) * ": " * error_message(e)))
+        src_label = isempty(opts.with) ? "column " * string(opts.value_col) : "--with " * opts.with
+        throw(CLIError(EXIT_INPUT, src_label * ": " * error_message(e)))
     finally
         opts.input, opts.value_col, opts.measured, opts.removed_offset, opts.removed_drift, opts.filled = saved
     end
@@ -457,8 +465,13 @@ function json_holdover_fit(obj::JsonObject, data::PhaseData, hold::HoldoverResul
         h_dict = Dict{Int,Float64}(zip(pl_fit.alphas, pl_fit.h))
         tau0 = Float64(data.tau0)
         limit = isnan(hold.limit) ? nothing : hold.limit
-        hold.grow > 0 ? holdover(h_dict; tau0=tau0, grow=hold.grow, tau=hold.tau, drift=hold.drift, anchor=hold.anchor, limit, confidence=hold.confidence) :
-                        holdover(h_dict; tau0=tau0, train=hold.train, tau=hold.tau, drift=hold.drift, anchor=hold.anchor, limit, confidence=hold.confidence)
+        if hold.grow > 0
+            holdover(h_dict; tau0=tau0, grow=hold.grow, tau=hold.tau, drift=hold.drift,
+                     anchor=hold.anchor, limit, confidence=hold.confidence)
+        else
+            holdover(h_dict; tau0=tau0, train=hold.train, tau=hold.tau, drift=hold.drift,
+                     anchor=hold.anchor, limit, confidence=hold.confidence)
+        end
     catch err
         err isa ArgumentError || rethrow()
         json_object(obj, "predicted") do out
@@ -494,7 +507,9 @@ function holdover_model(data::PhaseData, train::Float64, drift::Bool)
         string(KALMAN_MIN_TRAIN) * " samples or more; this one has " * string(ntrain) *
         " (--train sets it, by default a quarter of the record)"))
     pl_fit = powerlaw_fit(PhaseData(data.x[1:ntrain], data.tau0))
-    return clock_model(Dict{Int,Float64}(zip(pl_fit.alphas, pl_fit.h)); tau0=tau0, drift, tau_max=length(data.x) * tau0), maximum(pl_fit.x)
+    model = clock_model(Dict{Int,Float64}(zip(pl_fit.alphas, pl_fit.h));
+                        tau0=tau0, drift, tau_max=length(data.x) * tau0)
+    return model, maximum(pl_fit.x)
 end
 
 function cmd_holdover(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
@@ -506,9 +521,15 @@ function cmd_holdover(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
     fitted = opts.kalman ? holdover_model(data, train, opts.fit_drift) : nothing
     model = fitted === nothing ? nothing : fitted[1]
     # One call per predictor and stretch kind so --trim resolves each call statically.
-    hold = model !== nothing ? holdover(data, model; train, tau, limit, confidence=opts.confidence) :
-           opts.grow > 0 ? holdover(data; grow=opts.grow, tau, drift=opts.fit_drift, anchor=opts.anchor, limit, confidence=opts.confidence) :
-                           holdover(data; train, tau, drift=opts.fit_drift, anchor=opts.anchor, limit, confidence=opts.confidence)
+    hold = if model !== nothing
+        holdover(data, model; train, tau, limit, confidence=opts.confidence)
+    elseif opts.grow > 0
+        holdover(data; grow=opts.grow, tau, drift=opts.fit_drift, anchor=opts.anchor,
+                 limit, confidence=opts.confidence)
+    else
+        holdover(data; train, tau, drift=opts.fit_drift, anchor=opts.anchor,
+                 limit, confidence=opts.confidence)
+    end
     src = source_name(opts, data)
     if opts.format != "json"
         print(io, CSV_HOLDOVER, '\n')
@@ -619,9 +640,14 @@ function run_phasenoise(io::IO, opts::Options, t_start::UInt64)
     f, S = read_spectrum(opts)
     qty = Symbol(opts.density)
     nu0 = isnan(opts.carrier) ? 1.0 : opts.carrier # S_x and S_y ignore carrier
-    band = isempty(opts.band) ? spectrum_sigma(f, S, Float64[]; quantity=qty, f_carrier=nu0).band : (opts.band[1], opts.band[2])
+    band = if isempty(opts.band)
+        spectrum_sigma(f, S, Float64[]; quantity=qty, f_carrier=nu0).band
+    else
+        (opts.band[1], opts.band[2])
+    end
     taus = isempty(opts.taus) ? phasenoise_taus(band[1], band[2]) : opts.taus
-    isempty(taus) && throw(CLIError(EXIT_ANALYSIS, "the band spans less than a decade; give the averaging times with --tau"))
+    isempty(taus) &&
+        throw(CLIError(EXIT_ANALYSIS, "the band spans less than a decade; give the averaging times with --tau"))
     devs, below, above = Vector{Float64}[], Vector{Float64}[], Vector{Float64}[]
     for dev in opts.devs
         res = spectrum_sigma(f, S, taus; quantity=qty, f_carrier=nu0, deviation=dev === :tdev ? :mdev : dev, band=band)
@@ -710,7 +736,8 @@ function cmd_steer(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
     tau0, N = Float64(data.tau0), length(data.x)
     train = isnan(opts.train) ? (N ÷ 4) * tau0 : opts.train
     ntrain = SigmaTau._whole_samples(train, tau0, "train")
-    ntrain <= N - 16 || throw(CLIError(EXIT_ANALYSIS, "steer: the training stretch must leave 16 samples after its end"))
+    ntrain <= N - 16 ||
+        throw(CLIError(EXIT_ANALYSIS, "steer: the training stretch must leave 16 samples after its end"))
     interval = isnan(opts.interval) ? tau0 : opts.interval
     gains = isempty(opts.cost) ? steering_gains(opts.time_constant, interval; integral=opts.integral) :
             lqg_gains(interval; phase=opts.cost[1], frequency=opts.cost[2], steer=opts.cost[3])
@@ -831,7 +858,8 @@ end
 
 function run_timescale(comparisons::ClockComparisons, opts::Options, kalman::Bool)
     alg = Symbol(opts.algorithm)
-    opts.flicker && !(alg === :greenhall || alg === :jones_tryon) && throw(usage_error("--flicker needs --algorithm greenhall or jones_tryon"))
+    opts.flicker && !(alg === :greenhall || alg === :jones_tryon) &&
+        throw(usage_error("--flicker needs --algorithm greenhall or jones_tryon"))
     if !kalman
         isempty(opts.steps) && return timescale(comparisons; algorithm=alg, wmax=opts.wmax), ClockModel[]
         return timescale(comparisons; algorithm=alg, wmax=opts.wmax, steps=Symbol(opts.steps)), ClockModel[]
@@ -850,9 +878,14 @@ function cmd_timescale(io::IO, opts::Options, ::PhaseData, t_start::UInt64)
     kalman = opts.algorithm in ("greenhall", "jones_tryon", "stein")
     res, models = run_timescale(comparisons, opts, kalman)
     fitted = kalman && (opts.synth == 0 || opts.fitted)
-    bare = String[comparisons.names[i] for i in eachindex(models) if fitted && models[i].q1 == 0 && models[i].flicker_fm == 0]
-    isempty(bare) || (opts.note = "the fit finds no white FM in " * join(bare, ", ") *
-                                  ": the record does not resolve it, and the scale follows it; --algorithm at1 takes no model")
+    bare = String[
+        comparisons.names[i]
+        for i in eachindex(models) if fitted && models[i].q1 == 0 && models[i].flicker_fm == 0
+    ]
+    if !isempty(bare)
+        opts.note = "the fit finds no white FM in " * join(bare, ", ") *
+            ": the record does not resolve it, and the scale follows it; --algorithm at1 takes no model"
+    end
     late = max(1, N ÷ 2):N
     wmean = [sum(res.weights[late, i]) / length(late) for i in 1:k]
     rms = Float64[]
@@ -939,7 +972,8 @@ function hat_records(opts::Options)
     k = size(comparisons.x, 2)
     if opts.pairs
         opts.synth > 0 && throw(usage_error("--pairs goes with a FILE"))
-        k == 3 && opts.reference || throw(usage_error("--pairs takes three columns, A−B, B−C and C−A, and no --no-reference"))
+        k == 3 && opts.reference ||
+            throw(usage_error("--pairs takes three columns, A−B, B−C and C−A, and no --no-reference"))
         records = Matrix{PhaseData{Float64}}(undef, 3, 3)
         records[1, 2] = comparisons[1]
         records[2, 3] = comparisons[2]
@@ -947,8 +981,12 @@ function hat_records(opts::Options)
         return records, ["A", "B", "C"]
     end
     reference = opts.reference && opts.synth <= 0
-    k + reference >= 3 || throw(usage_error(opts.synth > 0 ? "hat needs three or more simulated clocks (--clocks): their reference is perfect and counts as none" :
-                                                             "--no-reference needs three or more clocks"))
+    if k + reference < 3
+        msg = opts.synth > 0 ?
+            "hat needs three or more simulated clocks (--clocks): their reference is perfect and counts as none" :
+            "--no-reference needs three or more clocks"
+        throw(usage_error(msg))
+    end
     records = SigmaTau._hat_records(comparisons, reference, "hat")
     return records, size(records, 1) > k ? [comparisons.names; "reference"] : comparisons.names
 end
@@ -960,7 +998,8 @@ function cmd_hat(io::IO, opts::Options, ::PhaseData, t_start::UInt64)
     covariance = opts.covariance || opts.klts
     for dev in opts.devs
         String(dev) in HAT_DEVS || throw(usage_error("hat separates " * join(HAT_DEVS, ", ") * "; got " * String(dev)))
-        covariance && dev !== :adev && throw(usage_error((opts.klts ? "--klts" : "--covariance") * " gives ADEV; leave --devs out"))
+        covariance && dev !== :adev &&
+            throw(usage_error((opts.klts ? "--klts" : "--covariance") * " gives ADEV; leave --devs out"))
     end
     records, names = hat_records(opts)
     k = length(names)

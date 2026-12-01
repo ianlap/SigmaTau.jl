@@ -118,12 +118,17 @@ white_keys = [key for key in keys(tot) if key[1] == :white]
               [tot[key][2] for key in white_keys]))
 
 ms = grid(3, 256)
-gk = [[1 / 512 (m / 512)^2; 1 / 1024 (m / 1024)^2] \ [tot[(:sampled, N, m)][1]^2 / tot[(:sampled, N, m)][2] for N in Ns] for m in ms]
+gk = [
+    [1 / 512 (m / 512)^2; 1 / 1024 (m / 1024)^2] \
+    [tot[(:sampled, N, m)][1]^2 / tot[(:sampled, N, m)][2] for N in Ns]
+    for m in ms
+]
 L = log.(ms)
 cg = lsq(hcat(ones(length(ms)), L, L .^ 2), ms ./ first.(gk))
 g(m) = m / (cg[1] + cg[2] * log(m) + cg[3] * log(m)^2)
 println("\nFlicker PM (sampled process)")
-@printf("  AVAR interior, N/EDF → g(m) = m/(%.3f + %.3f ln m + %.3f ln² m): largest residual %.1f %%\n", cg..., worst(g.(ms), first.(gk)))
+@printf("  AVAR interior, N/EDF → g(m) = m/(%.3f + %.3f ln m + %.3f ln² m): largest residual %.1f %%\n",
+        cg..., worst(g.(ms), first.(gk)))
 @printf("  κ for m ≥ 16: %.3f to %.3f\n", extrema(last.(gk)[ms .>= 16])...)
 sampled_keys = [key for key in keys(tot) if key[1] == :sampled]
 @printf("  TOTVAR EDF = B²/(g/N + %.2f·(m/N)²): largest residual %.1f %%\n", CONST.kappa,
@@ -152,7 +157,8 @@ println("\nTOTHVAR bias")
 Lc = CONST.c_fpm .+ log.(ms)
 X = hcat(1 ./ Lc, log.(ms) ./ Lc, -odd ./ ms, -.!odd ./ ms)
 cf = lsq(X, Bf)
-@printf("  flicker PM: B = (%.3f + %.3f ln m)/(%.2f + ln m) − %.3f/m (odd m) or %.3f/m (even m)\n", cf[1], cf[2], CONST.c_fpm, cf[3], cf[4])
+@printf("  flicker PM: B = (%.3f + %.3f ln m)/(%.2f + ln m) − %.3f/m (odd m) or %.3f/m (even m)\n",
+        cf[1], cf[2], CONST.c_fpm, cf[3], cf[4])
 @printf("    largest residual, m ≥ 16: %.1f %% (sampled), %.1f %% (Kasdin); m = 2: %+.1f %%, %+.1f %%\n",
         (worst((X * cf)[ms .>= 16], hb.(n, ms[ms .>= 16])) for n in (:sampled, :kasdin))...,
         (100 * ((X * cf)[1] / hb(n, 2) - 1) for n in (:sampled, :kasdin))...)
@@ -167,8 +173,9 @@ for (alpha, noise, gg) in ((2, :white, m -> 2.45), (1, :sampled, g))
         res[(N, m)] = form(N, m, tr(G) / parent(noise, m, 3)) / edf(G) - 1
     end
     near(s) = argmin(m -> abs(m / 1023 - s), [m for (N, m) in keys(res) if N == 1024])
+    taus_s = (1 / 64, 1 / 16, 1 / 8, 1 / 4, 0.29, 0.31, 0.325, 1 / 3)
     println("  ", rpad(noise == :white ? "white PM" : "flicker PM", 12),
-            join((@sprintf("%.3f: %+.0f %%", m / 1023, 100 * res[(1024, m)]) for m in near.((1 / 64, 1 / 16, 1 / 8, 1 / 4, 0.29, 0.31, 0.325, 1 / 3))), "   "),
+            join((@sprintf("%.3f: %+.0f %%", m / 1023, 100 * res[(1024, m)]) for m in near.(taus_s)), "   "),
             @sprintf("   largest %.0f %%", 100 * maximum(abs(v) for ((N, m), v) in res if m >= 16)))
 end
 
@@ -179,9 +186,13 @@ function cumsum_n(Fw, k)
     return Fw
 end
 
-println("\nTOTHVAR bias at m = 2 … 15, α = 0 … −4 (MTOT: α = 2 … −2), and its largest distance from either flicker model")
+println(
+    "\nTOTHVAR bias at m = 2 … 15, α = 0 … −4 (MTOT: α = 2 … −2), ",
+    "and its largest distance from either flicker model",
+)
 for alpha in 0:-1:-4
-    B = [[hb(cumsum_n(factor(noise, 3m + 1), (2 - alpha) ÷ 2), m) for m in 2:15] for noise in (iseven(alpha) ? (:white,) : (:sampled, :kasdin))]
+    noises = iseven(alpha) ? (:white,) : (:sampled, :kasdin)
+    B = [[hb(cumsum_n(factor(noise, 3m + 1), (2 - alpha) ÷ 2), m) for m in 2:15] for noise in noises]
     println("  (", join((@sprintf("%.4f", b) for b in sum(B) ./ length(B)), ", "), "),",
             iseven(alpha) ? "" : @sprintf("   ±%.1f %%", 50 * maximum(abs.(B[1] ./ B[2] .- 1))))
 end

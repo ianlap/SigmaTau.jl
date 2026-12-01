@@ -1,8 +1,9 @@
 # Command-line transcripts for the docs pages. `sigmatau("analyze clock.dat")`
 # prints the command line and what the program answers, with the numbers cut
-# to four significant digits; with `tty = true`, what it shows at a terminal. `sigmatau_json` prints a JSON answer indented,
-# with long arrays cut short, whole or one member of it. The commands run in
-# process, in a scratch directory that holds the sample files.
+# to four significant digits; with `tty = true`, what it shows at a terminal.
+# `sigmatau_json` prints a JSON answer indented, with long arrays cut short,
+# whole or one member of it. The commands run in process, in a scratch
+# directory that holds the sample files.
 
 using SigmaTau, Printf, Random
 
@@ -65,23 +66,39 @@ function indent_json(json; keep = 3)
     while i <= length(c)
         if c[i] == '"'
             j = findnext(k -> c[k] == '"' && c[k-1] != '\\', eachindex(c), i + 1)
-            print(out, String(c[i:j])); i = j
+            print(out, String(c[i:j]))
+            i = j
         elseif c[i] == '[' && c[i+1] in "[{"
             j, k = closing(c, i), closing(c, i + 1)
-            depth += 1; print(out, '['); newline()
+            depth += 1
+            print(out, '[')
+            newline()
             print(out, replace(indent_json(String(c[i+1:k]); keep), "\n" => "\n" * "  "^depth))
-            k + 1 < j && (print(out, ','); newline(); print(out, '…'))
-            depth -= 1; newline(); print(out, ']'); i = j
+            if k + 1 < j
+                print(out, ',')
+                newline()
+                print(out, '…')
+            end
+            depth -= 1
+            newline()
+            print(out, ']')
+            i = j
         elseif c[i] == '['
             j = closing(c, i)
             items = split(String(c[i+1:j-1]), ','; keepempty = false)
-            print(out, '[', join(first(items, keep), ", "), length(items) > keep ? ", …]" : "]"); i = j
+            print(out, '[', join(first(items, keep), ", "), length(items) > keep ? ", …]" : "]")
+            i = j
         elseif c[i] == '{'
-            depth += 1; print(out, '{'); newline()
+            depth += 1
+            print(out, '{')
+            newline()
         elseif c[i] == '}'
-            depth -= 1; newline(); print(out, '}')
+            depth -= 1
+            newline()
+            print(out, '}')
         elseif c[i] == ','
-            print(out, ','); newline()
+            print(out, ',')
+            newline()
         elseif c[i] == ':'
             print(out, ": ")
         else

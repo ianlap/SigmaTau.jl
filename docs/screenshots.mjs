@@ -17,7 +17,7 @@ const OUT = path.join(ROOT, "docs/src/assets/explorer");
 const PORT = 9300 + Math.floor(Math.random() * 600);
 const BASE = `http://127.0.0.1:${PORT}/`;
 
-// ── Simulated records ──
+// Simulated records
 // Normal deviates from a seed (mulberry32, Box–Muller).
 function normals(seed) {
   let a = seed >>> 0;
@@ -52,7 +52,8 @@ const table = (x) => x.map((v, i) => `${i} ${v.toExponential(9)}`).join("\n") + 
 // One clock: three noise types and two outliers.
 function clockFile() {
   const x = phase(32768, 1, { pm: 4e-12, fm: 2e-12, rw: 1e-14 });
-  x[9000] += 3e-9; x[21000] -= 3e-9;
+  x[9000] += 3e-9;
+  x[21000] -= 3e-9;
   return file("clock.dat", "# time_s phase_s\n" + table(x));
 }
 
@@ -61,12 +62,16 @@ const stepFile = () => file("step.dat", table(phase(16384, 2, { step: 3 })));
 
 // Three clocks against one reference.
 function threeFile() {
-  const cols = [phase(20000, 3, { fm: 1e-12, rw: 2e-15 }), phase(20000, 4, { fm: 2e-12, rw: 1e-15 }), phase(20000, 5, { fm: 5e-13, rw: 4e-15 })];
+  const cols = [
+    phase(20000, 3, { fm: 1e-12, rw: 2e-15 }),
+    phase(20000, 4, { fm: 2e-12, rw: 1e-15 }),
+    phase(20000, 5, { fm: 5e-13, rw: 4e-15 }),
+  ];
   const rows = cols[0].map((_, i) => [i, ...cols.map((c) => c[i].toExponential(9))].join(","));
   return file("three_clocks.csv", `time_s,clock_A,clock_B,clock_C\n${rows.join("\n")}\n`);
 }
 
-// ── The explorer ──
+// The explorer
 const server = spawn("python3", [path.join(ROOT, "app/web/serve.py"), "--port", String(PORT)], { stdio: "ignore" });
 const browser = await chromium.launch();
 const made = [];
@@ -75,25 +80,46 @@ try {
     try { if ((await (await fetch(BASE + "api/health")).json()).ok) break; } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 100));
   }
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5, colorScheme: "light" });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1.5,
+    colorScheme: "light",
+  });
   await context.addInitScript(() => localStorage.clear());   // no import settings remembered from scene to scene
   const page = await context.newPage();
   const SLOW = { timeout: 300_000 };   // an uncompiled core takes seconds per call
   const settled = async () => {
     await page.waitForTimeout(200);
-    await page.waitForFunction(() => !/Reading|Running|Computing|Starting/.test(document.getElementById("status-text").textContent), null, SLOW);
+    await page.waitForFunction(
+      () => !/Reading|Running|Computing|Starting/.test(document.getElementById("status-text").textContent),
+      null,
+      SLOW,
+    );
     await page.waitForTimeout(900);   // plots drawn, fonts in
   };
   const plotted = (sel) => page.waitForFunction((s) => document.querySelector(s)?.data?.length > 0, sel, SLOW);
-  const start = async (name) => { await page.goto("about:blank"); await page.goto(`${BASE}#${name}`); await settled(); };
-  const go = async (name) => { await page.click(`a[data-page=${name}]`); await settled(); };
+  const start = async (name) => {
+    await page.goto("about:blank");
+    await page.goto(`${BASE}#${name}`);
+    await settled();
+  };
+  const go = async (name) => {
+    await page.click(`a[data-page=${name}]`);
+    await settled();
+  };
   const open = async (f) => {
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("button[data-act=open]")]);
     await chooser.setFiles(f);
     await page.waitForSelector("#import-dialog[open]");
   };
-  const load = async () => { await page.click("#import-dialog [data-act=load]"); await settled(); };
-  const run = async () => { await page.click(".run-btn"); await settled(); };
+  const load = async () => {
+    await page.click("#import-dialog [data-act=load]");
+    await settled();
+  };
+  const run = async () => {
+    await page.click(".run-btn");
+    await settled();
+  };
   const shot = async (name, target = page) => {
     await page.mouse.move(0, 0);   // no hover label, no plot toolbar
     await page.waitForTimeout(300);

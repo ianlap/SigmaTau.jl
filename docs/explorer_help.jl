@@ -45,7 +45,7 @@ end
 parsepage(page) = Markdown.parse(read(joinpath(SRC, split(page, '/')...), String))
 escape(s) = replace(s, '&' => "&amp;", '<' => "&lt;", '>' => "&gt;", '"' => "&quot;")
 
-# ── Anchors and addresses ──
+# Anchors and addresses
 
 # The anchor of a heading, by the rule of Documenter.slugify.
 function slug(s)
@@ -116,7 +116,7 @@ function address(link, at)
     return sitelink(page, anchor)
 end
 
-# ── Formulas ──
+# Formulas
 
 const THIN = " "
 
@@ -202,7 +202,7 @@ function texarg(cs, i, script, formula)
     return inner, j + 1
 end
 
-# ── Markdown to HTML ──
+# Markdown to HTML
 
 inline(xs::AbstractVector, at) = join(inline(x, at) for x in xs)
 inline(x::AbstractString, at) = escape(x)
@@ -245,7 +245,8 @@ end
 
 function block(x::Markdown.Table, at)
     side = Dict(:l => "", :c => " class=\"c\"", :r => " class=\"r\"")
-    row(cells, tag) = "<tr>" * join("<$tag$(side[a])>" * inline(c, at) * "</$tag>" for (c, a) in zip(cells, x.align)) * "</tr>"
+    row(cells, tag) = "<tr>" *
+        join("<$tag$(side[a])>" * inline(c, at) * "</$tag>" for (c, a) in zip(cells, x.align)) * "</tr>"
     return "<table><thead>" * row(x.rows[1], "th") * "</thead><tbody>" *
            join(row(r, "td") for r in x.rows[2:end]) * "</tbody></table>"
 end
@@ -253,7 +254,7 @@ end
 block(x::Markdown.Admonition, at) =
     "<aside class=\"$(x.category)\"><h4>" * escape(x.title) * "</h4>" * blocks(x.content, at) * "</aside>"
 
-# ── The file ──
+# The file
 
 # The topics of the help: for each page its sections, one a heading, each with
 # its blocks of HTML. The first section is the page down to its first heading.

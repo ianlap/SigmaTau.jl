@@ -487,7 +487,9 @@ function aligned(io::IO, s::String, width::Int, right::Bool)
     right && print(io, s)
 end
 
-function block_column(rows::Vector{Vector{String}}, blank::Vector{Bool}, fixed::Vector{Bool}, numeric::Vector{Bool}) # separate function so group_col is assigned once (avoids closure Box under --trim)
+# Separate function so group_col is assigned once (avoids closure Box under --trim).
+function block_column(rows::Vector{Vector{String}}, blank::Vector{Bool},
+                      fixed::Vector{Bool}, numeric::Vector{Bool})
     for j in eachindex(blank)
         blank[j] || fixed[j] || numeric[j] || length(unique(r[j] for r in rows)) == length(rows) || return j
     end

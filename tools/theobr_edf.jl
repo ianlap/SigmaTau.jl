@@ -49,14 +49,23 @@ for N in (300, 1024), (k, alpha) in enumerate((0, -1, -2))
     us = (0.02, 0.1, 0.2, 0.4, 0.6)
     ms = factors(N, us)
     R, T = sample(alpha, N, ms, 4000, 9000N + 100k)
-    ffm = alpha == -1 ? mean(mean(adev(noise_gen(PhaseData, N, 1.0; h=Dict(-1 => 1.0), rng=Xoshiro(77N + s)), [N ÷ 32, N ÷ 16, N ÷ 8]; ci=false).dev .^ 2) for s in 1:2000) : 0.0
+    ffm = if alpha == -1
+        mean(
+            mean(adev(noise_gen(PhaseData, N, 1.0; h=Dict(-1 => 1.0), rng=Xoshiro(77N + s)),
+                      [N ÷ 32, N ÷ 16, N ÷ 8]; ci=false).dev .^ 2)
+            for s in 1:2000
+        )
+    else
+        0.0
+    end
     truth(tau) = alpha == 0 ? 1 / 2tau : alpha == -1 ? ffm : (2π^2 / 3) * tau * (1 + 1 / (2tau^2))
     for (j, (name, _, howe)) in enumerate(LADDERS)
         @printf("  N = %-4d %-14s %-4s", N, NAMES[k], name)
         for (i, m) in enumerate(ms)
             V = R[:, j] .* T[:, i]
             nu = _theobr_edf(alpha, m, N; howe=howe)
-            @printf("  %.2f T: %5.1f %5.1f, %2.0f %%", us[i], 2mean(V)^2 / var(V), nu, 100mean(covers(v, truth(0.75m), nu) for v in V))
+            @printf("  %.2f T: %5.1f %5.1f, %2.0f %%",
+                    us[i], 2mean(V)^2 / var(V), nu, 100mean(covers(v, truth(0.75m), nu) for v in V))
         end
         println()
     end

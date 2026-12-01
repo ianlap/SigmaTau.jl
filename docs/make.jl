@@ -1,3 +1,5 @@
+# Build and deploy the SigmaTau.jl documentation with Documenter.
+
 using Documenter
 using DocumenterCitations
 using Literate

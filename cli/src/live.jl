@@ -7,10 +7,15 @@ simulator(opts::Options, tau0::Float64) =
 
 function run_live(out::IO, opts::Options)::Int
     for dev in opts.devs
-        haskey(SigmaTau._STREAMING_LAG, dev) || throw(usage_error("live streams adev, mdev, hdev and mhdev, not " * String(dev)))
+        haskey(SigmaTau._STREAMING_LAG, dev) ||
+            throw(usage_error("live streams adev, mdev, hdev and mhdev, not " * String(dev)))
     end
     tau0 = isnan(opts.tau0) ? 1.0 : opts.tau0
-    ms = isempty(opts.m) ? tau_values(tau_mode(opts.grid), opts.count > 0 ? max(opts.count, 4) : LIVE_GRID_N, :adev) : opts.m
+    ms = if isempty(opts.m)
+        tau_values(tau_mode(opts.grid), opts.count > 0 ? max(opts.count, 4) : LIVE_GRID_N, :adev)
+    else
+        opts.m
+    end
     quantity = opts.hz ? :hz : opts.freq ? :frequency : :phase
     live = LiveStability(opts.devs, tau0, ms; quantity=quantity, nominal=opts.nominal)
     src = opts.input

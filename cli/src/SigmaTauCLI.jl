@@ -1,7 +1,8 @@
 # Command-line interface for SigmaTau (type-stable for `juliac --trim=safe`).
 module SigmaTauCLI
 
-VERSION < v"1.13" && Base.generating_output() && error("SigmaTauCLI needs Julia 1.13 or later") # 1.12 trim cannot spawn tasks
+# 1.12 trim cannot spawn tasks
+VERSION < v"1.13" && Base.generating_output() && error("SigmaTauCLI needs Julia 1.13 or later")
 
 using SigmaTau
 using Printf
@@ -103,7 +104,8 @@ Never calls `exit`; when `tty=true` and neither `--format` nor `--out` is set, f
 function sigmatau(args::Vector{String}; out::IO=stdout, err::IO=stderr, tty::Bool=false)::Int
     if isempty(args) || args[1] in ("help", "-h", "--help")
         if length(args) >= 2 && args[2] != "completion" && !(args[2] in COMMANDS)
-            print(err, "sigmatau: no help for \"", args[2], "\"; commands: ", join(COMMANDS, ", "), did_you_mean(args[2], subcommands()), "\n")
+            print(err, "sigmatau: no help for \"", args[2], "\"; commands: ",
+                  join(COMMANDS, ", "), did_you_mean(args[2], subcommands()), "\n")
             return EXIT_USAGE
         end
         help_buf = IOBuffer()

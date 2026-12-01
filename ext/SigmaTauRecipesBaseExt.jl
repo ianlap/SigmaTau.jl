@@ -27,7 +27,10 @@ _ordinate_values(r::StabilityResult) = Iterators.flatten((r.dev, ci_lower(r), ci
 _curve_label(h::HatResult, i) = h.names[i]
 _curve_label(results, i) = _estimator_label(results[i].deviation_type)
 _noise_name(alpha::Integer) = String(SigmaTau._NOISE_SYMBOLS[alpha + 5])
-_level(c) = (v = round(100c; digits=1); string(isinteger(v) ? Int(v) : v, " %"))
+function _level(c)
+    v = round(100c; digits=1)
+    return string(isinteger(v) ? Int(v) : v, " %")
+end
 
 @recipe function f(res::StabilityResult)
     xscale --> :log10

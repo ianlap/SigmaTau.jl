@@ -33,7 +33,9 @@ function load_record(opts::Options; unfilled::Bool=false)
     count_filled!(opts, keep)
     opts.remove_outliers && (data = remove_outliers(data))
     opts.remove_drift == "none" || (data = remove_drift!(opts, data, keep))
-    unfilled && !all(keep) && (data = PhaseData(ifelse.(keep, data.x, NaN), data.tau0; source=data.source, start=data.start))
+    if unfilled && !all(keep)
+        data = PhaseData(ifelse.(keep, data.x, NaN), data.tau0; source=data.source, start=data.start)
+    end
     return data
 end
 
@@ -97,7 +99,10 @@ function read_record(opts::Options)
         read_column(opts, opts.reference_col)
     catch err
         err isa ArgumentError || rethrow()
-        throw(CLIError(EXIT_INPUT, "--reference-column " * string(opts.reference_col) * " is not a column of this file"))
+        throw(CLIError(
+            EXIT_INPUT,
+            "--reference-column " * string(opts.reference_col) * " is not a column of this file",
+        ))
     end
     length(ref.x) == length(data.x) || throw(CLIError(EXIT_INPUT, "reference and value columns differ in length"))
     return PhaseData(Float64[Float64(data.x[i]) - Float64(ref.x[i]) for i in eachindex(data.x)], data.tau0;
@@ -105,10 +110,14 @@ function read_record(opts::Options)
 end
 
 function read_column(opts::Options, value_col::Int) # concrete kwargs per branch for --trim
-    read_opts = (time_col=opts.time_col, value_col=value_col, header=opts.header, scaling=opts.scaling, fillgaps=opts.fillgaps)
+    read_opts = (
+        time_col=opts.time_col, value_col=value_col, header=opts.header,
+        scaling=opts.scaling, fillgaps=opts.fillgaps,
+    )
     if opts.freq
         freq_data = read_freq(opts, read_opts)
-        return PhaseData(integrated(freq_data.y, freq_data.tau0), freq_data.tau0; source=freq_data.source, start=freq_data.start)
+        return PhaseData(integrated(freq_data.y, freq_data.tau0), freq_data.tau0;
+                         source=freq_data.source, start=freq_data.start)
     end
     return read_phase_col(opts, read_opts)
 end
@@ -120,7 +129,8 @@ function count_filled!(opts::Options, keep::BitVector)
     opts.filled = count(!, keep)
     n = length(keep)
     if opts.filled > FILL_TESTED * n && isempty(opts.note)
-        opts.note = "--fill-gaps made " * string(opts.filled) * " of the " * string(n) * " samples (" * share_text(opts.filled, n) *
+        opts.note = "--fill-gaps made " * string(opts.filled) * " of the " * string(n) *
+                    " samples (" * share_text(opts.filled, n) *
                     "), more than the 30 % it was tested for: the results describe the filler as much as the clock"
     end
     return opts
@@ -128,8 +138,11 @@ end
 
 function integrated(y::Vector{Float64}, tau0::Float64)
     n_missing = count(isnan, y)
-    n_missing == 0 || throw(CLIError(EXIT_INPUT, "the frequency record is missing " * string(n_missing) * " samples (" *
-                                                 share_text(n_missing, length(y)) * " of it); fill them with --fill-gaps"))
+    n_missing == 0 || throw(CLIError(
+        EXIT_INPUT,
+        "the frequency record is missing " * string(n_missing) * " samples (" *
+        share_text(n_missing, length(y)) * " of it); fill them with --fill-gaps",
+    ))
     return [0.0; cumsum(y)] .* tau0
 end
 
@@ -165,7 +178,8 @@ function table_head(opts::Options) # (header_line, column_names) for table files
     for (i, line) in enumerate(SigmaTau._head_lines(opts.input, 200))
         stripped = strip(line)
         (isempty(stripped) || startswith(stripped, '#')) && continue
-        return (i, String[strip(field) for field in SigmaTau._split_fields(stripped, SigmaTau._delim_for(stripped, opts.delim))])
+        fields = SigmaTau._split_fields(stripped, SigmaTau._delim_for(stripped, opts.delim))
+        return (i, String[strip(field) for field in fields])
     end
     return (0, String[])
 end
@@ -197,7 +211,8 @@ end
 column_list(names::Vector{String}) = join((string(i, " ", name) for (i, name) in enumerate(names)), ", ")
 
 function require_value_cols(opts::Options)
-    (opts.command == "timescale" || opts.command == "hat") && opts.synth <= 0 && isempty(opts.value_cols) && isfile(opts.input) || return
+    (opts.command == "timescale" || opts.command == "hat") &&
+        opts.synth <= 0 && isempty(opts.value_cols) && isfile(opts.input) || return
     names = table_names(opts)
     throw(usage_error(opts.command * " needs --column with two or more columns, or --synth" *
                       (isempty(names) ? "" : "; the columns of this file are " * column_list(names))))
@@ -212,18 +227,23 @@ function set_columns!(opts::Options)
         return
     end
     multi_clock = opts.command == "timescale" || opts.command == "hat" || opts.command == "cross"
-    length(opts.columns) > 1 && !multi_clock &&
-        throw(usage_error("`" * opts.command * "` reads one clock: give one --column (a list is for timescale, hat and cross)"))
-    opts.command == "cross" && length(opts.columns) > 2 && throw(usage_error("cross takes two --column, one per channel"))
+    length(opts.columns) > 1 && !multi_clock && throw(usage_error(
+        "`" * opts.command * "` reads one clock: give one --column (a list is for timescale, hat and cross)",
+    ))
+    opts.command == "cross" && length(opts.columns) > 2 &&
+        throw(usage_error("cross takes two --column, one per channel"))
     isempty(opts.columns) && isempty(opts.time_column) && isempty(opts.reference_column) && return
     isfile(opts.input) || return
     header_line, names = table_head(opts)
     is_table = !isempty(names) && !opts.columns_set
     multi_clock && isempty(names) && (names = rinex_names(opts))
     is_table && !(isempty(opts.time_column) && isempty(opts.reference_column)) &&
-        throw(usage_error((isempty(opts.time_column) ? "--reference-column" : "--time-column") *
-                          " applies to plain columns, and this file is a table read by the names of its columns;" *
-                          " add --header " * string(header_line) * " to read its rows as plain columns, in the units of the numbers"))
+        throw(usage_error(
+            (isempty(opts.time_column) ? "--reference-column" : "--time-column") *
+            " applies to plain columns, and this file is a table read by the names of its columns;" *
+            " add --header " * string(header_line) *
+            " to read its rows as plain columns, in the units of the numbers",
+        ))
     if length(opts.columns) == 1 && !multi_clock && isempty(opts.time_column) && isempty(opts.reference_column) &&
        tryparse(Int, opts.columns[1]) === nothing
         opts.column = opts.columns[1] # named table column or RINEX clock
@@ -233,7 +253,9 @@ function set_columns!(opts::Options)
         opts.time_col = column_number(opts.time_column, "--time-column", names, 0)
         opts.columns_set = true
     end
-    isempty(opts.reference_column) || (opts.reference_col = column_number(opts.reference_column, "--reference-column", names, 1))
+    if !isempty(opts.reference_column)
+        opts.reference_col = column_number(opts.reference_column, "--reference-column", names, 1)
+    end
     cols = Int[column_number(c, "--column", names, 1) for c in opts.columns]
     isempty(cols) && return
     opts.value_col = cols[1]
@@ -259,16 +281,22 @@ end
 function read_instrument(opts::Options, fmt::Symbol)
     opts.reference_col > 0 && throw(usage_error("--reference-column applies to column files only"))
     rec = try
-        SigmaTau._read_data(opts.input, fmt; tau0=opts.tau0, column=isempty(opts.column) && !isempty(opts.columns) ? opts.value_col : 0,
-                            column_name=opts.column, nominal=opts.nominal,
-                            kind=opts.freq ? :frequency : opts.phase_given ? :phase : :auto, scaling=opts.scaling, delim=opts.delim,
-                            fillgaps=opts.fillgaps, keep_zeros=opts.keep_zeros)
+        col = isempty(opts.column) && !isempty(opts.columns) ? opts.value_col : 0
+        kind = opts.freq ? :frequency : opts.phase_given ? :phase : :auto
+        SigmaTau._read_data(
+            opts.input, fmt;
+            tau0=opts.tau0, column=col, column_name=opts.column, nominal=opts.nominal,
+            kind=kind, scaling=opts.scaling, delim=opts.delim,
+            fillgaps=opts.fillgaps, keep_zeros=opts.keep_zeros,
+        )
     catch e
         e isa ArgumentError || rethrow()
         throw(CLIError(EXIT_INPUT, error_message(e)))
     end
     opts.freq = !rec.phase
-    opts.measured = isempty(rec.filled) ? falses(0) : rec.phase ? .!rec.filled : [true; .!rec.filled] # filled freq -> next phase unmeasured
+    # Filled frequency leaves the next phase sample unmeasured.
+    opts.measured = isempty(rec.filled) ? falses(0) :
+                    rec.phase ? .!rec.filled : [true; .!rec.filled]
     rec.phase && return PhaseData(rec.v, rec.tau0; source=opts.input, start=rec.start)
     return PhaseData(integrated(rec.v, rec.tau0), rec.tau0; source=opts.input, start=rec.start)
 end

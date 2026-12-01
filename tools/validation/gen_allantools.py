@@ -21,7 +21,8 @@ import scipy.signal
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.normpath(os.path.join(HERE, "..", "..", "test", "fixtures", "validation"))
 ALPHAS = [2, 1, 0, -1, -2, -3, -4]
-GAP_SPANS = [(101, 160), (777, 777), (1500, 1503), (3001, 3100)] # 1-based inclusive; mirrored in CrossCheck.jl
+# 1-based inclusive; mirrored in CrossCheck.jl
+GAP_SPANS = [(101, 160), (777, 777), (1500, 1503), (3001, 3100)]
 DRIFT_CASES = [
     ("linear", (1e-3, 2e-5, 0.0)),
     ("quadratic", (1e-3, 2e-5, 3e-9)),
@@ -62,7 +63,8 @@ def read_phase(path: str, skip_header_end: bool = False) -> np.ndarray:
 def datasets() -> list[tuple[str, np.ndarray]]:
     out = [(f"alpha_{a:+d}", read_phase(os.path.join(FIX, "noise", alpha_file(a)))) for a in ALPHAS]
     out.append(("phasedat", read_phase(os.path.join(FIX, "stable32_phasedat", "PHASE.DAT"))))
-    out.append(("stable32gen", read_phase(os.path.join(FIX, "stable32gen.DAT"), skip_header_end=True)))
+    stable32gen_path = os.path.join(FIX, "stable32gen.DAT")
+    out.append(("stable32gen", read_phase(stable32gen_path, skip_header_end=True)))
     return out
 
 
@@ -139,7 +141,9 @@ def gen_edf(writer) -> None:
                             continue
                         try:
                             with quiet():
-                                e = at.edf_greenhall(alpha=a, d=d, m=m, N=N, overlapping=ov, modified=mod)
+                                e = at.edf_greenhall(
+                                    alpha=a, d=d, m=m, N=N, overlapping=ov, modified=mod,
+                                )
                         except (NotImplementedError, AssertionError):
                             e = float("nan")
                         writer.writerow([fam, a, d, m, N, fmt(float(e))])
@@ -147,7 +151,8 @@ def gen_edf(writer) -> None:
                     writer.writerow(["totdev", a, 2, m, N, fmt(float(at.edf_totdev(N, m, a)))])
                 if a in (2, 1, 0, -1, -2):
                     with quiet():
-                        writer.writerow(["mtotdev", a, 2, m, N, fmt(float(at.edf_mtotdev(N, m, a)))])
+                        edf_val = fmt(float(at.edf_mtotdev(N, m, a)))
+                        writer.writerow(["mtotdev", a, 2, m, N, edf_val])
                     writer.writerow(["simple", a, 2, m, N, fmt(float(at.edf_simple(N, m, a)))])
 
 
@@ -167,7 +172,9 @@ def gen_noiseid(writer) -> None:
             for dmax in (2, 3):
                 try:
                     with quiet():
-                        ai, af, d, rho = at.autocorr_noise_id(x, m, data_type="phase", dmin=0, dmax=dmax)
+                        ai, af, d, rho = at.autocorr_noise_id(
+                            x, m, data_type="phase", dmin=0, dmax=dmax,
+                        )
                 except NotImplementedError:
                     continue
                 writer.writerow([name, m, dmax, int(ai), fmt(float(af)), int(d), fmt(float(rho))])
@@ -196,7 +203,9 @@ def gen_dynamic(writer) -> None:
         for start in range(0, len(x) - win + 1, step):
             seg = x[start:start + win]
             for kind, fn in (("dadev", at.oadev), ("dhdev", at.ohdev)):
-                taus, devs, _, _ = fn(seg, rate=1.0, data_type="phase", taus=[1.0, 2.0, 4.0, 16.0, 64.0, 256.0])
+                taus, devs, _, _ = fn(
+                    seg, rate=1.0, data_type="phase", taus=[1.0, 2.0, 4.0, 16.0, 64.0, 256.0],
+                )
                 for t, d in zip(taus, devs):
                     writer.writerow([name, kind, win, start + 1, int(round(t)), fmt(float(d))])
 
@@ -209,7 +218,9 @@ def gen_gaps(writer) -> None:
         xg = x.copy()
         for lo, hi in GAP_SPANS:
             xg[lo - 1:hi] = np.nan
-        taus, devs, _, ns = at.gradev(xg, rate=1.0, data_type="phase", taus=[float(m) for m in octave(len(xg) // 4)])
+        taus, devs, _, ns = at.gradev(
+            xg, rate=1.0, data_type="phase", taus=[float(m) for m in octave(len(xg) // 4)],
+        )
         for t, d, n in zip(taus, devs, ns):
             writer.writerow([name, int(round(t)), int(n), fmt(float(d))])
 
@@ -227,8 +238,12 @@ def drift_jac(name: str):
     return {
         "linear": lambda t, a, b: np.column_stack([np.ones_like(t), t]),
         "quadratic": lambda t, a, b, c: np.column_stack([np.ones_like(t), t, t ** 2]),
-        "log": lambda t, a, b, c: np.column_stack([np.log1p(b * t), a * t / (1 + b * t), np.ones_like(t)]),
-        "diffusion": lambda t, a, b, c: np.column_stack([np.ones_like(t), np.sqrt(t + c), b / (2 * np.sqrt(t + c))]),
+        "log": lambda t, a, b, c: np.column_stack(
+            [np.log1p(b * t), a * t / (1 + b * t), np.ones_like(t)],
+        ),
+        "diffusion": lambda t, a, b, c: np.column_stack(
+            [np.ones_like(t), np.sqrt(t + c), b / (2 * np.sqrt(t + c))],
+        ),
     }[name]
 
 
@@ -247,7 +262,10 @@ def gen_drift(writer) -> None:
         s2 = np.sum(sol.fun ** 2) / (len(y) - len(p0))
         cov = s2 * np.linalg.inv(sol.jac.T @ sol.jac)
         for k, (val, var) in enumerate(zip(sol.x, np.diag(cov))):
-            writer.writerow([name, fmt(inj[0]), fmt(inj[1]), fmt(inj[2]), "abc"[k], fmt(float(val)), fmt(float(np.sqrt(var)))])
+            writer.writerow([
+                name, fmt(inj[0]), fmt(inj[1]), fmt(inj[2]),
+                "abc"[k], fmt(float(val)), fmt(float(np.sqrt(var))),
+            ])
 
 
 def main() -> None:
@@ -264,7 +282,11 @@ def main() -> None:
             gen(csv.writer(fh, lineterminator="\n"))
         print("wrote", fname, file=sys.stderr)
     with open(os.path.join(args.out, "VERSION"), "w") as fh:
-        fh.write(f"allantools {at.__version__}\nnumpy {np.__version__}\nscipy {scipy.__version__}\n")
+        fh.write(
+            f"allantools {at.__version__}\n"
+            f"numpy {np.__version__}\n"
+            f"scipy {scipy.__version__}\n"
+        )
 
 
 if __name__ == "__main__":

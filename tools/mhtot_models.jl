@@ -70,7 +70,10 @@ for (alpha, name) in NOISES
             isodd(alpha) ? @sprintf("   flicker models ±%.1f %% at m = 2", 100 * bias(alpha, 2)[2]) : "")
 end
 
-println("\nEDF = b·T/τ − c + d·τ/T + e·(τ/T)³, least squares on relative residuals, 16 ≤ m ≤ N/4, N = 512, 1024, 2048\n")
+println(
+    "\nEDF = b·T/τ − c + d·τ/T + e·(τ/T)³, least squares on relative residuals, ",
+    "16 ≤ m ≤ N/4, N = 512, 1024, 2048\n",
+)
 println("noise                 b       c       d       e   largest residual")
 for (alpha, name) in NOISES
     s, y = Float64[], Float64[]
@@ -106,5 +109,9 @@ for (alpha, name) in NOISES
             tr(Q)^2 / sum(abs2, Q) / ([(N - 1) / m, -1, m / (N - 1), (m / (N - 1))^3]' * coef)
         end
     end
-    println("  white PM, exact EDF over the model at m = 2 … 15: (", join((@sprintf("%.3f", v) for v in sum(ratios) ./ 2), ", "), ")")
+    println(
+        "  white PM, exact EDF over the model at m = 2 … 15: (",
+        join((@sprintf("%.3f", v) for v in sum(ratios) ./ 2), ", "),
+        ")",
+    )
 end

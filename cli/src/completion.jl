@@ -4,7 +4,11 @@ cmd_options(cmd::String) = String[opt.long for opt in OPTS if cmd in opt.cmds]
 subcommands() = String[cmd for (cmd, _, _) in COMMAND_HELP]
 completion_values(opt::Opt) = opt.long == "--devs" ? estimator_names() : opt.choices
 valued_options() = [opt for opt in OPTS if !isempty(completion_values(opt))]
-free_options() = String[name for opt in OPTS if !isempty(opt.metavar) && isempty(completion_values(opt)) for name in (opt.long, opt.short) if !isempty(name)]
+free_options() = String[
+    name
+    for opt in OPTS if !isempty(opt.metavar) && isempty(completion_values(opt))
+    for name in (opt.long, opt.short) if !isempty(name)
+]
 spaced(items::Vector{String}) = join(items, " ")
 
 function bash_script()
