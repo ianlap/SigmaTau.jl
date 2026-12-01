@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 import sigmatau as st
-from sigmatau import PhaseData
+from sigmatau import PhaseData, _convert
 
 FORMATS = Path(__file__).resolve().parents[2] / "test" / "fixtures" / "formats"  # fixture dir
 
@@ -40,7 +40,7 @@ def test_read_data_instrument_files():
 def test_delim_reaches_julia(tmp_path, jl):
     cols = tmp_path / "columns.txt"
     cols.write_text("0;1.0e-9\n1;2.5e-9\n2;2.0e-9\n3;4.0e-9\n")
-    x = np.array(jl.seval("p -> read_phase(p; delim=';').x")(str(cols)))
+    x = np.array(jl.read_phase(str(cols), delim=_convert.to_jl_char(";")).x)
     assert x.tolist() == [1.0e-9, 2.5e-9, 2.0e-9, 4.0e-9]
     np.testing.assert_array_equal(st.read_phase(str(cols), delim=";").x, x)
     np.testing.assert_array_equal(st.read_frequency(str(cols), delim=";").y, x)
@@ -50,7 +50,7 @@ def test_delim_reaches_julia(tmp_path, jl):
     assert st.detect_format(str(table), delim=";") == "table"
     np.testing.assert_array_equal(
         st.read_data(str(table), delim=";").x,
-        np.array(jl.seval("p -> read_data(p; delim=';').x")(str(table))),
+        np.array(jl.read_data(str(table), delim=_convert.to_jl_char(";")).x),
     )
     with pytest.raises(ValueError):
         st.read_phase(str(cols), delim=";;")

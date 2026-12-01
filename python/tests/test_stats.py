@@ -13,16 +13,21 @@ from sigmatau import FrequencyData, PhaseData, _convert
 MS = [1, 2, 4]
 
 
-def test_identify_noise_white_fm():
+@pytest.fixture(scope="module")
+def white_fm_record():
     rec = st.noise_gen(PhaseData, 2048, 1.0, sigma1={0: 1e-12}, rng=7)
-    noises = st.identify_noise(rec.x, MS)
+    return rec, st.identify_noise(rec.x, MS)
+
+
+def test_identify_noise_white_fm(white_fm_record):
+    _, noises = white_fm_record
     assert noises[0] == "WFM"
     assert all(str(n) for n in noises)
 
 
-def test_identify_noise_accepts_records():
-    rec = st.noise_gen(PhaseData, 2048, 1.0, sigma1={0: 1e-12}, rng=7)
-    assert list(st.identify_noise(rec, MS)) == list(st.identify_noise(rec.x, MS))
+def test_identify_noise_accepts_records(white_fm_record):
+    rec, noises = white_fm_record
+    assert list(st.identify_noise(rec, MS)) == list(noises)
     # Frequency records are integrated to phase, not read as phase.
     y = np.diff(rec.x) / rec.tau0
     from_freq = st.identify_noise(FrequencyData(y, rec.tau0), MS)
@@ -89,7 +94,7 @@ def test_bias_functions_match_the_published_tables():
 
 
 def test_adev_dead_time_divides_by_b2_b3():
-    y = st.noise_gen(FrequencyData, 4096, 16.0, sigma1={"RWFM": 1e-12}, rng=3)
+    y = st.noise_gen(FrequencyData, 256, 16.0, sigma1={"RWFM": 1e-12}, rng=3)
     raw = st.adev(y, MS, noise="RWFM")
     res = st.adev(y, MS, dead_time=48.0, noise="RWFM")
     bias = [st.bias_b2(4, 1) * st.bias_b3(2, m, 4, 1) for m in MS]

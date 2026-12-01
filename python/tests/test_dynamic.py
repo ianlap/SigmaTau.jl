@@ -11,20 +11,23 @@ from sigmatau import _convert
 WINDOW = 128
 
 
+@pytest.fixture(scope="module")
+def dadev_128(small_phase):
+    return st.dadev(small_phase, [1, 2, 4], window=WINDOW)
+
+
 def test_dadev_default_grid_shape(small_phase):
     result = st.dadev(small_phase, window=WINDOW)
     assert result.dev.shape == (result.t.size, result.tau.size)
 
 
-def test_dadev_explicit_taus_column_count(small_phase):
-    result = st.dadev(small_phase, [1, 2, 4], window=WINDOW)
-    assert result.dev.shape[1] == 3
+def test_dadev_explicit_taus_column_count(dadev_128):
+    assert dadev_128.dev.shape[1] == 3
 
 
-def test_dadev_smaller_step_gives_more_rows(small_phase):
-    default = st.dadev(small_phase, [1, 2, 4], window=WINDOW)
+def test_dadev_smaller_step_gives_more_rows(small_phase, dadev_128):
     stepped = st.dadev(small_phase, [1, 2, 4], window=WINDOW, step=32)
-    assert stepped.t.size > default.t.size
+    assert stepped.t.size > dadev_128.t.size
 
 
 def test_dadev_unsupported_m_is_nan_column(small_phase):
@@ -34,14 +37,13 @@ def test_dadev_unsupported_m_is_nan_column(small_phase):
     assert not np.isnan(result.dev[:, 0]).any()
 
 
-def test_dadev_parity_with_julia(small_phase, jl):
+def test_dadev_parity_with_julia(small_phase, dadev_128, jl):
     ms = [1, 2, 4]
-    result = st.dadev(small_phase, ms, window=WINDOW)
     jldata = _convert.to_jl_data(small_phase)
     direct = _convert.dynamic_from_jl(jl.dadev(jldata, _convert.to_jl_ints(ms), window=WINDOW))
-    np.testing.assert_array_equal(result.dev, direct.dev)
-    np.testing.assert_array_equal(result.t, direct.t)
-    np.testing.assert_array_equal(result.tau, direct.tau)
+    np.testing.assert_array_equal(dadev_128.dev, direct.dev)
+    np.testing.assert_array_equal(dadev_128.t, direct.t)
+    np.testing.assert_array_equal(dadev_128.tau, direct.tau)
 
 
 def test_default_window_is_julias(small_phase, jl):

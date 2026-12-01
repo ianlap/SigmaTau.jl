@@ -33,19 +33,20 @@ def test_drift_fit_methods(method, jl):
     assert np.isnan(f.rate_stderr) == (method in ("bisection", "four_point"))
     # detrend by the fit removes the model: the residuals of the fit remain.
     np.testing.assert_allclose(st.detrend(fd, f).y, f.y - f.fit, rtol=0, atol=1e-25)
-    with pytest.raises(ValueError):
-        st.drift_fit(fd, model="log", method="bisection")
 
 
 def test_drift_fit_recovers_a_ramp():
     y = 1e-9 + 2e-15 * np.arange(1000.0)
-    f = st.drift_fit(FrequencyData(y, 1.0))
+    fd = FrequencyData(y, 1.0)
+    f = st.drift_fit(fd)
     assert f.rate == pytest.approx(2e-15 * 86400, rel=1e-9)
     assert st.drift_fit(
         PhaseData(np.concatenate([[0.0], np.cumsum(y)]), 1.0)
     ).rate == pytest.approx(f.rate)
     with pytest.raises(ValueError):
-        st.drift_fit(FrequencyData(y, 1.0), model="cubic")
+        st.drift_fit(fd, model="cubic")
+    with pytest.raises(ValueError):
+        st.drift_fit(fd, model="log", method="bisection")
 
 
 def test_powerlaw_fit_record_and_roundtrip(jl):
@@ -93,9 +94,7 @@ def test_powerlaw_fit_spectrum_forms(small_phase, jl):
 def test_powerlaw_fit_of_a_result(jl):
     pd = st.noise_gen(PhaseData, 4096, 1.0, h={0: 1e-24, -2: 1e-30}, rng=11)
     f = st.powerlaw_fit(st.mhdev(pd))
-    direct = _convert.powerlaw_from_jl(
-        jl.seval("d -> powerlaw_fit(mhdev(d))")(_convert.to_jl_data(pd))
-    )
+    direct = _convert.powerlaw_from_jl(jl.powerlaw_fit(jl.mhdev(_convert.to_jl_data(pd))))
     assert f.source == "mhdev" and f.tau0 == 1.0
     np.testing.assert_array_equal(f.h, direct.h)
     np.testing.assert_array_equal(f.fit, direct.fit)

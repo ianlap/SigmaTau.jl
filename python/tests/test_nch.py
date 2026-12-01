@@ -22,28 +22,31 @@ def pairwise():
     return r_ab, r_bc, r_ca
 
 
-def test_three_argument_form(pairwise):
-    separated = st.ncornered_hat(*pairwise)
-    assert len(separated) == 3
-    for clock in separated:
+@pytest.fixture(scope="module")
+def hat(pairwise):
+    return st.ncornered_hat(*pairwise)
+
+
+def test_three_argument_form(hat):
+    assert len(hat) == 3
+    for clock in hat:
         assert clock.dev.size == len(MS)
         assert np.all(np.isfinite(clock.dev))
 
 
-def test_matrix_form_matches_three_argument(pairwise):
+def test_matrix_form_matches_three_argument(pairwise, hat):
     r_ab, r_bc, r_ca = pairwise
-    three = st.ncornered_hat(r_ab, r_bc, r_ca)
     matrix = [[None, r_ab, None], [None, None, r_bc], [r_ca, None, None]]
     from_matrix = st.ncornered_hat(matrix)
     assert len(from_matrix) == 3
-    for a, b in zip(three, from_matrix, strict=True):
+    for a, b in zip(hat, from_matrix, strict=True):
         np.testing.assert_array_equal(a.dev, b.dev)
 
 
-def test_clock_names(pairwise):
-    assert st.ncornered_hat(*pairwise).names == ("A", "B", "C")
-    hat = st.ncornered_hat(*pairwise, names=["a", "b", "c"])
-    assert hat.names == ("a", "b", "c") and hat.method == "hat"
-    assert hat["b"] is hat[1]
+def test_clock_names(pairwise, hat):
+    assert hat.names == ("A", "B", "C")
+    named = st.ncornered_hat(*pairwise, names=["a", "b", "c"])
+    assert named.names == ("a", "b", "c") and named.method == "hat"
+    assert named["b"] is named[1]
     with pytest.raises(KeyError):
-        hat["d"]
+        named["d"]

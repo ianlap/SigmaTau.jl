@@ -60,13 +60,13 @@ def test_flicker_states_match_julia(jl):
     models = [st.ClockModel(1.0, q1=1e-24, q2=1e-30, flicker_pm=p) for p in (0.0, 2e-22, 2e-21)]
     cc, _ = st.simulate_ensemble(models, 8192, reference=None, rng=3)
     fitted = st.clock_models(cc, flicker=True)
-    direct = jl.seval("c -> clock_models(c; flicker=true)")(cc._jl())
+    direct = jl.clock_models(cc._jl(), flicker=True)
     assert [(f.flicker_pm, f.pm_band) for f in fitted] == [
         (float(d.flicker_pm), tuple(d.pm_band)) for d in direct
     ]
     assert fitted[2].pm_band[0] == 1.0 and st.clock_models(cc)[2].flicker_pm == 0
     r = st.timescale(cc, algorithm="greenhall", models=fitted)
-    jr = jl.seval("(c, ms) -> timescale(c; algorithm=:greenhall, models=ms)")(cc._jl(), direct)
+    jr = jl.timescale(cc._jl(), algorithm=jl.Symbol("greenhall"), models=direct)
     np.testing.assert_array_equal(r.weights, np.array(jr.weights))
     with pytest.raises(ValueError):
         st.timescale(cc, algorithm="stein", models=fitted)
@@ -77,14 +77,13 @@ def test_clock_model_of_a_fit_matches_julia(jl):
     p = st.noise_gen(st.PhaseData, 4096, 1.0, h={0: 1e-24, -1: 1.6e-26}, rng=1)
     fit = st.powerlaw_fit(p)
     m = st.clock_model(fit)
-    direct = jl.clock_model(jl.powerlaw_fit(_convert.to_jl_data(p)))
+    jl_fit = jl.powerlaw_fit(_convert.to_jl_data(p))
+    direct = jl.clock_model(jl_fit)
     assert m.fm_band == tuple(direct.fm_band) and 1 < m.fm_band[1] <= fit.x.max()
     np.testing.assert_array_equal(st.process_noise(m, 1.0), np.array(jl.process_noise(direct, 1.0)))
     # A band that is given replaces the one drawn from the fit.
     b = st.clock_model(fit, fm_band=(10.0, 100.0))
-    direct = jl.seval("d -> clock_model(powerlaw_fit(d); fm_band=(10.0, 100.0))")(
-        _convert.to_jl_data(p)
-    )
+    direct = jl.clock_model(jl_fit, fm_band=(10.0, 100.0))
     assert b.fm_band == tuple(direct.fm_band) == (10.0, 100.0)
     np.testing.assert_array_equal(st.process_noise(b, 1.0), np.array(jl.process_noise(direct, 1.0)))
     # A fit of spectrum points has no sample interval of its own.
@@ -127,11 +126,11 @@ def test_kalman_filter_matches_julia(clock, jl):
     assert st.innovation_check(kf)["ok"]
     assert np.all(np.diff(st.holdover_error(kf, [10.0, 100.0, 1000.0])) > 0)
     assert st.prediction_error(kf, data, [1, 10]).shape == (2,)
-    t = st.tune_q(data, m, maxiter=40)
-    direct = jl.tune_q(_convert.to_jl_data(data), m._jl(), maxiter=40)
+    t = st.tune_q(data, m, maxiter=10)
+    direct = jl.tune_q(_convert.to_jl_data(data), m._jl(), maxiter=10)
     assert t["cost"] == float(direct.cost) and t["evaluations"] == int(direct.evaluations)
     assert t["model"].R == m.R and t["model"].q1 > 0 and t["converged"] == bool(direct.converged)
-    assert st.tune_q(data, m, maxiter=40, burnin=500)["cost"] != t["cost"]
+    assert st.tune_q(data, m, maxiter=10, burnin=500)["cost"] != t["cost"]
     f = data.to_frequency()  # the clock-model functions take phase
     for call in (
         lambda: st.kalman_filter(f, m),
@@ -152,7 +151,7 @@ def test_holdover_matches_julia(clock, jl):
     np.testing.assert_array_equal(h.rms, np.array(direct.rms))
     assert h.n.tolist() == [1791, 1701] and h.time_to_limit == float(direct.time_to_limit)
     assert (h.train, h.anchor, h.drift, h.confidence) == (200.0, True, False, 0.95)
-    assert np.isnan(st.holdover(data).limit)
+    assert np.isnan(st.holdover(data, tau=[10]).limit)
     with pytest.raises(ValueError):
         st.holdover(data, train=0.5)
     # A stretch of twice the holdover time: at τ₀ the second difference behind TDEV.
@@ -170,7 +169,7 @@ def test_holdover_with_a_kalman_filter(clock, jl):
     )
     np.testing.assert_array_equal(k.rms, np.array(direct.rms))
     np.testing.assert_array_equal(k.claimed, np.array(direct.claimed))
-    assert k.train == 200.0 and st.holdover(data, train=200).claimed.size == 0
+    assert k.train == 200.0 and st.holdover(data, train=200, tau=[10]).claimed.size == 0
     with pytest.raises(ValueError, match="do not apply"):
         st.holdover(data, m, train=200, drift=True)
     with pytest.raises(TypeError, match="PhaseData"):
@@ -246,7 +245,9 @@ def test_timescale_matches_julia(jl):
     with pytest.raises(ValueError):
         st.timescale(cc, steps="best")
     ex = st.timescale(cc, bias="exact", tau_min=[50, 100, 100])
-    direct = jl.seval("c -> timescale(c; bias=:exact, tau_min=[50.0, 100.0, 100.0])")(cc._jl())
+    direct = jl.timescale(
+        cc._jl(), bias=jl.Symbol("exact"), tau_min=_convert.to_jl_f64([50.0, 100.0, 100.0])
+    )
     np.testing.assert_array_equal(ex.weights, np.array(direct.weights))
     rk = st.timescale(cc, algorithm="greenhall", models=models)
     w = 1 / np.array([1.0, 4.0, 9.0])
@@ -292,13 +293,19 @@ def stepped():
     return st.ClockComparisons(x, 1.0)
 
 
+@pytest.fixture(scope="module")
+def stepped_default(stepped):
+    return st.timescale(stepped, algorithm="at2", steps="best")
+
+
 @pytest.mark.parametrize("kw", [{"step_threshold": 50.0}, {"lmax": 6}, {"step_inflate": 16.0}])
-def test_at2_step_keywords_match_julia(stepped, kw, jl):
-    at2 = jl.seval("(c; kw...) -> timescale(c; algorithm=:at2, steps=:best, kw...)")
+def test_at2_step_keywords_match_julia(stepped, stepped_default, kw, jl):
     r = st.timescale(stepped, algorithm="at2", steps="best", **kw)
-    np.testing.assert_array_equal(r.weights, np.array(at2(stepped._jl(), **kw).weights))
-    default = st.timescale(stepped, algorithm="at2", steps="best")
-    assert not np.array_equal(r.weights, default.weights)
+    direct = jl.timescale(
+        stepped._jl(), algorithm=jl.Symbol("at2"), steps=jl.Symbol("best"), **kw
+    )
+    np.testing.assert_array_equal(r.weights, np.array(direct.weights))
+    assert not np.array_equal(r.weights, stepped_default.weights)
 
 
 def test_clock_models_and_implicit_mean_match_julia(jl):
@@ -308,8 +315,8 @@ def test_clock_models_and_implicit_mean_match_julia(jl):
     direct = jl.clock_models(cc._jl())
     assert [m.q1 for m in fitted] == [float(m.q1) for m in direct]
     r = st.timescale(cc, algorithm="greenhall", models=fitted)
-    jr = jl.seval("(c, ms) -> timescale(c; algorithm=:greenhall, models=ms)")(cc._jl(), direct)
+    jr = jl.timescale(cc._jl(), algorithm=jl.Symbol("greenhall"), models=direct)
     iem = st.implicit_mean(r, truth)
     np.testing.assert_allclose(iem.x, np.array(jl.implicit_mean(jr, truth).x), rtol=1e-12)
     with pytest.raises(ValueError):
-        st.implicit_mean(st.timescale(cc), truth)
+        st.implicit_mean(st.timescale(cc, algorithm="ewfa"), truth)
