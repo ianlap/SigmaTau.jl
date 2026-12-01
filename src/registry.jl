@@ -1,6 +1,4 @@
-# The estimator registry and the by-name entry points shared by `stability`,
-# the explorer's compiled core and the command line: `estimators`, `deviation`,
-# `tau_mode` and `summarize`.
+# Estimator metadata and by-name dispatch for the suite, CLI and Explorer.
 
 const _ESTIMATORS = (
     (name=:adev,     label="ADEV",     family=:allan, axis=:sigma_y, correct_bias=false, description="Overlapping Allan deviation, the standard"),

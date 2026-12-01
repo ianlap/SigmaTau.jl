@@ -1,10 +1,4 @@
-# Welch spectral estimates: the core, and the public `psd_y`, `psd_x`,
-# `ssb_phase_noise` and `integrated_jitter`. The scaling is the one-sided
-# density of `scipy.signal.welch` with `scaling="density"`, so the density
-# summed over [0, fs/2] times the bin width approximates the variance of the
-# input. Each segment loses its mean weighted by the taper, where scipy's
-# `detrend="constant"` removes the plain mean: with the Hann and Hamming
-# tapers the two estimates differ at f = 0 and in the first bin above it.
+# Welch auto- and cross-spectra, phase noise and jitter.
 
 """
     _window(kind::Symbol, n::Int) → Vector{Float64}
@@ -95,6 +89,7 @@ function _welch(a::Vector{Float64}, b::Vector{Float64}, fs::Float64;
     seg   = Vector{Float64}(undef, nperseg)
 
     wsum = sum(win)
+    # Subtract the taper-weighted mean so the tapered segment has zero DC.
     function taper!(z, off)
         μ = 0.0
         @inbounds for i in 1:nperseg
@@ -167,72 +162,16 @@ end
 """
     psd_y(data; nperseg=nothing, noverlap=nothing, taper=:hann) → SpectralResult
 
-One-sided power spectral density of the fractional frequency, ``S_y(f)`` in
-1/Hz ([IEEE Std 1139-2022, Eq. (A.8)](@cite ieee1139-2022-definitions)),
-estimated by Welch's method ([Welch (1967)](@cite welch-1967-psd)).
+Estimate the one-sided fractional-frequency PSD in 1/Hz by Welch's
+method ([Welch (1967)](@cite welch-1967-psd)). Phase input is differenced to
+frequency. Missing samples give a spectrum of `NaN` values.
 
-The record is cut into ``K`` overlapping segments of ``L`` samples. Each
-segment has its mean removed and is multiplied by the taper ``w``, and the
-squared magnitudes of the segments' discrete Fourier transforms ``Y^{(j)}``
-are averaged:
+`nperseg` and `noverlap` are counts in samples. The default segment length
+is the largest power of two up to a quarter of the record, with a minimum
+of 16 capped at the record length. Overlap defaults to half a segment.
+Choose `:hann`, `:hamming` or `:rectangular` for `taper`.
 
-```math
-\\hat S_y(f_k) = \\frac{2τ_0}{K \\sum_{i=1}^{L} w_i^2} \\sum_{j=1}^{K} \\left| Y^{(j)}_k \\right|^2,
-\\qquad f_k = \\frac{k}{Lτ_0}, \\quad k = 0, \\ldots, \\lfloor L/2 \\rfloor .
-```
-
-The factor 2 folds the negative frequencies into the one-sided density. It
-is left out at ``f = 0`` and, for even ``L``, at the Nyquist frequency
-``1/(2τ_0)``. With this scaling the density summed over the bins, times the
-bin width ``1/(Lτ_0)``, approximates the variance of ``y``.
-
-The mean removed from a segment is the one weighted by the taper,
-``\\sum_i w_i y_i / \\sum_i w_i``. The estimate is then zero at ``f = 0``,
-and a frequency offset leaves no trace in it. Segments and scaling are
-those of `scipy.signal.welch` with `scaling="density"`, whose
-`detrend="constant"` removes the plain mean instead. With the Hann and
-Hamming tapers the two estimates differ at ``f = 0`` and in the first bin,
-``1/(Lτ_0)``, and are equal from the second bin on, where the validation
-suite compares them.
-
-# Arguments
-
-- `data`: a `FrequencyData` record, or a `PhaseData` record, which is
-  differenced to frequency first. A missing sample makes the whole spectrum
-  `NaN`: fill gaps first with [`fillgaps`](@ref).
-
-# Keywords
-
-- `nperseg`: segment length ``L``, in samples. The default is the largest
-  power of two up to a quarter of the record, at least 16 and no longer
-  than the record. A longer segment resolves lower frequencies; a shorter
-  one averages more segments and scatters less.
-- `noverlap`: samples shared by successive segments; half a segment by
-  default.
-- `taper=:hann`: `:hann`, `:hamming` or `:rectangular`.
-
-!!! note "Lowest bins, tapers and drift"
-    The taper spreads each frequency over its neighbors, and the first bin
-    shares the main lobe of the taper with the mean that was removed. In
-    simulation with the Hann taper it reads between 0.56 times the spectrum,
-    on flicker FM, and 1.08 times, on white PM, at any segment length, and
-    should not be read. From the second bin on, the expected value of the
-    Hann estimate is the spectrum itself on flicker PM and white FM. It is
-    8 % high at the second bin and 4 % at the third on white PM, 11 % and
-    4 % on flicker FM, and on random-walk FM 48 %, 15 % and 7 % high at the
-    second to fourth bins and within 2 % from the eighth.
-
-    The side lobes of the Hamming and rectangular tapers fall slowly, and
-    they carry the top of a PM spectrum down into the lowest bins, the more
-    so the longer the segment. With ``L = 1024`` on white PM the Hamming
-    estimate is 28 % high at the second bin and 7 % at the fourth, and the
-    rectangular one is high by 20 % or more up to the 16th bin. The
-    rectangular taper is also a factor of 2 high at every bin on
-    random-walk FM.
-
-    A linear frequency drift is not removed, and it raises the lowest
-    bins. Take it out first with [`detrend`](@ref): `method=:quadratic` for
-    a phase record, `:linear` for a frequency record.
+See [Welch normalization](@ref) for the scaling, low-bin bias and drift.
 
 # Examples
 
@@ -475,92 +414,18 @@ _powerlaw_segment(c::Float64, x::Float64, a::Float64, b::Float64) =
     spectrum_sigma(f, S, tau; quantity=:L, f_carrier=nothing, deviation=:adev,
                    band=nothing) → NamedTuple
 
-Deviation ``σ(τ)`` of a signal whose spectrum is given as points, such as
-the ``ℒ(f)`` table of a phase-noise analyzer or a data sheet: ``S_y(f)``
-integrated through the transfer function of the estimator, over the band
-``f_1`` to ``f_h`` that the points cover
-([SP1065 §7, Eqs. (63) to (65)](@cite riley-2008-sp1065)),
+Compute deviations at `tau` in seconds by integrating a tabulated spectrum.
+Use increasing frequencies `f` in Hz. Zero-frequency and nonpositive
+spectrum points are skipped. `band`, in Hz, defaults to the table's range.
 
-```math
-σ^2(τ) = \\int_{f_1}^{f_h} S_y(f)\\,\\lvert H_τ(f) \\rvert^2\\,df .
-```
+Use `quantity=:L` for dBc/Hz, `:Sphi` for rad²/Hz, `:Sx` for s²/Hz
+or `:Sy` for 1/Hz. Supply `f_carrier` in Hz for `:L` or `:Sphi`.
+Select `:adev`, `:mdev`, `:hdev` or `:mhdev` with `deviation`.
 
-| `deviation` | ``\\lvert H_τ(f) \\rvert^2``, with ``u = πfτ`` |
-|:------------|:-------------------------------------------|
-| `:adev`     | ``2\\sin^4 u/u^2``                           |
-| `:mdev`     | ``2\\sin^6 u/u^4``                           |
-| `:hdev`     | ``(8/3)\\sin^6 u/u^2``                       |
-| `:mhdev`    | ``(8/3)\\sin^8 u/u^4``                       |
-
-Between neighboring points the spectrum is taken as a power law, a straight
-line on a log-log plot, as in [`integrated_jitter`](@ref). The modified
-deviations are those of a phase averaged over ``τ`` without steps, the
-limit of [SP1065 Eq. (66)](@cite riley-2008-sp1065) for a sample interval
-small against ``τ``. On a power law they have the limits of
-[Sullivan et al. (1990)](@cite sullivan-1990-tn1337), §A.6, Table 2.
-
-Nothing is assumed outside the band. The result is the deviation of the
-noise inside it, with two measures of what the rest could add.
-
-# Arguments
-
-- `f`, `S`: the spectrum points. `f` is the Fourier frequency in Hz and
-  increases. Points at ``f = 0`` and points without a positive spectrum
-  are left out.
-- `tau`: averaging times ``τ`` in seconds.
-
-# Keywords
-
-- `quantity=:L`: what `S` holds: `:L`, ``ℒ(f)`` in dBc/Hz; `:Sphi`,
-  ``S_φ(f)`` in rad²/Hz; `:Sx`, ``S_x(f)`` in s²/Hz; or `:Sy`, ``S_y(f)``
-  in 1/Hz.
-- `f_carrier`: the carrier frequency ``ν_0`` in Hz, needed for ``ℒ(f)``
-  and ``S_φ(f)``.
-- `deviation=:adev`: `:adev`, `:mdev`, `:hdev` or `:mhdev`.
-- `band=nothing`: the limits `(f₁, f_h)`, in Hz, inside the range of the
-  points. The whole table is integrated by default.
-
-# Returns
-
-A `NamedTuple` with the fields
-
-- `dev`: ``σ(τ)`` of the noise inside the band, at each `tau`.
-- `below`: the variance that the spectrum below ``f_1`` would add if it
-  kept, down to ``f = 0``, the slope of its lowest decade, as a fraction
-  of `dev^2`.
-- `above`: the same for the spectrum above ``f_h``, continued without
-  limit on the slope of its highest decade.
-- `band`: the limits ``(f_1, f_h)`` of the integral, in Hz.
-
-`below` and `above` are `Inf` where the continued integral does not
-converge.
-
-!!! note "The bandwidth of the measurement"
-    Where ``S_y(f)`` rises as ``f`` or ``f^2`` at the top of the band,
-    which is flicker PM or white PM, a flat ``ℒ(f)``, the Allan and
-    Hadamard deviations grow with ``f_h`` without limit: for white PM
-    ``σ_y^2(τ) = 3 f_h h_2/(4π^2τ^2)``. `above` is then `Inf`, and `dev`
-    stands for a measurement whose bandwidth is the ``f_h`` of the band
-    and for no other. The modified deviations converge on both.
-
-!!! note "Long and short averaging times"
-    An estimator weighs the spectrum most near ``f = 1/(2τ)``, so `below`
-    rises with ``τ``: where it is no longer small, the table does not
-    reach low enough for that ``τ``.
-
-    At the first multiples of its sample interval ``τ_0``, the modified
-    deviations of a record lie above this limit. For power-law noise in a
-    record with ``f_h = 1/(2τ_0)``, the variance is up to 3 times the
-    limit at ``τ_0``, at most 2.4 % above it at ``8τ_0`` and 0.7 % at
-    ``16τ_0``, and equal to it at every ``τ`` on white PM. For those
-    averaging times, fit a model with [`powerlaw_fit`](@ref) and evaluate
-    it with [`powerlaw_sigma`](@ref).
-
-The opposite conversion has no unique answer: even the Allan variance at
-every ``τ`` does not determine the spectrum in general
-([Greenhall (1998)](@cite greenhall-1998-spectral-ambiguity)). It is made
-through a model: [`powerlaw_fit`](@ref) gives the ``h_α`` of a measured
-deviation, and [`powerlaw_psd`](@ref) their spectrum.
+The result gives `dev` in the selected `band`. `below` and `above`
+estimate additional variance as a fraction of `dev^2` by extending the
+slope at each edge. `Inf` means that continuation diverges. See
+[A measured spectrum](@ref) for the estimator responses and bandwidth limits.
 
 # Examples
 

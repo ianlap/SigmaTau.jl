@@ -1,44 +1,41 @@
-"""Clock models, the Kalman filter, holdover, steering and time scales.
-
-A result that a later call builds on, such as a filter run or a noise fit,
-keeps its Julia object, so that a smoother or a holdover estimate runs on what
-the filter produced.
-"""
+"""Kalman filtering, steering and time scales for one clock or an ensemble."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import InitVar, dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 import juliacall
 import numpy as np
 
+from ._clock_model import (
+    ClockModel,
+    NoiseFit,
+    _model_from_jl,
+    clock_model,
+    noise_fit,
+    process_noise,
+    state_transition,
+)
 from ._convert import (
     as_int,
     data_from_jl,
-    noise_alpha,
     np_f64,
-    powerlaw_to_jl,
-    powerlawfit_to_jl,
-    result_to_jl,
+    reject_frequency_record,
     to_jl_data,
     to_jl_f64,
     to_jl_ints,
 )
+from ._holdover import HoldoverPrediction, HoldoverResult, holdover
 from ._julia import VecStr, _map_errors, jl
 from .noise import _seeded
-from .types import FrequencyData, PhaseData, PowerLawFit, StabilityResult
+from .types import PhaseData
 
 _MatF64 = jl.seval("Matrix{Float64}")
 _VecModel = jl.seval("Vector{ClockModel}")
 _VecF64 = jl.seval("Vector{Float64}")
 _VecC64 = jl.seval("Vector{ComplexF64}")
-_band = jl.seval("b -> b === nothing ? nothing : (Float64(b[1]), Float64(b[2]))")
-_add = jl.seval(
-    "(f, noise, a, b) -> SigmaTau.add_component!(f, noise, a:b)"
-)  # a range would come back as a Python range
-_component = jl.seval("c -> (c.alpha, c.h, first(c.range), last(c.range))")
 
 
 def _rng(seed: int | None) -> dict:
@@ -51,262 +48,6 @@ def _clock(i: object, n: int, name: str) -> int:
     if not 0 <= i < n:
         raise ValueError(f"{name} must be the index of a clock, 0 to {n - 1}, got {i}")
     return i
-
-
-def _mat(a: Any) -> np.ndarray:
-    return np.array(a, dtype=np.float64)
-
-
-# ── Clock model ────────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class ClockModel:
-    """State-space model of a clock read every ``tau0`` seconds: phase, frequency
-    and, with ``drift``, frequency drift driven by white noises, with optional
-    Markov states for flicker noise.
-
-    The phase, frequency and drift follow the three-state model of Zucca and
-    Tavella (2015), without its deterministic terms. ``R`` is the white PM
-    variance of a reading (s²), and ``q1``, ``q2`` and ``q3`` are the white FM
-    (s), random-walk FM (1/s) and random-run FM (1/s³) levels, the squares of
-    that paper's diffusion coefficients. They stand for the coefficients of
-    S_y(f) = Σ h_α f^α as h₂ = 8π²τ₀R, h₀ = 2q₁, h₋₂ = q₂/(2π²) and
-    h₋₄ = q₃/(8π⁴). ``drift`` says whether the state carries a frequency
-    drift, by default whether ``q3`` is positive.
-
-    ``flicker_fm`` (h₋₁) and ``flicker_pm`` (h₁, in s²) are carried by Markov
-    states: the flicker FM model of Davis, Greenhall and Stacey (2005), with
-    time constants a decade apart, and the same construction on the readings
-    for flicker PM, which is this package's choice. ``fm_band`` and
-    ``pm_band`` are the first and last τ, in seconds, that the states span,
-    ``(0, 0)`` for no states. Left out, each is the range of τ between τ₀ and
-    ``tau_max``, 10⁶ τ₀ by default, at which that flicker holds at least a
-    quarter of the Allan variance of the model.
-    """
-
-    tau0: float
-    R: float = 0.0
-    q1: float = 0.0
-    q2: float = 0.0
-    q3: float = 0.0
-    drift: bool | None = None
-    flicker_fm: float = 0.0
-    flicker_pm: float = 0.0
-    fm_band: tuple[float, float] | None = None
-    pm_band: tuple[float, float] | None = None
-    tau_max: InitVar[float | None] = None
-
-    @_map_errors
-    def __post_init__(self, tau_max: float | None):
-        if self.drift is None:
-            object.__setattr__(self, "drift", self.q3 > 0)
-        kw = {} if tau_max is None else {"tau_max": float(tau_max)}
-        m = jl.ClockModel(
-            tau0=float(self.tau0),
-            R=float(self.R),
-            q1=float(self.q1),
-            q2=float(self.q2),
-            q3=float(self.q3),
-            drift=bool(self.drift),
-            flicker_fm=float(self.flicker_fm),
-            flicker_pm=float(self.flicker_pm),
-            fm_band=_band(self.fm_band),
-            pm_band=_band(self.pm_band),
-            **kw,
-        )
-        object.__setattr__(self, "fm_band", tuple(m.fm_band))
-        object.__setattr__(self, "pm_band", tuple(m.pm_band))
-
-    def _jl(self) -> Any:
-        return jl.ClockModel(
-            float(self.tau0),
-            float(self.R),
-            float(self.q1),
-            float(self.q2),
-            float(self.q3),
-            bool(self.drift),
-            float(self.flicker_fm),
-            _band(self.fm_band),
-            float(self.flicker_pm),
-            _band(self.pm_band),
-        )
-
-
-def _model_from_jl(m: Any) -> ClockModel:
-    return ClockModel(
-        float(m.tau0),
-        float(m.R),
-        float(m.q1),
-        float(m.q2),
-        float(m.q3),
-        bool(m.drift),
-        flicker_fm=float(m.flicker_fm),
-        flicker_pm=float(m.flicker_pm),
-        fm_band=tuple(m.fm_band),
-        pm_band=tuple(m.pm_band),
-    )
-
-
-@_map_errors
-def clock_model(
-    fit: PowerLawFit | NoiseFit | Mapping[int | str, float],
-    *,
-    tau0: float | None = None,
-    drift: bool | None = None,
-    flicker: bool = True,
-    tau_max: float | None = None,
-    fm_band: tuple[float, float] | None = None,
-    pm_band: tuple[float, float] | None = None,
-) -> ClockModel:
-    """The ``ClockModel`` of a power-law noise model.
-
-    White FM, random-walk FM and random-run FM become ``q1``, ``q2`` and
-    ``q3``, and white PM becomes ``R``, by the relations given under
-    ``ClockModel``. Flicker FM and flicker PM are kept as its Markov states,
-    across the τ where each holds a quarter of the Allan variance of the
-    model.
-
-    With ``flicker=False`` flicker FM is left out and flicker PM is folded into
-    ``R``: the white PM that has the Allan variance of the white and flicker PM
-    together at the last τ where that exceeds the FM terms. The model then has
-    two states, or three with drift, as the ``"stein"`` time scale needs, and
-    it has less noise than the fit. Flicker-walk FM (α = −3) is left out with
-    either setting.
-
-    ``fit`` is a ``PowerLawFit`` that has a sample interval, a ``NoiseFit``, or
-    a mapping of h_α keyed by α or by noise type, which needs ``tau0``. A fit
-    carries its own ``tau0``, and a different one is refused. ``drift`` says
-    whether the model has a drift state, by default whether h₋₄ is positive.
-    ``tau_max``, ``fm_band`` and ``pm_band`` are those of ``ClockModel``. From
-    a fit, ``tau_max`` defaults to the longest τ it saw: the longest τ of a
-    deviation curve, or 1/(2f) at the lowest frequency f of a spectrum; for a
-    mapping it is 10⁶ τ₀.
-    """
-    kw: dict[str, Any] = {"flicker": bool(flicker)}
-    if drift is not None:
-        kw["drift"] = bool(drift)
-    if tau_max is not None:
-        kw["tau_max"] = float(tau_max)
-    if fm_band is not None:
-        kw["fm_band"] = _band(fm_band)
-    if pm_band is not None:
-        kw["pm_band"] = _band(pm_band)
-    if tau0 is not None:
-        kw["tau0"] = float(tau0)
-    if isinstance(fit, NoiseFit):
-        return _model_from_jl(jl.clock_model(fit._jl, **kw))
-    if isinstance(fit, PowerLawFit) and np.isfinite(fit.tau0):
-        # As Julia's own type, so that `tau_max` defaults to the longest τ of the fit.
-        return _model_from_jl(jl.clock_model(powerlawfit_to_jl(fit), **kw))
-    if tau0 is None:
-        raise ValueError("clock_model: pass `tau0`, the sample interval in seconds")
-    return _model_from_jl(jl.clock_model(powerlaw_to_jl(fit), **kw))
-
-
-@_map_errors
-def state_transition(m: ClockModel, delta: float) -> np.ndarray:
-    """The matrix Φ(δ) that carries the state of ``m`` over a step of ``delta``
-    seconds. The Markov states follow the phase, frequency and drift, the
-    frequency states first."""
-    return _mat(jl.state_transition(m._jl(), float(delta)))
-
-
-@_map_errors
-def process_noise(m: ClockModel, delta: float) -> np.ndarray:
-    """Covariance Q(δ) of the noise that the state of ``m`` gathers over a step of
-    ``delta`` seconds (Greenhall 2003, Eq. (5); Zucca and Tavella 2015, Eq. (3))."""
-    return _mat(jl.process_noise(m._jl(), float(delta)))
-
-
-# ── Interactive noise fit ──────────────────────────────────────────────
-
-
-class NoiseFit:
-    """A power-law model built one component at a time on a measured σ(τ), by
-    :func:`noise_fit`, ``add_component`` and ``undo``. ``powerlaw_sigma``,
-    ``powerlaw_psd``, ``clock_model`` and ``holdover`` accept it as a model.
-
-    ``components`` lists ``(alpha, h, tau_from, tau_to)`` in the order added:
-    the exponent, the level h_α and the first and last τ, in seconds, that the
-    component was fitted on.
-    """
-
-    def __init__(self, jl_fit: Any):
-        self._jl = jl_fit
-
-    @property
-    def components(self) -> list[tuple[int, float, float, float]]:
-        """The components so far, as ``(alpha, h, tau_from, tau_to)`` in the order added."""
-        tau = np_f64(self._jl.result.tau)
-        out = []
-        for c in self._jl.components:
-            a, h, i, j = _component(c)
-            out.append((int(a), float(h), float(tau[int(i) - 1]), float(tau[int(j) - 1])))
-        return out
-
-    @_map_errors
-    def add_component(self, noise: int | str, tau_index: slice | Sequence[int]) -> NoiseFit:
-        """Add the power law ``noise``, an α or a name such as ``"WFM"``, fitted at
-        the τ indices ``tau_index``, and refit the levels already there.
-
-        ``tau_index`` counts from 0: a slice such as ``slice(0, 6)``, or a
-        sequence whose first and last entries are the first and last index,
-        both included. Points where the residual is not positive are skipped.
-        """
-        if isinstance(tau_index, slice):
-            n = len(self._jl.result.tau)
-            lo, hi, _ = tau_index.indices(n)
-            first, last = lo, hi - 1
-        else:
-            first, last = as_int(tau_index[0], "tau_index"), as_int(tau_index[-1], "tau_index")
-        _add(self._jl, noise_alpha(noise), first + 1, last + 1)
-        return self
-
-    @_map_errors
-    def undo(self) -> NoiseFit:
-        """Remove the component added last and refit the rest."""
-        jl.seval("SigmaTau.undo!")(self._jl)
-        return self
-
-    def residual(self) -> np.ndarray:
-        """The measured σ²(τ) less the variance of every component so far. It can go
-        negative where the model overshoots."""
-        return np_f64(jl.noise_residual(self._jl))
-
-    def __repr__(self) -> str:
-        return f"NoiseFit({len(self.components)} components)"
-
-
-@_map_errors
-def noise_fit(r: StabilityResult) -> NoiseFit:
-    """Start an interactive power-law fit on ``r``, an ADEV, MDEV, HDEV or MHDEV
-    result or one of their total forms, which are fitted with the response of
-    the parent. Add components with ``add_component`` and take the last one
-    back with ``undo``.
-
-    The level of a component is fitted over its own range of τ against what
-    the other components leave. After each change every level is refitted
-    until they settle, so the model does not depend on the order in which the
-    components were added.
-    """
-    return NoiseFit(jl.noise_fit(result_to_jl(r)))
-
-
-def _noise_model_to_jl(h: Any) -> Any:
-    """A noise model for Julia: a ``ClockModel`` or a ``NoiseFit`` as Julia's own
-    type, a ``PowerLawFit`` or a mapping as a ``Dict`` of h_α."""
-    if isinstance(h, ClockModel):
-        return h._jl()
-    if isinstance(h, NoiseFit):
-        return h._jl
-    return powerlaw_to_jl(h)
-
-
-def _phase_only(data: Any, name: str) -> None:
-    """Refuse a frequency record by name: the clock-model functions follow the phase."""
-    if isinstance(data, FrequencyData):
-        raise TypeError(f"{name}: the record must be PhaseData, as `data.to_phase()` gives")
 
 
 # ── Kalman filter ──────────────────────────────────────────────────────
@@ -340,8 +81,8 @@ def _kalman_from_jl(r: Any) -> KalmanResult:
     return KalmanResult(
         _model_from_jl(r.model),
         np_f64(r.t),
-        _mat(r.x),
-        _mat(r.P),
+        np_f64(r.x),
+        np_f64(r.P),
         np_f64(r.innovation),
         np_f64(r.innovation_var),
         bool(r.smoothed),
@@ -353,20 +94,16 @@ def _kalman_from_jl(r: Any) -> KalmanResult:
 def kalman_filter(
     data: PhaseData, m: ClockModel, *, x0: Sequence[float] | None = None, P0: Any = None
 ) -> KalmanResult:
-    """Kalman filter of clock model ``m`` over the phase record ``data``.
+    """Estimate the clock state and covariance at each sample of a phase record.
 
-    A ``nan`` sample is a gap: the state is predicted across it without an
-    update. The covariance is updated in the Joseph form. The ``tau0`` of the
-    record must be that of the model, and a model with no noise at all is
-    refused.
-
-    ``x0`` and ``P0`` are the state and its covariance at the first sample,
-    before its reading is used. By default the filter starts from a
-    least-squares line through the first 16 readings, a parabola for a model
-    with drift, with the covariance of that fit multiplied by ten, and with
-    the Markov states at zero with their stationary variances.
+    The record and model ``m`` must share ``tau0`` (s), and ``m`` must include
+    noise. The filter predicts across NaN gaps and updates on measured samples.
+    Supply ``x0`` (one value per state) and ``P0`` (square state covariance)
+    to set the prior before the first reading. Omitted values come from a
+    fit to the first finite readings.
     """
-    _phase_only(data, "kalman_filter")
+    reject_frequency_record(data, "kalman_filter")
+    # Leave omitted priors out of the Julia call so it can estimate either one.
     kw = {}
     if x0 is not None:
         kw["x0"] = to_jl_f64(x0)
@@ -392,169 +129,6 @@ def holdover_error(kf: KalmanResult, tau: Sequence[float]) -> np.ndarray:
     reading is not in it. :func:`holdover` measures the same error on the
     record."""
     return np_f64(jl.holdover_error(kf._jl, to_jl_f64(tau)))
-
-
-@dataclass(frozen=True)
-class HoldoverResult:
-    """Result of :func:`holdover` on a record: the statistics of the time error at
-    each holdover time ``tau`` (s), over every start the record allows.
-
-    ``rms``, ``worst`` and ``mean`` are the RMS, the largest magnitude and the
-    mean of the error (s), ``quantile`` the magnitude that ``confidence`` of
-    the trials stay within, and ``n`` the number of trials. ``claimed`` is the
-    standard deviation that a Kalman filter itself gives the error, empty for
-    a least-squares fit. ``train`` is the length of the training stretch in
-    seconds, ``nan`` when it grows with ``tau``; ``grow`` is then its multiple
-    of each holdover time, and 0 otherwise. ``limit`` and ``time_to_limit``
-    are ``nan`` when no limit was asked for.
-    """
-
-    tau: np.ndarray
-    rms: np.ndarray
-    quantile: np.ndarray
-    worst: np.ndarray
-    mean: np.ndarray
-    n: np.ndarray
-    claimed: np.ndarray
-    train: float
-    grow: int
-    drift: bool
-    anchor: bool
-    confidence: float
-    limit: float
-    time_to_limit: float
-
-
-@dataclass(frozen=True)
-class HoldoverPrediction:
-    """Result of :func:`holdover` on a noise model: the standard deviation ``sigma``
-    of the time error at each holdover time ``tau`` (s), its ``quantile`` at
-    ``confidence``, and ``budget``, the variance (s²) that each noise type in
-    ``alphas`` adds, with one row per ``tau`` and one column per α. The rows
-    of ``budget`` sum to ``sigma**2``. The other fields are those of
-    ``HoldoverResult``."""
-
-    tau: np.ndarray
-    sigma: np.ndarray
-    quantile: np.ndarray
-    alphas: np.ndarray
-    budget: np.ndarray
-    train: float
-    grow: int
-    drift: bool
-    anchor: bool
-    confidence: float
-    limit: float
-    time_to_limit: float
-
-
-@_map_errors
-def holdover(
-    data: PhaseData | PowerLawFit | NoiseFit | ClockModel | Mapping[int | str, float],
-    model: ClockModel | None = None,
-    *,
-    train: float | None = None,
-    grow: int | None = None,
-    tau: Sequence[float] | None = None,
-    tau0: float | None = None,
-    drift: bool = False,
-    anchor: bool = True,
-    limit: float | None = None,
-    confidence: float = 0.95,
-) -> HoldoverResult | HoldoverPrediction:
-    """The time error of a clock that runs on without its reference. ``data`` is
-    a phase record or, in the last form below, a noise model.
-
-    ``holdover(record, ...)`` measures it on the record, at every start the
-    record allows. A line is fitted to ``train`` seconds of phase, or a
-    parabola with ``drift=True``. From the last reading of the stretch the
-    clock is left to run on the fitted frequency and drift for each ``tau``,
-    and the error is what the record then shows. The stretch moves on by one
-    sample, as in the test of Delporte et al. (2000). With ``anchor=False``
-    the value of the fit takes the place of the last reading, which is the
-    extrapolated fit of that paper. ``nan`` samples are gaps.
-
-    ``grow=k`` in place of ``train`` makes the stretch k times each holdover
-    time. At 2, or 3 with ``drift``, the test is the counterpart of the time
-    deviations: √6 ``tdev`` is the RMS error of extrapolating the next
-    τ-average of the phase from the two before it, and √20 ``htdev`` that of
-    the next from the three before it. The test equals them at τ₀, and on FM
-    noise it reads 1.22 to 1.42 times as much at long τ.
-
-    ``holdover(record, model)`` is the same test with the Kalman filter for a
-    ``ClockModel`` as the predictor. The filter runs once over the record, and
-    at every sample past the first ``train`` seconds its estimate is carried
-    ``tau`` ahead without further readings. ``claimed`` is the standard
-    deviation that the filter itself gives the error, and ``rms`` agrees with
-    it when the model fits the clock. ``drift``, ``anchor`` and ``grow`` do
-    not apply.
-
-    ``holdover(model, train=...)`` predicts the test from a noise model: a
-    ``PowerLawFit``, a ``NoiseFit``, a ``ClockModel``, or a mapping of h_α keyed
-    by α or by noise type, which needs ``tau0``. ``budget`` holds the share of
-    each noise type. ``train`` has no default here, and ``grow`` needs
-    ``tau``.
-
-    ``train`` is a whole multiple of τ₀, by default a quarter of the record.
-    ``tau`` holds the holdover times in seconds, rising whole multiples of τ₀,
-    by default octave multiples of τ₀. ``limit`` is a time error in seconds:
-    ``time_to_limit`` is then the holdover time at which the quantile at
-    ``confidence`` reaches it.
-    """
-    _phase_only(data, "holdover")
-    kw: dict[str, Any] = {"confidence": float(confidence)}
-    if model is None:
-        kw |= {"drift": bool(drift), "anchor": bool(anchor)}
-    elif grow is not None or drift or not anchor:
-        raise ValueError("holdover: `grow`, `drift` and `anchor` do not apply with a ClockModel")
-    if train is not None:
-        kw["train"] = float(train)
-    if grow is not None:
-        kw["grow"] = as_int(grow, "grow")
-    if tau is not None:
-        kw["tau"] = to_jl_f64(tau)
-    if limit is not None:
-        kw["limit"] = float(limit)
-    if isinstance(data, PhaseData):
-        args = (to_jl_data(data),) if model is None else (to_jl_data(data), model._jl())
-        r = jl.holdover(*args, **kw)
-        return HoldoverResult(
-            np_f64(r.tau),
-            np_f64(r.rms),
-            np_f64(r.quantile),
-            np_f64(r.worst),
-            np_f64(r.mean),
-            np.array(r.n, dtype=np.int64),
-            np_f64(r.claimed),
-            float(r.train),
-            int(r.grow),
-            bool(r.drift),
-            bool(r.anchor),
-            float(r.confidence),
-            float(r.limit),
-            float(r.time_to_limit),
-        )
-    if train is None and grow is None:
-        raise ValueError("holdover: a noise model needs `train`, the stretch in seconds, or `grow`")
-    if tau0 is None:
-        tau0 = getattr(data, "tau0", None)
-    if tau0 is not None:
-        kw["tau0"] = float(tau0)
-    r = jl.holdover(_noise_model_to_jl(data), **kw)
-    return HoldoverPrediction(
-        np_f64(r.tau),
-        np_f64(r.sigma),
-        np_f64(r.quantile),
-        np.array(r.alphas, dtype=np.int64),
-        _mat(r.budget),
-        float(r.train),
-        int(r.grow),
-        bool(r.drift),
-        bool(r.anchor),
-        float(r.confidence),
-        float(r.limit),
-        float(r.time_to_limit),
-    )
 
 
 @_map_errors
@@ -590,7 +164,7 @@ def prediction_error(
     forward, and the reading it predicts is compared with the reading there, so
     the error holds the noise of that reading as well as the clock's. ``kf`` is
     the run of the filter over ``data``, not a smoothed one."""
-    _phase_only(data, "prediction_error")
+    reject_frequency_record(data, "prediction_error")
     return np_f64(
         jl.prediction_error(
             kf._jl,
@@ -623,7 +197,7 @@ def tune_q(
     levels; ``converged``, whether the search ended within tolerance before
     ``maxiter``; and ``evaluations``, the number of filter runs.
     """
-    _phase_only(data, "tune_q")
+    reject_frequency_record(data, "tune_q")
     kw = {} if burnin is None else {"burnin": as_int(burnin, "burnin")}
     r = jl.tune_q(to_jl_data(data), m._jl(), maxiter=as_int(maxiter, "maxiter"), **kw)
     return {
@@ -642,7 +216,7 @@ def simulate_clock(
     states behind it: one row per sample and the columns of ``KalmanResult.x``.
     ``rng`` is an integer seed for a reproducible record."""
     d, x = jl.simulate_clock(m._jl(), as_int(n, "n"), **_rng(rng))
-    return data_from_jl(d), _mat(x)
+    return data_from_jl(d), np_f64(x)
 
 
 # ── Steering ───────────────────────────────────────────────────────────
@@ -808,7 +382,7 @@ def steer(
         )
     if gains is None or tau is not None or readings:
         raise TypeError("steer: pass (data, model, gains) or (model, gains, tau=...)")
-    _phase_only(data, "steer")
+    reject_frequency_record(data, "steer")
     r = jl.steer(to_jl_data(data), model._jl(), gains._jl())
     return SteeringResult(
         gains,
@@ -897,7 +471,7 @@ class ClockComparisons:
 
 def _comparisons_from_jl(c: Any) -> ClockComparisons:
     return ClockComparisons(
-        _mat(c.x), float(c.tau0), tuple(str(s) for s in c.names), str(c.reference)
+        np_f64(c.x), float(c.tau0), tuple(str(s) for s in c.names), str(c.reference)
     )
 
 
@@ -918,7 +492,7 @@ def simulate_ensemble(
     ms = juliacall.convert(_VecModel, [m._jl() for m in models])
     ref = 0 if reference is None else 1 + _clock(reference, len(ms), "simulate_ensemble: reference")
     cc, truth = jl.simulate_ensemble(ms, as_int(n, "n"), reference=ref, **_rng(rng))
-    return _comparisons_from_jl(cc), _mat(truth)
+    return _comparisons_from_jl(cc), np_f64(truth)
 
 
 @_map_errors
@@ -1065,8 +639,8 @@ def timescale(
         kw["steps"] = jl.Symbol("best" if steps is True else str(steps))
     r = jl.timescale(cc._jl(), **kw)
     return TimescaleResult(
-        str(r.algorithm), cc, np_f64(r.t), _mat(r.x), _mat(r.y), _mat(r.weights), _mat(r.error),
-        _mat(r.xhat),
+        str(r.algorithm), cc, np_f64(r.t), np_f64(r.x), np_f64(r.y),
+        np_f64(r.weights), np_f64(r.error), np_f64(r.xhat),
     )
 
 

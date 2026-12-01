@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 
+from ._clock_model import ClockModel, NoiseFit, _noise_model_to_jl
 from ._convert import (
     np_f64,
     powerlaw_from_jl,
@@ -21,7 +22,6 @@ from ._convert import (
     to_jl_ints,
 )
 from ._julia import _map_errors, jl
-from .ensemble import ClockModel, NoiseFit, _noise_model_to_jl
 from .types import FrequencyData, PhaseData, PowerLawFit, SpectralResult, StabilityResult
 
 _jl_spectral = jl.seval(

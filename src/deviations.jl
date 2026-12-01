@@ -1,8 +1,4 @@
-# Public deviation API: PhaseData / FrequencyData in, StabilityResult out.
-# Wraps the kernels in kernels.jl with noise identification, EDF and
-# confidence intervals from noise.jl and edf.jl. The methods here take phase
-# data and a `Vector{Int}` of averaging factors; registry.jl adds the other
-# call forms (frequency data, a `TauMode` grid or none, any integer vector).
+# Deviation kernels wrapped with noise labels, EDF and confidence intervals.
 
 # Every estimator builds its result through here so the record metadata
 # (τ₀, sample count, confidence level) rides along. A τ without a deviation
@@ -96,69 +92,30 @@ end
     adev(data, m_values; ci=true, overlapping=true, noise=:auto,
          confidence=DEFAULT_CONFIDENCE, dead_time=0) → StabilityResult
 
-Overlapping Allan deviation ``σ_y(τ)`` (ADEV), the standard time-domain
-measure of frequency stability.
-
-For ``N`` phase samples ``x_i`` at sample interval ``τ_0`` and averaging time
-``τ = mτ_0``,
-
-```math
-σ_y^2(τ) = \\frac{1}{2τ^2(N-2m)} \\sum_{i=1}^{N-2m} \\left(x_{i+2m} - 2x_{i+m} + x_i\\right)^2 .
-```
-
-This is the estimator of
-[IEEE Std 1139-2022, Eq. (A.23)](@cite ieee1139-2022-definitions) and
-[SP1065 §5.2.4, Eq. (11)](@cite riley-2008-sp1065) for the two-sample
-variance of [Allan (1966)](@cite allan-1966-statistics). The standard
-recommends it over the non-overlapped form, which has the same expectation
-and fewer degrees of freedom.
+Return the overlapping Allan deviation ``σ_y(τ)`` as a [`StabilityResult`](@ref).
+The deviation is dimensionless and the averaging times ``τ = mτ_0`` are in
+seconds. See [Allan variance](@ref) for the definition and conventions.
 
 # Arguments
-- `data`: a [`PhaseData`](@ref) or [`FrequencyData`](@ref) record. Frequency
-  data is integrated to phase first.
-- `m_values`: the averaging factors ``m ≥ 1``, as an integer vector or range;
-  a [`TauMode`](@ref) grid such as `Decade`; or nothing, for octave spacing
-  up to the largest ``m`` the estimator supports. A factor that leaves fewer
-  than two terms in the sum gives `NaN`.
+- Pass a [`PhaseData`](@ref) or [`FrequencyData`](@ref) record as `data`.
+  Overlapping ADEV skips terms that need missing (`NaN`) samples. See
+  [Timestamps and gaps](@ref).
+- Pass positive integer factors as a vector or range, or a [`TauMode`](@ref)
+  grid as `m_values`. The default is the octave grid. A factor with fewer
+  than two usable terms gives `NaN`.
 
 # Keywords
-- `ci=true`: identify the noise type at each ``τ`` and report the
-  equivalent degrees of freedom (EDF) and a χ² confidence interval. The EDF
-  is that of the full algorithm of
-  [Greenhall and Riley (2003), §3.6](@cite greenhall-2003-edf-stability).
-  `false` computes the deviation alone.
-- `overlapping=true`: `false` selects the non-overlapped estimator of
-  [SP1065 §5.2.2, Eq. (7)](@cite riley-2008-sp1065), one second difference
-  every ``m`` samples (Stable32's "Normal" Allan deviation, allantools'
-  `adev`). Its EDF comes from the same algorithm with stride 1, and it needs
-  a record without gaps.
-- `noise=:auto`: the power-law noise type that sets the EDF. `:auto`
-  identifies it at each ``τ`` with [`identify_noise`](@ref). A symbol
-  (`:WPM`, `:FPM`, `:WFM`, `:FFM`, `:RWFM`, `:FWFM` or `:RRFM`) states one
-  type for every ``τ``, a vector states one per averaging factor, and a
-  [`PowerLawFit`](@ref) gives its strongest component at each ``τ``. A type
-  redder than the estimator converges for counts as the reddest it does.
-  State the noise when the identified types contradict what is known of the
-  clock: the test reads each ``τ`` on its own, and a slow periodic or
-  wandering term can mislead it where few averaged points remain.
-- `confidence=DEFAULT_CONFIDENCE`: confidence level of the interval.
-- `dead_time=0`: for a [`FrequencyData`](@ref) record whose samples each
-  average over `tau0` and start every `tau0 + dead_time` seconds, the time
-  not measured between one sample and the next. The deviation of the
-  ``m``-sample averages is then divided by
-  ``\\sqrt{B_2(r, μ)\\,B_3(2, m, r, μ)}``, with ``r`` the ratio of
-  `tau0 + dead_time` to `tau0`, which gives ``σ_y(mτ_0)``
-  ([SP1065 §5.15](@cite riley-2008-sp1065); [`bias_b2`](@ref),
-  [`bias_b3`](@ref)). The factor depends on the noise type, which `noise`
-  has to state, and the record must have no gaps. `adev` alone takes this
-  keyword (see [Dead time](@ref)).
-
-Missing samples (`NaN`) are skipped: a term counts when every sample it
-reads was measured, and the EDF follows the number of terms summed (see
-[Timestamps and gaps](@ref)).
-
-The other estimators take `data` and `m_values` in the same forms, and
-those that report an interval share `ci`, `noise` and `confidence`.
+- `ci=true` includes the noise type, equivalent degrees of freedom (EDF),
+  and χ² confidence interval at each ``τ``. Use `false` to skip those fields.
+- Use `overlapping=false` for non-overlapped ADEV on a complete record.
+- `noise=:auto` identifies the noise at each ``τ``. Pass one symbol such as
+  `:WFM`, one symbol per factor, or a [`PowerLawFit`](@ref) to use its
+  strongest component at each ``τ``.
+- `confidence` sets the interval coverage, 68.3% by default.
+- Set `dead_time` to the seconds between the end of one frequency reading
+  and the start of the next. Use the duration of one reading as `tau0`.
+  The correction requires a complete frequency record and a specified
+  `noise`. See [Dead time](@ref).
 
 # Examples
 
@@ -925,127 +882,22 @@ end
     theo1(data, m_values; ci=true, correct_bias=true, noise=:auto,
           confidence=DEFAULT_CONFIDENCE) → StabilityResult
 
-Thêo1 deviation, bias-removed by default (ThêoBR): an estimator of the Allan
-deviation that reaches averaging times up to 75 % of the record length.
 
-For an even averaging factor ``m``,
-
-```math
-\\begin{aligned}
-\\mathrm{Thêo1}(m, τ_0, N) = {} & \\frac{1}{0.75\\,(N-m)(mτ_0)^2} \\sum_{i=1}^{N-m} \\sum_{δ=0}^{m/2-1} \\frac{1}{m/2-δ} \\\\
-& \\times \\left[\\left(x_i - x_{i-δ+m/2}\\right) + \\left(x_{i+m} - x_{i+δ+m/2}\\right)\\right]^2
-\\end{aligned}
-```
-
-at the effective averaging time ``τ = 0.75\\,mτ_0``
-([Howe and Peppler (2003), Eq. (1)](@cite howe-2003-theo1);
-[Howe and Tasset (2004), Eq. (1)](@cite howe-2004-theo1);
-[IEEE Std 1139-2022, Eq. (A.35)](@cite ieee1139-2022-definitions)).
-[SP1065 §5.2.15, Eq. (30)](@cite riley-2008-sp1065) prints the sum without
-the factor 0.75, which the white-FM bias of 1 in its Table 2 requires.
+Estimate Allan deviation out to 75% of the record length. The default
+applies the ThêoBR bias correction. See [Thêo1 definition and bias](@ref).
 
 # Arguments
-- `data`: as in [`adev`](@ref). The record must have no gaps.
-- `m_values`: even Thêo1 factors with ``2 ≤ m ≤ N - 1``; any other value
-  gives `NaN`. The published definition takes ``m ≥ 10``. A
-  [`TauMode`](@ref) grid is rounded up to even factors. The result reports
-  ``τ = 0.75\\,mτ_0``, as Stable32 does; allantools reports the same
-  deviations at ``mτ_0``.
+
+- Use a complete phase or frequency record.
+- Pass even factors ``2 ≤ m ≤ N - 1``, or a [`TauMode`](@ref) grid rounded up
+  to even factors. Invalid factors give `NaN`. The result reports ``τ = 0.75mτ_0``.
 
 # Keywords
-- `correct_bias=true`: apply the ThêoBR correction. The Thêo1 variance is
-  multiplied by the mean ratio of the Allan variance at ``m = 9 + 3i`` to
-  Thêo1 at ``m = 12 + 4i``, two factors with the same averaging time, over
-  ``i = 0, …, n`` with ``n = \\lfloor N/6 - 3 \\rfloor``
-  ([SP1065 §5.2.16, Eq. (33)](@cite riley-2008-sp1065);
-  [IEEE Std 1139-2022, Eq. (A.37)](@cite ieee1139-2022-definitions)). The
-  ratio is measured on the record, so no noise type is identified. One ratio
-  removes the bias where it changes little with ``m``, as on FM noise of one
-  type. On white and flicker PM the bias changes with ``m`` throughout
-  ([Howe (2006), Table 3](@cite howe-2006-theoh)), and the corrected
-  variance was 1.04 to 1.25 times the Allan variance at 0.2 to 0.7 of the
-  record length in simulation (``N = 2048``). It needs ``N ≥ 19``. `false`
-  returns Thêo1 uncorrected.
-- `correct_bias=:published`: the same correction with
-  ``n = \\lfloor N/30 - 3 \\rfloor``, as
-  [Howe (2006), Eq. (6)](@cite howe-2006-theoh) prints it, which stops at a
-  tenth of the record. Where the noise type changes within the record
-  beyond that point, the ratio is that of the short averaging times at which
-  it is measured: with PM giving way to FM the corrected variance at long
-  ``τ`` was 0.18 to 0.77 times the Allan variance in simulation.
-- `correct_bias=:stable32`: the correction of a Stable32 Thêo1 or ThêoH
-  run with automatic noise identification. The
-  [Stable32 User Manual](@cite hamilton-2008-stable32-manual) gives it as
-  the default ratio, computed from at most 3000 phase samples (its setting
-  `MaxTheoBRPts`), and names
-  [Taylor and Howe (2010)](@cite taylor-2010-fast-theobr) as the method.
-  For a longer record this package takes every ``b``-th sample,
-  ``b = \\lceil N/3000 \\rceil``, and adds ``0.00055\\,(b - 1)`` to the
-  ratio. The term is the linear correction that Taylor and Howe fitted on
-  simulated FM noise for a record averaged in blocks of ``b`` samples
-  (their Eq. (4)). The deviations agree with Stable32's to the five digits
-  that it prints, at each of the 181 averaging factors of a Thêo1 run on
-  its 1001-point record `PHASE.DAT` (``b = 1``) and at the two Thêo1
-  points of a ThêoH run on an 8192-point record (``b = 3``), where block
-  averages give deviations 6.5 % higher. That Stable32 takes every
-  ``b``-th sample, and the value of ``b``, are inferred from that
-  agreement, and no other ``b`` has been compared.
 
-  With a noise type entered by hand, Stable32 applies the bias that its
-  manual tabulates for the type, which is that of
-  [SP1065 Table 2](@cite riley-2008-sp1065). It is 1 for white FM, so
-  `correct_bias=false` matches a Stable32 run made for white FM. This
-  package has no option for the tabulated bias of the other noise types.
-- `ci`, `noise`, `confidence`: as in [`adev`](@ref). Uncorrected Thêo1
-  takes the EDF of the empirical formulas of
-  [SP1065 Table 3](@cite riley-2008-sp1065). With the correction, the EDF on
-  white, flicker and random-walk FM also carries the scatter of the ratio
-  (see the note below).
-
-!!! note "Interval of the corrected estimate"
-    [Howe (2006), §6](@cite howe-2006-theoh) and
-    [SP1065 §5.4.4](@cite riley-2008-sp1065) give ThêoBR the EDF of Thêo1,
-    which takes the ratio as exact. The ratio is estimated from the same
-    record. On FM noise of one type it scattered by 26 to 30 % in simulation
-    (7 to 11 % under `correct_bias=:published`) on records of 1024 to 8192
-    samples, by 27 to 32 % (10 to 14 %) on 256 samples, and one draw
-    multiplies every ``τ``. With the published EDF the 68.3 % interval then
-    held the true value in 15 to 31 % of records at ``τ ≤ 12τ_0`` and in 51
-    to 62 % beyond a fifth of the record (``N = 1024``). This package
-    therefore models the ratio and Thêo1 as jointly lognormal, with the
-    scatter of the ratio and its correlation with Thêo1 measured in
-    simulation; the same intervals then held the true value in 63 to 86 %
-    of records, the higher figures at long ``τ``, where a χ² interval is
-    wider than the distribution of Thêo1
-    ([Howe (2006), §6](@cite howe-2006-theoh)). The model is this package's
-    own. It does not cover white and flicker PM, where the error is the bias
-    that one ratio leaves and the interval can miss the true value at most
-    ``τ``.
-
-!!! note "Length of the ThêoBR average"
-    SP1065 Eq. (33), the Stable32 manual and IEEE Std 1139-2022 Eq. (A.37)
-    print ``n = \\lfloor N/6 - 3 \\rfloor``, which runs the Allan variance
-    terms out to half the record. Howe (2006),
-    [Howe and Tasset (2004), Eq. (4)](@cite howe-2004-theo1),
-    [McGee and Howe (2007)](@cite mcgee-2007-theoh) and
-    [Taylor and Howe (2010), Eq. (1)](@cite taylor-2010-fast-theobr) all give
-    ``n = \\lfloor 0.1N/3 - 3 \\rfloor``, which keeps them within the first
-    tenth. This package takes the longer average, and the shorter one under
-    `correct_bias=:published`. In simulation (``N = 2048``) the two fail in
-    different places. Where white or flicker PM gave way to FM within the
-    record, the shorter average read 0.18 to 0.77 of the Allan variance at
-    long ``τ`` and the longer 0.56 to 1.12. On a record of one FM noise type
-    the last terms of the longer average hold one or two Allan variance
-    samples each: its ratio scattered 2.5 times more (white FM, 5 to 95 %:
-    0.58 to 1.41 against 0.83 to 1.16) and averaged 7 to 9 % low, at every
-    record length tried, so ThêoBR at short ``τ`` is less certain than ADEV
-    there.
-
-The double sum costs ``O(Nm)`` per averaging factor. On long records the
-ThêoBR ratio computes Thêo1 at 48 of its ``n + 1`` factors and interpolates
-the rest, which stays within 0.7 % of the full average; the longer average
-still makes the default call about 2.5 times slower than `:published` on
-very long records. The `:stable32` ratio computes every factor.
+- `correct_bias=true` estimates the ThêoBR ratio from the record and needs
+  at least 19 samples. `:published` uses the shorter published range,
+  `:stable32` uses the Stable32 convention, and `false` returns raw Thêo1.
+- `ci`, `noise` and `confidence` follow [`adev`](@ref).
 """
 function theo1(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true, noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
     x = _gapfree(:theo1, data, m_values)

@@ -1,69 +1,13 @@
-# Clock state-space model: phase, frequency and (optionally) drift driven by
-# white noise, with optional Markov states for flicker FM (in the frequency)
-# and flicker PM (in the readings): the model the Kalman filters and time
-# scales run on, and its link to the power-law coefficients h_α.
+# Clock states and noise for Kalman filters and time scales.
 
 """
     ClockModel(; tau0, R=0, q1=0, q2=0, q3=0, drift=q3 > 0, flicker_fm=0,
                flicker_pm=0, tau_max=1e6 * tau0, fm_band=nothing, pm_band=nothing)
 
-State-space model of a clock read every `tau0` seconds: phase, frequency
-and, with `drift = true`, frequency drift driven by white noises, with
-optional Markov states for flicker noise.
-
-The phase ``x``, frequency ``y`` and drift ``d`` follow the three-state
-model of [Zucca and Tavella (2015), Eq. (1)](@cite zucca-2015-clock-jumps)
-without its deterministic terms,
-
-```math
-dx = y\\,dt + \\sqrt{q_1}\\,dW_1, \\qquad dy = d\\,dt + \\sqrt{q_2}\\,dW_2,
-\\qquad dd = \\sqrt{q_3}\\,dW_3 ,
-```
-
-with independent Wiener processes ``W_i``; ``q_1``, ``q_2`` and ``q_3``
-are the squares of that paper's diffusion coefficients. A reading is the
-phase plus white noise of variance ``R``. The levels stand for the
-coefficients of ``S_y(f) = \\sum_α h_α f^α`` as follows, with the white PM
-taken up to the Nyquist frequency ``1/(2τ_0)``:
-
-| Field        | Noise                   | Level                      | Unit |
-|:-------------|:------------------------|:---------------------------|:-----|
-| `R`          | white PM of a reading   | ``h_2 = 8π^2 τ_0 R``       | s²   |
-| `q1`         | white FM                | ``h_0 = 2 q_1``            | s    |
-| `q2`         | random-walk FM          | ``h_{-2} = q_2/(2π^2)``    | 1/s  |
-| `q3`         | random-run FM           | ``h_{-4} = q_3/(8π^4)``    | 1/s³ |
-| `flicker_fm` | flicker FM              | ``h_{-1}``                 | –    |
-| `flicker_pm` | flicker PM of a reading | ``h_1``                    | s²   |
-
-`R` and `flicker_pm` describe the readings; `q1` to `q3` and `flicker_fm`
-are the clock's own noise, the process noise of [`process_noise`](@ref).
-[`clock_model`](@ref) builds a model from a noise fit, and
-[`powerlaw_sigma`](@ref) and [`powerlaw_psd`](@ref) take a model and return
-the deviation or the spectrum of the power law it stands for.
-
-With `flicker_fm > 0` the state gains Markov frequency processes that add
-to the frequency: the flicker FM model of
-[Davis et al. (2005), Eqs. (2.1)–(2.10)](@cite davis-greenhall-stacey-2005-flicker),
-independent first-order processes of equal variance whose time constants
-rise geometrically. The paper spaces them by a factor of 8 or 16; here
-they are a decade apart, each of variance ``h_{-1} \\ln 10``. With
-`flicker_pm > 0` the state gains Markov phase processes of variance
-``h_1 \\ln 10/(4π^2)`` that add to each reading and not to the phase:
-measurement noise with memory, which a filter estimates and keeps out of
-the phase. The paper treats flicker FM only; using its construction on the
-readings is this package's choice.
-
-The states are placed where the flicker matters. By default `fm_band` and
-`pm_band` are the first and last τ, between τ₀ and `tau_max`, at which
-that flicker holds at least a quarter of the model's Allan variance. The
-time constants start at the lower end of the band and rise by decades
-until one reaches the upper end, which makes
-``1 + ⌈\\log_{10}(τ_2/τ_1)⌉`` states for a band from ``τ_1`` to ``τ_2``.
-A flicker that never holds a quarter gets no states. What the states leave
-out at τ₀ is added as white noise, to `q1` for flicker FM and to `R` for
-flicker PM, so that the model's Allan variance at τ₀ is that of the
-sampled flicker. [Flicker states](@ref) gives the accuracy of the
-approximation.
+Phase and frequency state model for a clock sampled every `tau0` seconds.
+Add a drift state with `drift=true` and Markov states with the flicker levels.
+See [Noise levels](@ref) for units and conversions and [Flicker states](@ref)
+for band selection.
 
 # Keywords
 
@@ -258,66 +202,20 @@ end
     clock_model(h::AbstractDict; tau0, drift, flicker=true, tau_max, fm_band,
                 pm_band) → ClockModel
 
-The [`ClockModel`](@ref) of a power-law noise model.
+Return a [`ClockModel`](@ref) from a [`PowerLawFit`](@ref), [`NoiseFit`](@ref)
+or a dictionary of power-law levels keyed by exponent or noise type.
 
-White FM, random-walk FM and random-run FM (α = 0, −2, −4) become `q1`,
-`q2` and `q3`, and white PM (α = 2) becomes `R`, by the relations listed
-under [`ClockModel`](@ref). The flicker noises have no finite state, and
-`flicker` decides what becomes of them.
+Use the fit's sample interval, or supply `tau0` in seconds for a dictionary.
+If supplied with a fit, `tau0` must match the fit's interval.
+By default the model includes drift if the random-run FM level is positive.
+Use `flicker=false` to drop flicker FM and fold flicker PM into `R`.
+The `:stein` scale uses this form. A fit with flicker FM as its only
+frequency noise requires `flicker=true`. Both forms omit flicker-walk FM.
 
-By default, flicker FM and flicker PM (α = −1, 1) are kept as the Markov
-states of [`ClockModel`](@ref), across the τ where each holds a quarter of
-the model's Allan variance, and `R` is the white PM alone. A fit without
-flicker gives the same model with either setting.
-
-With `flicker = false`, flicker FM is left out and flicker PM is folded
-into `R`; a fit whose only frequency noise is flicker FM is refused, since
-the model would have none. The model then has two states, or three with drift, as the
-`:stein` time scale of [`timescale`](@ref) needs, and it has less noise
-than the fit: in simulation the filter of a clock on its flicker floor
-claimed several times less than the error it made
-([What the states buy](@ref)). The fold rests on what a filter does with
-PM: it averages the PM that is faster than its own response and follows
-the rest as if it were the clock. `R` stands for the part it averages, as
-the measurement variance of
-[Van Dierendonck et al. (1984), Eqs. (68)–(69)](@cite van-dierendonck-1984-allan-kalman)
-is the phase noise that a tracking loop does not follow:
-
-```math
-R = \\frac{(m τ_0)^2\\, σ_{\\mathrm{PM}}^2(m τ_0)}{3} ,
-```
-
-with ``σ_{\\mathrm{PM}}^2`` the Allan variance of the white and flicker PM
-together and ``m`` the last lag, up to 65 536, at which it exceeds that of
-the FM terms (the Hadamard variances are compared when the model has
-α = −3 or −4). For white PM alone this is ``h_2/(8π^2 τ_0)`` at every lag.
-The paper gives the principle; the formula is this package's.
-
-Flicker-walk FM (α = −3) is left out with either setting.
-`powerlaw_sigma(model, τ)` beside `powerlaw_sigma(fit, τ)` shows what that
-and `flicker = false` leave out at the τ of interest. It is the deviation
-of the power law that the model stands for and not of its states, so a
-flicker without states, or a τ outside their band, does not show in it.
-
-# Arguments
-
-- `fit`: a [`PowerLawFit`](@ref) that has a sample interval, or a
-  [`NoiseFit`](@ref).
-- `h`: a `Dict` of ``h_α`` keyed by ``α`` or by noise type, as in
-  [`powerlaw_sigma`](@ref).
-
-# Keywords
-
-- `tau0`: sample interval in seconds. A fit carries its own, and a
-  different value is refused.
-- `drift`: whether the model has a drift state; by default, whether
-  ``h_{-4}`` is positive.
-- `flicker`: keep flicker FM and flicker PM as Markov states; `false`
-  leaves flicker FM out and folds flicker PM into `R`.
-- `tau_max`, `fm_band`, `pm_band`: passed to [`ClockModel`](@ref). From a
-  fit, `tau_max` defaults to the longest τ it saw, so the flicker states
-  stay in its range: the longest τ of a deviation curve, or ``1/(2f)`` at
-  the lowest frequency ``f`` of a spectrum. From `h` it is ``10^6 τ_0``.
+The bands and `tau_max` are in seconds. A fit supplies the default upper
+bound from its largest averaging time or half the period at its lowest
+frequency. A dictionary defaults to ``10^6 τ_0``.
+See [Flicker PM in the readings](@ref) and [Where the states sit](@ref).
 
 # Examples
 
@@ -415,19 +313,9 @@ end
 """
     state_transition(m::ClockModel, δ) → Matrix{Float64}
 
-Matrix ``Φ(δ)`` that carries the state of `m` over a step of `δ` seconds.
-
-For phase, frequency and drift,
-
-```math
-Φ(δ) = \\begin{pmatrix} 1 & δ & δ^2/2 \\\\ 0 & 1 & δ \\\\ 0 & 0 & 1 \\end{pmatrix} ,
-```
-
-or its upper-left 2 × 2 block without drift. Each Markov state of time
-constant ``T`` adds a row and a column after these, the frequency states
-first: it decays by ``a = e^{-δ/T}``, and a frequency state moves the
-phase by ``T(1 - a)`` times itself
-([Davis et al. (2005), Eqs. (2.7) and (3.3)](@cite davis-greenhall-stacey-2005-flicker)).
+Return the state transition matrix for a step of `δ` seconds. Markov
+frequency states precede Markov phase states after the polynomial
+states. See [Over one step](@ref) and [Flicker states](@ref).
 
 # Examples
 
@@ -461,37 +349,9 @@ end
 """
     process_noise(m::ClockModel, δ) → Matrix{Float64}
 
-Covariance ``Q(δ)`` of the noise that the state of `m` gathers over a step
-of `δ` seconds.
-
-The white noises of the model, integrated over the step, give
-([Greenhall (2003), Eq. (5)](@cite greenhall-2003-jones-tryon);
-[Zucca and Tavella (2015), Eq. (3)](@cite zucca-2015-clock-jumps))
-
-```math
-Q(δ) = \\begin{pmatrix}
-q_1 δ + q_2 δ^3/3 + q_3 δ^5/20 & q_2 δ^2/2 + q_3 δ^4/8 & q_3 δ^3/6 \\\\
-q_2 δ^2/2 + q_3 δ^4/8 & q_2 δ + q_3 δ^3/3 & q_3 δ^2/2 \\\\
-q_3 δ^3/6 & q_3 δ^2/2 & q_3 δ
-\\end{pmatrix} ,
-```
-
-or its upper-left 2 × 2 block without drift. Steps compose:
-``Q(a + b) = Φ(b)\\,Q(a)\\,Φ(b)^{\\mathsf T} + Q(b)``, with ``Φ`` from
-[`state_transition`](@ref).
-
-A Markov frequency state ``j`` of time constant ``T`` and variance
-``σ^2``, with ``a = e^{-δ/T}``, adds
-([Davis et al. (2005), Eqs. (2.8)–(2.9) and (3.4)](@cite davis-greenhall-stacey-2005-flicker))
-
-```math
-Q_{11} \\mathrel{+}= σ^2 T^2 \\left(2δ/T - 3 + 4a - a^2\\right), \\qquad
-Q_{1j} = σ^2 T (1 - a)^2, \\qquad Q_{jj} = σ^2 (1 - a^2) ,
-```
-
-and a Markov phase state only its own ``Q_{jj} = σ^2 (1 - a^2)``. The
-white FM that stands for the flicker FM the states leave out at ``τ_0``
-is added to ``q_1``.
+Return the state-error covariance added by the model over `δ` seconds.
+The matrix uses the state order of [`state_transition`](@ref). See
+[Over one step](@ref) and [Flicker states](@ref) for its terms.
 
 # Examples
 
@@ -511,7 +371,7 @@ true
 """
 function process_noise(m::ClockModel, δ::Real)
     (; q2, q3) = m
-    q1 = m.q1 + _fm_q1(m)
+    q1 = m.q1 + _fm_q1(m)  # Match the sampled flicker level at τ₀.
     np, n = _npoly(m), _nstates(m)
     q11 = q1 * δ + q2 * δ^3 / 3 + q3 * δ^5 / 20
     q12 = q2 * δ^2 / 2 + q3 * δ^4 / 8
@@ -531,6 +391,7 @@ function process_noise(m::ClockModel, δ::Real)
     end
     nf = np + length(_fm_taus(m))
     for (j, T) in enumerate(_pm_taus(m))
+        # Flicker PM changes only the variance of its own state.
         Q[nf+j, nf+j] = -_pm_var(m) * expm1(-2δ / T)
     end
     return Q

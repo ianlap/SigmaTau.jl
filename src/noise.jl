@@ -12,137 +12,22 @@ const B1_MIN_POINTS = 6   # fewest averaged points the averaged-length B1 test i
     identify_noise(data, m_values; kwargs...) → Vector{Symbol}
     identify_noise(data; kwargs...) → Vector{Symbol}
 
-Dominant power-law noise type of a record at each averaging factor: `:WPM`,
-`:FPM`, `:WFM`, `:FFM` or `:RWFM`, and with `dmax=3` also `:FWFM`
-(flicker-walk FM, ``α = -3``) and `:RRFM` (random-run FM, ``α = -4``). The
-estimators use it for the noise type that sets their EDF and bias
-correction.
+Return one dominant power-law noise label per averaging factor. Phase
+samples and phase or frequency records are accepted. With a record,
+`m_values` can be a [`TauMode`](@ref) grid and defaults to octaves.
 
-# Method
+Use `dmin` and `dmax` to bound the differencing. `dmax=2` covers
+`:WPM` through `:RWFM`. Use `dmax=3` to include `:FWFM` and `:RRFM`.
+`remove_drift=true` removes a fitted quadratic from the decimated phase.
 
-For each ``m`` the phase is decimated by ``m``, and the lag-1
-autocorrelation ``r_1`` of the result gives ``δ = r_1/(1 + r_1)``. The
-series is differenced until ``δ < 0.25`` or `dmax` differences have been
-taken; after ``d`` differences, ``α = 2 - 2(δ + d)``
-([Riley and Greenhall (2004)](@cite riley-2004-lag1-acf);
-[SP1065 §5.5.6](@cite riley-2008-sp1065)). This package adds three steps:
+For short averaged records, `b1_length=:averaged` uses the number of
+averaged values for the B₁ test. `:record` uses the full frequency record
+length, for labels closer to Stable32. `b1=false` skips the B₁ fallback
+with `:averaged` on records of at least 30 samples.
 
-- For ``m ≥ 2`` the limits between the FM labels are moved. A decimated
-  record is a sampled continuous process, on which the estimate reads
-  ``α = 0``, −1.446 and −2.4 for white, flicker and random-walk FM, and
-  after a third difference −3.0, −3.93 and −4.57 for random-walk,
-  flicker-walk and random-run FM. The limits sit halfway between those
-  readings. Rounding to the nearest integer, as the paper does and as is
-  done here at ``m = 1``, would split flicker FM almost evenly between its
-  own label and random-walk FM.
-- A white-PM result at ``m ≥ 4`` is confirmed with ``R(n)``, the ratio of
-  the modified to the plain Allan variance
-  ([SP1065 §5.5.2](@cite riley-2008-sp1065)), because decimation whitens
-  flicker PM.
-- From ``m = 16`` a PM result stands only if ``R(n)`` lies nearer its
-  flicker-PM value than 1/2, its value on white FM (it is 27/40 on flicker
-  FM and 33/40 on random-walk FM). One that fails is reported as white FM.
-  ``R(n)`` uses every sample where the lag-1 test reads one in ``m``, and
-  with few decimated points that test takes FM for PM often: white FM in
-  one record in five at 32 points. A PM label there makes the interval
-  several times too narrow.
-
-Samples farther than five standard deviations from the record mean are
-dropped before the analysis.
-
-The function always returns a label. An estimate outside the labeled range
-counts as the nearest end of it, an averaging factor whose estimate fails
-takes the label of the nearest one in ``\\log m`` that succeeded, and a
-record with no usable estimate, such as a constant one, is reported as
-`:WFM`.
-
-## Fewer than 30 averaged points
-
-Where fewer than 30 decimated points remain, the lag-1 test gives way to
-the ``B_1`` ratio of the standard variance to the Allan variance of the
-``m``-averaged frequency, with ``R(n)`` to separate the PM types
-([SP1065 §5.5.2](@cite riley-2008-sp1065)), as in
-[Stable32](@cite hamilton-2008-stable32-manual). That test stops at
-random-walk FM. With fewer than 6 averaged points, where the ratio is close
-to a coin toss, it is taken at the longest averaging factor that has 6,
-``⌊N/6⌋``. The value 6 comes from simulation, not from the literature.
-
-In a sum of power-law noises the dominant type only gets redder toward
-longer ``τ``, and a PM label where the noise is FM makes the interval
-several times too narrow. With the default `b1_length=:averaged`, on a
-record of 30 samples or more, a result from fewer than 30 points is
-therefore PM only on two conditions:
-
-- The result at ``⌊N/30⌋``, the longest averaging factor that has 30
-  points, is PM.
-- ``R(n)`` at ``m`` agrees. With 6 averaged points or more it must lie
-  below the midpoint of ``1/m`` and 1/2, the value it takes where white PM
-  and white FM hold equal shares of the Allan variance, and it then
-  decides between white and flicker PM. With fewer it must lie on the
-  white-PM side of the limit between the two PM types, and it is read at
-  ``⌊N/4⌋`` where ``m`` is larger. Below ``m = 16`` a PM result of the
-  ``B_1`` test takes the place of this condition.
-
-Every other result is an FM type: that of the ``B_1`` ratio, with white FM
-for a PM result of it, or with `b1=false` the type found at ``⌊N/30⌋``.
-
-In simulation (``N = 1024``) the ``B_1`` ratio alone takes white PM for FM
-in one record in six at 16 averaged points and in one in three at 8, which
-puts the FM bias factor of the total estimators on PM noise. With the two
-conditions white PM keeps its label down to 2 points. The cost falls on
-flicker PM with fewer than 6 averaged points, which is reported as white FM
-in four records in five: its interval is then wide, and TOTDEV, MTOTDEV and
-HTOTDEV read 19, 10 and 25 % high in variance at 4 points. On records where
-white or flicker PM gives way to FM between 1/64 and 1/8 of the record, the
-68.3 % interval of ADEV, HDEV and TOTDEV covers the true value in 64 to
-96 % of records at 16 to 4 averaged points, and that of MTOTDEV and HTOTDEV
-in 58 to 86 %.
-
-# Arguments
-
-- `x`: phase samples, or `data`, a `PhaseData` or `FrequencyData` record
-  (frequency is integrated to phase).
-- `m_values`: averaging factors. With a record, any integer vector or a
-  [`TauMode`](@ref); without one, the octave grid, as for [`adev`](@ref).
-
-# Keywords
-
-- `dmin=0`, `dmax=2`: the fewest and the most differences taken. Use
-  `dmax=2` for the Allan family and `dmax=3` for the Hadamard family, as
-  the estimators do.
-- `remove_drift=true`: remove a least-squares quadratic, that is a frequency
-  offset and a linear frequency drift, from each decimated series before
-  the test, as allantools does. `false` skips it.
-- `b1_length=:averaged`: the record length ``N`` at which the expected
-  ``B_1(N, μ)`` of each noise type is evaluated in the test for fewer than
-  30 points. `:averaged` is the number of ``m``-averaged frequency values
-  the ratio is computed from, which is the ``N`` of the definition
-  ([SP1065 §5.7](@cite riley-2008-sp1065)). `:record` is the number of
-  frequency samples in the whole record, which follows Stable32's labels
-  more closely; at that length the limit for random-walk FM lies far above
-  anything a few averaged values can reach. With `:record` the two
-  conditions above are not applied, nor is the floor of 6 points: the
-  result of the ``B_1`` test stands, subject to the third step of the
-  method.
-- `b1=true`: `false` leaves the ``B_1`` ratio out, so that an FM result from
-  fewer than 30 points is the type found at ``⌊N/30⌋``. The Hadamard family
-  identifies the noise this way on the record less its frequency drift (see
-  [`hdev`](@ref)): there the ratio is smaller than its limits assume, about
-  half on random-walk FM, and the test stops at random-walk FM where that
-  family goes on to random-run FM. It has no effect with
-  `b1_length=:record` or on a record shorter than 30 samples.
-
-!!! note "FM labels from fewer than 30 points"
-    In simulation (``N = 1024``, 6 to 24 averaged values) `:averaged` finds
-    random-walk FM in 59 to 74 % of records and flicker FM in 34 to 78 %,
-    where `:record` finds them in at most 2 % and in 23 to 46 %. White FM
-    pays for it: 71 to 96 % against 86 to 100 %. With ten values or fewer,
-    flicker FM and random-walk FM get their own label in a third to two
-    thirds of records, so an FM label at the longest averaging times is weak
-    evidence, and the label carried below 6 values still costs white FM
-    something: its bias-corrected total variance reads about 4 % high with
-    four averaged values left and 18 % high with two, where the uncorrected
-    one is within 1 %.
+A failed estimate takes the nearest usable label in log averaging factor.
+If every estimate fails, the label is `:WFM`. See [Decimated records](@ref)
+and [Fewer than 30 averaged points](@ref) for the thresholds and fallbacks.
 """
 function identify_noise(x::Vector{Float64}, m_values::Vector{Int}; dmin::Int=0, dmax::Int=2,
                         remove_drift::Bool=true, b1_length::Symbol=:averaged, b1::Bool=true)
@@ -606,56 +491,15 @@ end
     noise_gen(FrequencyData, N, tau0; sigma1=Dict(), h=Dict(),
               rng=nothing) → FrequencyData
 
-Simulated clock record of `N` samples at sample interval `tau0` whose
-fractional-frequency spectrum is a sum of power laws,
-``S_y(f) = \\sum_α h_α f^α``. The first argument selects the kind of record
-returned.
+Simulate `N` samples of phase or fractional frequency at interval `tau0`
+in seconds. The first argument selects [`PhaseData`](@ref) or
+[`FrequencyData`](@ref).
 
-Each component is white Gaussian noise passed through the fractional
-differencing filter ``(1 - z^{-1})^{α/2}`` of
-[Kasdin and Walter (1992), Eqs. (36) and (42)](@cite kasdin-1992-discrete-simulation),
-which is exact at the integer orders: a first difference for ``α = 2``, a
-running sum for ``α = -2``. The components are independent.
-
-| ``α`` | Noise type      | Label   | Slope of ``S_x(f)`` |
-|------:|:----------------|:--------|:--------------------|
-|     2 | white PM        | `:WPM`  | flat                |
-|     1 | flicker PM      | `:FPM`  | ``f^{-1}``          |
-|     0 | white FM        | `:WFM`  | ``f^{-2}``          |
-|    −1 | flicker FM      | `:FFM`  | ``f^{-3}``          |
-|    −2 | random-walk FM  | `:RWFM` | ``f^{-4}``          |
-|    −3 | flicker-walk FM | `:FWFM` | ``f^{-5}``          |
-|    −4 | random-run FM   | `:RRFM` | ``f^{-6}``          |
-
-# Keywords
-
-Give `sigma1` or `h`, not both. The keys are the integer ``α`` or the
-label, as in `Dict(:WFM => 1e-12)`.
-
-- `sigma1`: the Allan deviation ``σ_y(τ_0)`` of each component, for when a
-  specification quotes a deviation at one averaging time. Each component is
-  rescaled so that its overlapping Allan deviation at ``τ_0`` equals the
-  request exactly, in every realization.
-- `h`: the coefficient ``h_α`` of each component. The filter driven by unit
-  white noise has the one-sided spectrum ``2τ_0\\,|2\\sin(πfτ_0)|^α`` (their
-  Eq. (37)), so the component is scaled by
-  ``\\sqrt{h_α/(2τ_0(2πτ_0)^α)}`` and has
-  ``S_y(f) = h_α\\,(\\sin(πfτ_0)/(πτ_0))^α``, which is ``h_α f^α`` well
-  below the Nyquist frequency.
-- `rng`: a random number generator, such as `Xoshiro(1)`, for a
-  reproducible or an independent stream. The global generator is used by
-  default.
-
-For ``α ≤ -1`` the process is not stationary, and the spectrum above is
-that of its differences: the ``d``-th difference of ``y`` has the spectrum
-``(2\\sin(πfτ_0))^{2d} S_y(f)``.
-
-The record is a sampled process, not a band-limited continuous one. The
-Allan variance of an `h` component follows the usual conversion
-([SP1065 §7.1, Eq. (67)](@cite riley-2008-sp1065), with the bandwidth
-``f_h = 1/(2τ_0)``) at every ``τ`` for white PM and white FM, and only at
-long ``τ`` for the other types. [`powerlaw_sigma`](@ref) gives the exact
-deviation of such a record and states the difference.
+Pass either `sigma1` or `h`, keyed by power-law exponent (−4 through 2)
+or noise label. `sigma1` sets each component's overlapping Allan deviation
+at `tau0` exactly in every realization. `h` sets its spectral coefficient.
+Use `rng` for a reproducible stream. See [Simulated noise](@ref) for the
+filter and the distinction between sampled and continuous spectra.
 
 # Examples
 

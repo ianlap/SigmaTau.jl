@@ -1,8 +1,4 @@
-# Frequency drift fits: a model is fitted by least squares to the fractional
-# frequency y(t), and the drift rate is its slope at the end of the record
-# (SP1065 §5.22; the Drift function of Stable32). A linear drift is also
-# estimated by the methods of SP1065 §5.21 for phase data and by the
-# four-point estimator of Greenhall (1997).
+# Frequency drift models and rate estimates at the end of a record.
 
 const DRIFT_MODELS = (:linear, :quadratic, :log, :diffusion)
 const DRIFT_METHODS = (:frequency_fit, :phase_fit, :bisection, :second_difference, :four_point)
@@ -55,102 +51,14 @@ end
 """
     drift_fit(data; model=:linear, method=:frequency_fit) → DriftFit
 
-Fit of a frequency drift model to a record. The result gives the
-parameters, their standard errors and the drift rate ``dy/dt`` at the end
-of the record, per day.
+Fit frequency drift and report its rate and standard error as a
+[`DriftFit`](@ref). The default is `model=:linear` with `method=:frequency_fit`.
+The rate is in fractional frequency per second.
 
-# Models
-
-- `:linear`, ``y(t) = a + bt``: a constant drift ``b``.
-- `:quadratic`, ``y(t) = a + bt + ct^2``: a drift that changes linearly
-  with time.
-- `:log`, ``y(t) = a\\ln(1 + bt) + c``: the stabilization of an oscillator.
-- `:diffusion`, ``y(t) = a + b\\sqrt{t + c}``.
-
-The linear, log and diffusion models are the frequency drift models of
-[SP1065 §5.22](@cite riley-2008-sp1065) and of the Drift function of
-[Stable32](@cite hamilton-2008-stable32-manual); the constant ``c`` of the
-log model is in the form its test suite reports. ``t`` runs from 0 at the
-first sample, so ``a`` of the linear model is the frequency there.
-Stable32 counts the samples from 1 and reports the intercept one sample
-interval earlier; the slope is the same.
-
-# Methods
-
-`method` chooses the estimator of the linear model; the other models take
-`:frequency_fit`. With ``N`` phase samples ``x_n`` at the interval ``τ_0``
-and ``M = N - 1`` frequency samples ``y_n``:
-
-| `method`             | Drift ``b``                                    | Least variance on |
-|:---------------------|:-----------------------------------------------|:------------------|
-| `:frequency_fit`     | slope of the least-squares line through ``y``  | white FM          |
-| `:phase_fit`         | ``2c`` of the least-squares parabola ``a + bt + ct^2`` through ``x`` | white PM |
-| `:bisection`         | difference of the mean frequencies of the two halves of the record, over half its length | |
-| `:second_difference` | mean of the second differences of ``x``, over ``τ_0^2`` | random-walk FM |
-| `:four_point`        | the four-point estimator, below                |                   |
-
-These are the Linear Fit and Bisection Fit of Stable32 for frequency data
-and its Quadratic Fit, Avg of 2nd Diffs and 3-Point Fit for phase data
-([SP1065 §5.21 and §5.22](@cite riley-2008-sp1065)); the three-point fit
-and the bisection are one estimator, ``4[x_N - 2x_{mid} + x_1]/T^2`` on a
-record of length ``T`` with an odd number of phase samples
-([Weiss and Hackman 1992, Eq. (1)](@cite weiss-1992-three-point)). The
-four-point estimator of
-[Greenhall 1997, Eq. (3)](@cite greenhall-1997-drift-estimator) is not in
-Stable32. With ``w_n = \\sum_{j \\le n} x_j``, ``n_1`` the integer nearest
-``N/10`` and ``r = n_1/N``, it is
-
-```math
-b = \\frac{6}{N^3 τ_0^2\\, r(1 - r)}
-    \\left[w_N - w_0 - \\frac{w_{N-n_1} - w_{n_1}}{1 - 2r}\\right].
-```
-
-Every method returns the true drift on a record without noise. On a noisy
-record the variance of the estimate depends on the noise, and
-[Greenhall 1997, Table 1](@cite greenhall-1997-drift-estimator) gives it
-for each method and power-law noise. The variance of the bisection is
-within a factor 1.4 of the least on white FM, flicker FM and random-walk
-FM. That of the four-point estimator is within a factor 1.6 of the least
-on all five noises, white PM to random-walk FM. At a given record length,
-the variances of the bisection and of the frequency fit on white PM, and
-that of the mean second difference on white FM, grow with the number of
-samples.
-
-# Standard errors
-
-The standard errors of `:frequency_fit` and `:phase_fit` are those of
-least squares, from the scatter of the residuals, and that of
-`:second_difference` is the standard deviation of the mean of the second
-differences ([Barnes 1983, §II to §IV](@cite barnes-1983-drift)). Each
-assumes the noise on which its method has the least variance. On a redder
-noise it is too small, as on a record with flicker FM or random-walk FM:
-on the quartz oscillators of Barnes 1983, Table 6, about 17 times for the
-fit to phase and 5 times for the fit to frequency. On a whiter noise it is
-too large. The deviation of the residuals shows whether they are white.
-
-`:bisection` and `:four_point` have no standard error computed from the
-record (`NaN`). On a record of length ``T`` their variances are
-
-```math
-\\frac{8}{T^2}\\,σ_y^2\\!\\left(\\frac{T}{2}\\right)
-\\qquad\\text{and}\\qquad
-\\frac{A^2}{T^2}\\,\\mathrm{Mod}\\,σ_y^2\\!\\left(\\frac{T}{3}\\right),
-\\quad 3.14 \\le A \\le 3.80,
-```
-
-for any of the five noises
-([Weiss and Hackman 1992, Eq. (7)](@cite weiss-1992-three-point);
-[Greenhall 1997, §5](@cite greenhall-1997-drift-estimator)), with the
-deviations of the record less its true drift. The record itself cannot
-measure them at these averaging times, so they are extrapolated from the
-deviations at shorter ones, by judgment of the noise type.
-
-# Gaps
-
-A `PhaseData` record is differenced to frequency first, except for
-`:phase_fit` and `:four_point`, and missing samples are skipped.
-`:four_point` needs a record without gaps, and so does `:phase_fit` of a
-`FrequencyData` record, which is integrated to phase.
+Use `model=:log` or `:diffusion` for nonlinear drift. Linear drift has
+five fitting methods with different assumptions about the noise.
+`:four_point` and `:phase_fit` on frequency data require a complete record.
+See [Drift models](@ref) and [Drift fitting methods](@ref) for the options.
 
 # Examples
 

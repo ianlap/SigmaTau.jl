@@ -1,18 +1,4 @@
-# Gap-tolerant estimation for records with NaN samples: a term that involves
-# a missing sample is left out of the sum (SP1065 §10.4).
-#
-# A missing phase sample is a missing reading on an otherwise intact time
-# scale, so a phase-record term counts when every sample it reads was
-# measured: ADEV, HDEV and TIE rms need their 3, 4 or 2 points, MDEV and
-# MHDEV need the whole span they average over, and MTIE takes the
-# peak-to-peak of the measured samples in each window. For ADEV this is the
-# rule of allantools' `gradev`. A missing frequency sample loses the phase
-# step across it, so a frequency-record term counts only when no missing
-# sample falls inside its span.
-#
-# Noise identification runs on the record with its gaps bridged, and the EDF
-# for each τ uses the record length that would give the number of terms
-# actually summed.
+# Deviation terms and effective sample counts for records with missing readings.
 
 struct _GapRecord
     x::Vector{Float64}     # phase, 0 at missing samples

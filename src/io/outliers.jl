@@ -1,8 +1,4 @@
-# Outlier detection by the median absolute deviation (SP1065 §10.11; the
-# Check function of Stable32): a frequency sample is an outlier when it lies
-# more than nsigma scaled MADs from the median, the scaled MAD being
-# MAD / 0.6745, the standard deviation of normal data. Removal replaces the
-# outliers by filled values (`fillgaps`), where Stable32 leaves gaps.
+# Find frequency outliers by scaled MAD and replace them by gap filling.
 
 """
     find_outliers(data; nsigma=5) → Vector{Int}

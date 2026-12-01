@@ -139,6 +139,12 @@ def resolve_m(m: TauMode | object) -> Any:
     return to_jl_ints(ms)
 
 
+def reject_frequency_record(data: Any, name: str) -> None:
+    """Report a phase-only operation by name when given a frequency record."""
+    if isinstance(data, FrequencyData):
+        raise TypeError(f"{name}: the record must be PhaseData, as `data.to_phase()` gives")
+
+
 def to_jl_data(data: PhaseData | FrequencyData) -> Any:
     """Python data record → Julia ``PhaseData``/``FrequencyData``."""
     start = float("nan") if data.start is None else float(data.start)

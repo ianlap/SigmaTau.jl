@@ -135,56 +135,19 @@ _powerlaw_tau0(f::PowerLawFit) = f.tau0
     powerlaw_fit(s::SpectralResult; alphas=2:-1:-2, f_carrier=nothing) → PowerLawFit
     powerlaw_fit(f, S; quantity=:Sy, alphas=2:-1:-2, f_carrier=nothing) → PowerLawFit
 
-Coefficients ``h_α`` of the power-law model ``S_y(f) = \\sum_α h_α f^α``,
-fitted by nonnegative least squares to the deviation of a record or to a
-spectrum.
+Fit nonnegative power-law coefficients and return a [`PowerLawFit`](@ref).
+For a phase or frequency record, `deviation` selects ADEV, MDEV, HDEV or
+MHDEV (default). The fit uses octaves unless `m_values` is supplied. Gaps
+reduce the number of usable terms.
 
-# From a record
+For a [`SpectralResult`](@ref) the result supplies the units. For a table,
+pass frequencies in Hz and choose `:Sy` (1/Hz), `:Sx` (s²/Hz),
+`:Sphi` (rad²/Hz), or `:L` (dBc/Hz) for `quantity`. Supply `f_carrier`
+in Hz for phase spectra in rad²/Hz or dBc/Hz.
 
-The deviation of `data`, a `PhaseData` or `FrequencyData` record that may
-have gaps, is computed without bias correction on the octave grid, or at
-`m_values`. Each component enters with the variance it has in that
-estimator on a record sampled at ``τ_0`` (see [`powerlaw_sigma`](@ref)).
-That response is exact from ``m = 1``, so every point is fitted, and it
-separates white PM from flicker PM even under ADEV, where both fall close
-to ``τ^{-2}``.
-
-A point is weighted by ``ν/(2σ^4)``, the inverse variance of a
-``χ^2``-distributed estimate, with ``σ^2`` from the model and the EDF ``ν``
-from the point's dominant component and its number of terms. An averaging
-time at which gaps cost terms therefore counts for less.
-
-# From a spectrum
-
-The spectrum is a result of [`psd_y`](@ref), [`psd_x`](@ref) or
-[`ssb_phase_noise`](@ref), or points `f`, `S` such as the phase-noise table
-of a data sheet. A Welch estimate is fitted with the spectrum of a sampled
-record, ``h_α (\\sin(πfτ_0)/(πτ_0))^α``, and points with ``h_α f^α``. Every
-point has the same fractional weight, and a point at ``f = 0`` is left out.
-
-# Keywords
-
-- `deviation=:mhdev`: the estimator fitted, `:adev`, `:mdev`, `:hdev` or
-  `:mhdev`.
-- `alphas=2:-1:-2`: the exponents fitted. The Allan pair takes ``α`` from 2
-  to −2. The Hadamard pair takes it to −4 and is insensitive to linear
-  frequency drift.
-- `quantity=:Sy`: what `S` holds: `:Sy` (1/Hz), `:Sx` (s²/Hz), `:Sphi`
-  (rad²/Hz) or `:L` (dBc/Hz).
-- `f_carrier`: the carrier frequency in Hz, needed for ``S_φ(f)`` and
-  ``ℒ(f)``.
-
-!!! note "Reading the result"
-    A coefficient cannot be negative, so a component the record does not
-    have comes out small and positive, at the expense of its neighbors. In
-    simulation (white PM, white FM and random-walk FM, 65 536 samples) the
-    components present were recovered about 2 % low with a scatter of 2 to
-    3 %, except ``h_{-2}``, which rests on the few longest averaging times
-    and scattered by 20 %. Compare `fit` with `y` before trusting a small
-    coefficient.
-
-[`noise_id_nnls`](@ref) fits the asymptotic power laws of the variance to
-name the noise types present; this fit gives the calibrated ``h_α``.
+`alphas` defaults to `2:-1:-2`. Hadamard and spectral fits also support
+−3 and −4. See [Fitting a model to a record](@ref) for the weighting and
+limits of the fit.
 
 # Examples
 
@@ -235,8 +198,8 @@ function _powerlaw_fit_curve(res::StabilityResult, deviation::Symbol, αs::Vecto
     # The record length each τ's term count stands for: N without gaps, less
     # where gaps cost terms.
     Ns = [_gap_equivalent_n(deviation, mk[k], res.neff[keep[k]]) for k in eachindex(keep)]
-    # χ² weights νₖ/(2σ²ₖ) taken at the model, not the measured σ̂²ₖ, which
-    # would favor the points that happened to come out low.
+    # Inverse χ² variance weights are ν/(2σ⁴). Reweight using the fitted σ²
+    # so a low measured variance does not give its point too much weight.
     halfν = _nnls_edf_weights(deviation, K, v, αs, mk, τ, Ns, τ₀) .* v .^ 2
     h, _ = _nnls_weighted(K, v, halfν ./ v .^ 2)
     for _ in 1:3
@@ -292,49 +255,15 @@ end
     powerlaw_sigma(h, tau; deviation=:adev, tau0) → Vector{Float64}
     powerlaw_sigma(h, τ::Real; deviation=:adev, tau0) → Float64
 
-Deviation ``σ(τ)`` that the power-law model ``S_y(f) = \\sum_α h_α f^α``
-gives in an estimator, for a record sampled at `tau0`.
+Return the deviation of a sampled power-law model. Choose `:adev`,
+`:mdev`, `:hdev`, or `:mhdev` with `deviation`. Pass averaging times
+in seconds, each a positive whole multiple of `tau0`. A scalar time gives
+one deviation.
 
-The model is taken as the spectrum of a sampled record,
-``h_α (\\sin(πfτ_0)/(πτ_0))^α`` up to the Nyquist frequency
-``f_h = 1/(2τ_0)``. That is the spectrum [`noise_gen`](@ref) produces, and
-it is ``h_α f^α`` well below ``f_h``. It is integrated through the transfer
-function of the estimator at ``τ = mτ_0``:
-
-```math
-σ^2(τ) = \\int_0^{f_h} S_y(f)\\,\\lvert H_m(f) \\rvert^2\\,df .
-```
-
-| `deviation` | ``\\lvert H_m(f) \\rvert^2``, with ``θ = πfτ_0`` |
-|:------------|:-------------------------------------------------|
-| `:adev`     | ``2\\sin^4(mθ)/(m^2\\sin^2θ)``                     |
-| `:mdev`     | ``2\\sin^6(mθ)/(m^4\\sin^4θ)``                     |
-| `:hdev`     | ``(8/3)\\sin^6(mθ)/(m^2\\sin^2θ)``                 |
-| `:mhdev`    | ``(8/3)\\sin^8(mθ)/(m^4\\sin^4θ)``                 |
-
-For ADEV at ``m ≫ 1`` this is the usual conversion
-([SP1065 §7.1, Eq. (67)](@cite riley-2008-sp1065);
-[IEEE Std 1139-2022, Eq. (B.4)](@cite ieee1139-2022-definitions)):
-``h_0/(2τ)`` for white FM, ``2\\ln 2\\,h_{-1}`` for flicker FM and
-``(2π^2/3)\\,h_{-2}\\,τ`` for random-walk FM. The white FM term and the
-white PM term, ``3 f_h h_2/(4π^2 τ^2)``, hold at every ``m``. At ``τ_0``
-the sampled record is above the conversion by 44 % in variance on flicker
-FM and 50 % on random-walk FM, and within 1 % from ``16τ_0``. On flicker
-PM it is 19 % above at ``τ_0`` and still 4 % above at ``64τ_0``.
-
-# Arguments
-
-- `h`: a [`PowerLawFit`](@ref), a [`NoiseFit`](@ref), a
-  [`ClockModel`](@ref), or a `Dict` of ``h_α`` keyed by ``α`` or by noise
-  type, as in [`noise_gen`](@ref).
-- `tau`: averaging times in seconds, each a whole multiple of `tau0`; one
-  τ as a number gives one deviation.
-
-# Keywords
-
-- `deviation=:adev`: `:adev`, `:mdev`, `:hdev` or `:mhdev`.
-- `tau0`: the sample interval in seconds. A fit or a clock model carries
-  its own.
+Use a [`PowerLawFit`](@ref), [`NoiseFit`](@ref), [`ClockModel`](@ref), or a
+dictionary of coefficients keyed by exponent or noise label. Supply
+`tau0` in seconds when the model has no sample interval.
+See [Sampled-record transfer functions](@ref) for the integration.
 
 # Examples
 

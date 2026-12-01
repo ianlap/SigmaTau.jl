@@ -1,8 +1,4 @@
-# Mean, endpoint, linear and quadratic detrending of PhaseData / FrequencyData,
-# and the least-squares fit behind the polynomial modes, shared with
-# `drift_fit`, the noise identifier and the CLI's drift removal. Dispatching
-# on the record types lets the bare name `detrend` coexist with
-# `detrend(::Vector)` from other packages.
+# Record detrending and the shared polynomial least-squares fit.
 
 const _DETREND_MODES = (:none, :mean, :endpoint, :linear, :quadratic)
 # Precomputed so error paths do not print a tuple at runtime (keeps juliac --trim happy).

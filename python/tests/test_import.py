@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 import sigmatau as st
-from sigmatau import julia_version, sigmatau_jl_version
+from sigmatau import ensemble, julia_version, sigmatau_jl_version
 
 
 @pytest.mark.parametrize("name", st.__all__, ids=st.__all__)
@@ -16,6 +16,24 @@ def test_public_name_resolves(name):
 def test_all_is_complete():
     # 120 public names, per the packaged contract.
     assert len(st.__all__) == 120
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ClockModel",
+        "HoldoverPrediction",
+        "HoldoverResult",
+        "NoiseFit",
+        "clock_model",
+        "holdover",
+        "noise_fit",
+        "process_noise",
+        "state_transition",
+    ],
+)
+def test_ensemble_exports_resolve_to_public_objects(name):
+    assert getattr(ensemble, name) is getattr(st, name)
 
 
 def test_version_matches_julia_package():

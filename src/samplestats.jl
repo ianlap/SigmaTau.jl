@@ -1,5 +1,4 @@
-# The distribution of a record's samples and their autocorrelation: what
-# Stable32's Statistics, Histogram and Autocorrelation functions show.
+# Sample statistics, histograms and autocorrelation of timing records.
 
 """
     sample_statistics(data::PhaseData) → NamedTuple
@@ -75,44 +74,14 @@ end
     sample_histogram(data::PhaseData; bins) → NamedTuple
     sample_histogram(data::FrequencyData; bins) → NamedTuple
 
-Histogram of a record's samples, the plot of Stable32's Histogram function
-([Stable32 User Manual](@cite hamilton-2008-stable32-manual)), with what the
-normal curve drawn over it needs. A distribution far from normal, two peaks
-for instance, points to a problem with the record
-([SP1065 §5.17](@cite riley-2008-sp1065)).
+Return equal-width bin `edges` and `counts`, plus the count `n`, `mean`
+and sample `std` of the finite readings. The edges, mean and standard
+deviation are in seconds for phase or fractional frequency for frequency
+data. At least two finite readings are required.
 
-The bins have equal widths and span the samples measured. By default their
-width follows Scott's rule,
-
-```math
-h = 3.49\\, s\\, n^{-1/3},
-```
-
-which minimizes the integrated mean squared error of the histogram of a
-normal sample of ``n`` values with standard deviation ``s``
-([Scott (1979)](@cite scott-1979-histograms)), with at most 1000 bins.
-
-The normal curve with the mean and standard deviation of the samples gives
-the expected count in a bin of width ``h`` centered on ``v``:
-
-```math
-c(v) = \\frac{n h}{s \\sqrt{2π}} \\exp\\left(-\\frac{(v - \\bar{v})^2}{2 s^2}\\right).
-```
-
-# Keywords
-
-- `bins`: number of bins; Scott's rule by default.
-
-# Returns
-
-A named tuple:
-
-- `edges`: the `bins + 1` bin edges, rising. A record whose samples are all
-  equal has one bin, of zero width.
-- `counts`: samples in each bin. A bin holds its lower edge, and the last
-  one also its upper edge.
-- `n`, `mean`, `std`: number of samples measured, their mean and standard
-  deviation, as [`sample_statistics`](@ref) gives them.
+Use `bins` to set the count. By default Scott's rule chooses up to 1000
+bins. A constant record has one zero-width bin. Bins include their lower
+edge, and the last includes its upper edge. See [Histogram binning](@ref).
 
 # Examples
 
@@ -165,46 +134,15 @@ end
     acf(data::PhaseData; m=1, lags) → NamedTuple
     acf(data::FrequencyData; m=1, lags) → NamedTuple
 
-Autocorrelation of a record at averaging factor ``m``, the plot of
-Stable32's Autocorrelation function
-([Stable32 User Manual](@cite hamilton-2008-stable32-manual)), estimated as
+Return sample `lag` and dimensionless autocorrelation `r`, from lag 0
+through `lags`. The result also gives `m`, averaging time `tau` in
+seconds, series length `n`, lag-1 noise exponent `alpha` and noise label.
 
-```math
-r_k = \\frac{\\sum_{t=1}^{N-k} (z_t - \\bar{z})(z_{t+k} - \\bar{z})}
-           {\\sum_{t=1}^{N} (z_t - \\bar{z})^2}, \\qquad k = 0, 1, …, K
-```
-
-([SP1065 §5.5.3, Eq. (47)](@cite riley-2008-sp1065)). The series ``z_t``
-is the phase taken every ``m`` samples, or the frequency averaged over
-``m`` samples without overlap: the series that the lag-1 noise
-identification reads ([SP1065 §5.5.5](@cite riley-2008-sp1065)). White
-frequency noise has ``r_k ≈ 0`` beyond lag 0, white phase noise read as
-frequency has ``r_1 ≈ -1/2``, and the divergent noises stay near 1 over
-many lags; a periodic component shows as an oscillation.
-
-# Keywords
-
-- `m=1`: averaging factor, ``τ = m τ_0``.
-- `lags`: the largest lag ``K``, from 0 to ``N - 1``; by default
-  ``N ÷ 2``, half the series, as Stable32 computes them.
-
-# Returns
-
-A named tuple:
-
-- `lag`, `r`: the lags ``0, …, K`` and ``r_k``.
-- `m`, `tau`, `n`: averaging factor, ``τ`` in seconds and ``N``, the
-  number of points in the series.
-- `alpha`: the lag-1 estimate of the power-law exponent ``α``, a real
-  number that falls between two noise types for a mix of them
-  ([Riley and Greenhall (2004)](@cite riley-2004-lag1-acf)). It is read as
-  [`identify_noise`](@ref) reads it: on the phase without its quadratic
-  drift, differenced until stationary. `NaN` when the phase holds fewer
-  than ``30 m`` samples, where [`identify_noise`](@ref) stops using it.
-- `noise`: the label [`identify_noise`](@ref) gives at ``m``.
-
-A record with `NaN` gaps throws an error: fill them with
-[`fillgaps`](@ref) first.
+Take every `m`th phase reading or nonoverlapping means of `m` frequency
+readings. The series must have at least three points and vary. NaN gaps
+are rejected. The default largest lag is `n ÷ 2`, and the maximum is
+`n - 1`. `alpha` is NaN when fewer than `30m` phase samples are available. See
+[Interpreting autocorrelation](@ref).
 
 # Examples
 
@@ -245,7 +183,7 @@ function _acf(x::Vector{Float64}, z::Vector{Float64}, m::Integer, lags::Integer,
     @inbounds for t in 1:N
         pad[t] = z[t] - zbar
     end
-    c = irfft(abs2.(rfft(pad)), L)
+    c = irfft(abs2.(rfft(pad)), L)  # Lagged products before normalization by c[1].
     c[1] > 0 || throw(ArgumentError("acf: the series is constant"))
     alpha = length(x) ÷ m >= NEFF_RELIABLE ?
         _noise_id_lag1acf(_preprocess(x), Int(m), 0, 2; detrend=true)[1] : NaN

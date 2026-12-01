@@ -1,7 +1,4 @@
-# `save` and `load`: one writer and one reader for records, results and
-# suites. A record is written as commented two-column text, which
-# `read_phase` and `read_frequency` read back without keywords; results and
-# suites are written as tab-separated tables (io/results.jl).
+# Read and write the text formats for records, results and suites.
 
 """
     save(path, data::PhaseData) → path
@@ -9,50 +6,11 @@
     save(path, r::StabilityResult) → path
     save(path, s::StabilitySuite; source_file="") → path
 
-Write a record, a result or a suite to a text file and return `path`.
-[`load`](@ref) reads the file back.
-
-# Records
-
-A `PhaseData` or `FrequencyData` record is written as two columns, the
-sample time ``(i-1)τ_0`` in seconds and the sample, after a comment header:
-
-```
-# SigmaTau phase data
-# source: user
-# tau0: 1.0
-0.0     -1.7881e-10
-1.0     2.1406e-10
-…
-```
-
-The columns are separated by a comma when `path` ends in `.csv`, and by a
-tab otherwise. `source` is `"user"` for a record made from a vector, and
-the path of the file for a record that was read. A record that knows the
-UTC time of its first sample writes it as well, as
-`# start: 2026-11-08T21:41:03Z`.
-
-[`read_phase`](@ref) and [`read_frequency`](@ref) skip the header, take
-``τ_0`` and the start time from it, and return the record as it was saved.
-Any other program can read the file as a two-column table.
-
-# Results
-
-A `StabilityResult` is written as a tab-separated table with one row for
-each ``τ`` and the columns `tau`, `dev`, `noise_type`, `ci_lower`,
-`ci_upper`, `edf` and `neff`. Comment lines before it give the format
-version, the estimator, ``τ_0``, the number of samples, the confidence
-level and whether the result has intervals. Without intervals, the
-interval and EDF columns hold `NaN`.
-
-A `StabilitySuite` is written as one such table for each result, after a
-header with the package version, the time of writing, `source_file`, the
-kind of data, ``τ_0``, the number of samples, the confidence level, the
-``τ`` grid and the estimators.
-
-!!! note "FileIO.jl"
-    FileIO.jl exports `save` and `load` as well. With both packages loaded,
-    write `SigmaTau.save(path, data)` and `SigmaTau.load(path)`.
+Write a record, result or suite to a text file and return `path`.
+[`load`](@ref) reads each form back. Records use seconds and sample
+values in two columns, with commas for `.csv` and tabs otherwise.
+Results and suites use tab-separated tables. A suite can include a
+`source_file` label. See [Saved Records](@ref) and [Saved Results](@ref).
 
 # Examples
 

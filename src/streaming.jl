@@ -1,16 +1,4 @@
-# Stability estimators updated one sample at a time.
-#
-# Dobrogowski and Kasznia (2007) keep, for each averaging factor, a running
-# sum of squared second differences for ADEV (their Eqs. (6) to (9)) and,
-# for TDEV, an inner sum of m second differences that slides by one sample,
-# with a running sum of its squares (Eqs. (10) to (14)). A new sample costs
-# O(1) per averaging factor. The same scheme is applied here to third
-# differences for HDEV and MHDEV, whose inner sum slides by a fourth
-# difference.
-#
-# After any number of samples, `snapshot(acc).dev` equals `_adev_core`,
-# `_mdev_core`, `_hdev_core` or `_mhdev_core` on the samples so far, with
-# the same terms and normalization (test/stab/streaming.jl).
+# Rolling stability sums that match the batch estimators on the samples so far.
 
 # Samples behind the newest that each update reads, in units of m: the
 # second difference of ADEV reaches x[t−2m], the third difference of HDEV
@@ -21,31 +9,15 @@ const _STREAMING_LAG = Dict{Symbol,Int}(:adev => 2, :mdev => 3, :hdev => 3, :mhd
 """
     StreamingStability(dev, tau0, m_values)
 
-Accumulator that updates ADEV, MDEV, HDEV or MHDEV as phase samples
-arrive, without keeping the record. Feed it with `push!` or `append!` and
-read the estimate at any moment with [`snapshot`](@ref).
+Update ADEV, MDEV, HDEV or MHDEV as finite phase samples arrive.
+Pass an estimator symbol, `tau0` in seconds and averaging factors `m_values`.
+Use `push!` or `append!` to add samples and [`snapshot`](@ref) to read the
+same estimate as a batch calculation on the samples so far.
 
-After any number of samples the deviation equals that of [`adev`](@ref),
-[`mdev`](@ref), [`hdev`](@ref) or [`mhdev`](@ref) on the samples so far.
-
-The running sums are those of
-[Dobrogowski and Kasznia (2007), Eqs. (6) to (14)](@cite dobrogowski-2007-realtime-adev),
-who give them for ADEV and TDEV. The same scheme is applied here to the
-third differences of HDEV and MHDEV. A sample costs a fixed number of
-operations per averaging factor, and the accumulator holds the last
-``k\\max(m) + 1`` samples, with ``k = 2`` for ADEV, 3 for MDEV and HDEV and
-4 for MHDEV. The total and Thêo estimators read the whole record at every
-averaging time and cannot be accumulated this way.
-
-# Arguments
-
-- `dev`: `:adev`, `:mdev`, `:hdev` or `:mhdev`.
-- `tau0`: sample interval in seconds.
-- `m_values`: averaging factors ``m``, with ``τ = mτ_0``.
-
-Every sample must be finite. The estimators leave out the terms that a
-missing sample enters. A running sum cannot, so `push!` and `append!`
-refuse a sample that is not finite with an error.
+An update costs O(1) per factor and stores the last `k * maximum(m_values) + 1` samples,
+where `k` is 2 for ADEV, 3 for MDEV and HDEV, and 4 for MHDEV.
+The running sums follow
+[Dobrogowski and Kasznia (2007), Eqs. (6)–(14)](@cite dobrogowski-2007-realtime-adev).
 
 # Examples
 

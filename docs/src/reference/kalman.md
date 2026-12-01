@@ -35,8 +35,9 @@ kf.x[end, 1:2]                  # phase (s) and frequency at the last sample
 
 Each row of `kf.x` is the state at one sample, and `kf.P[:, :, k]` is its
 covariance at sample ``k``. A `NaN` sample is a gap, which the filter
-predicts across without an update. The filter needs no starting values: it
-takes them from a line through the first readings.
+predicts across without an update. By default the filter fits a line to
+the first 16 finite readings, or fewer if necessary. With a drift state it
+fits a parabola.
 
 [`kalman_smooth`](@ref) runs back over the result, so that every estimate
 uses the readings after it as well as those before. That suits a record
@@ -47,6 +48,33 @@ time can know.
 ks = kalman_smooth(kf)
 # 1σ of the phase at sample 8000, smoothed over filtered
 sqrt(ks.P[1, 1, 8000] / kf.P[1, 1, 8000])
+```
+
+## Kalman recursion
+
+Each sample is a reading ``z_k = h^{\mathsf T} X_k + v_k`` of the state
+``X_k`` of [`ClockModel`](@ref): the phase, plus the Markov phase states of
+a model with flicker PM, plus white noise ``v_k`` of variance ``R``. From
+one sample to the next the state moves by ``Φ``
+([`state_transition`](@ref)) and gathers noise of covariance ``Q``
+([`process_noise`](@ref)). The filter is the standard recursion
+([Särkkä and Svensson (2023), Theorem 6.6](@cite sarkka-2023-bayesian-filtering)):
+
+```math
+\begin{aligned}
+X^-_k &= Φ X_{k-1}, & P^-_k &= Φ P_{k-1} Φ^{\mathsf T} + Q, \\
+ν_k &= z_k - h^{\mathsf T} X^-_k, & S_k &= h^{\mathsf T} P^-_k h + R, \\
+K_k &= P^-_k h / S_k, & X_k &= X^-_k + K_k ν_k .
+\end{aligned}
+```
+
+The covariance is updated in the Joseph form
+([Stein (2003), Eq. (5.8)](@cite stein-2003-demystified)), which stays
+symmetric and positive semidefinite under round-off:
+
+```math
+P_k = (I - K_k h^{\mathsf T})\, P^-_k\, (I - K_k h^{\mathsf T})^{\mathsf T}
+      + R\, K_k K_k^{\mathsf T} .
 ```
 
 ## Testing the model

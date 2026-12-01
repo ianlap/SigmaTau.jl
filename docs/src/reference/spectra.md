@@ -17,6 +17,57 @@ ssb_phase_noise
 integrated_jitter
 ```
 
+### Welch normalization
+
+The estimate is the one-sided PSD of fractional frequency
+([IEEE Std 1139-2022, Eq. (A.8)](@cite ieee1139-2022-definitions)).
+The record is cut into ``K`` overlapping segments of ``L`` samples. Each
+segment has its mean removed and is multiplied by the taper ``w``, and the
+squared magnitudes of the segments' discrete Fourier transforms ``Y^{(j)}``
+are averaged:
+
+```math
+\hat S_y(f_k) = \frac{2τ_0}{K \sum_{i=1}^{L} w_i^2} \sum_{j=1}^{K} \left| Y^{(j)}_k \right|^2,
+\qquad f_k = \frac{k}{Lτ_0}, \quad k = 0, \ldots, \lfloor L/2 \rfloor .
+```
+
+The factor 2 folds the negative frequencies into the one-sided density. It
+is left out at ``f = 0`` and, for even ``L``, at the Nyquist frequency
+``1/(2τ_0)``. With this scaling the density summed over the bins, times the
+bin width ``1/(Lτ_0)``, approximates the variance of ``y``.
+
+The mean removed from a segment is the one weighted by the taper,
+``\sum_i w_i y_i / \sum_i w_i``. The estimate is then zero at ``f = 0``,
+and a frequency offset leaves no trace in it. Segments and scaling are
+those of `scipy.signal.welch` with `scaling="density"`, whose
+`detrend="constant"` removes the plain mean instead. With the Hann and
+Hamming tapers the two estimates differ at ``f = 0`` and in the first bin,
+``1/(Lτ_0)``, and are equal from the second bin on, where the validation
+suite compares them.
+
+!!! note "Lowest bins, tapers and drift"
+    The taper spreads each frequency over its neighbors, and the first bin
+    shares the main lobe of the taper with the mean that was removed. In
+    simulation with the Hann taper it reads between 0.56 times the spectrum,
+    on flicker FM, and 1.08 times, on white PM, at any segment length, and
+    should not be read. From the second bin on, the expected value of the
+    Hann estimate is the spectrum itself on flicker PM and white FM. It is
+    8 % high at the second bin and 4 % at the third on white PM, 11 % and
+    4 % on flicker FM, and on random-walk FM 48 %, 15 % and 7 % high at the
+    second to fourth bins and within 2 % from the eighth.
+
+    The side lobes of the Hamming and rectangular tapers fall slowly, and
+    they carry the top of a PM spectrum down into the lowest bins, the more
+    so the longer the segment. With ``L = 1024`` on white PM the Hamming
+    estimate is 28 % high at the second bin and 7 % at the fourth, and the
+    rectangular one is high by 20 % or more up to the 16th bin. The
+    rectangular taper is also a factor of 2 high at every bin on
+    random-walk FM.
+
+    A linear frequency drift is not removed, and it raises the lowest
+    bins. Take it out first with [`detrend`](@ref): `method=:quadratic` for
+    a phase record, `:linear` for a frequency record.
+
 ## Deviation of a measured spectrum
 
 [`spectrum_sigma`](@ref) converts a table of ``ℒ(f)``, ``S_φ(f)``,

@@ -1,8 +1,4 @@
-# Two-channel (cross) estimators: two simultaneous measurements of one
-# device, each against its own reference or through its own channel. The
-# cross-spectrum and the cross Allan variance keep what the channels share,
-# the device, and average away what they do not, each reference and each
-# channel's own noise, down to a floor set by the number of averages.
+# Cross spectra and Allan variance from two simultaneous measurements of one device.
 
 """
     CrossSpectralResult

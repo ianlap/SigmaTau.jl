@@ -1,6 +1,4 @@
-# Readers for files of phase or frequency samples in numeric columns, with
-# optional scaling, detrending and gap filling, and the time grid that puts
-# timestamped samples in place.
+# Read numeric phase or frequency columns and align timestamps to a sample grid.
 
 # The delimiter of a file whose first data line is `buf[r]`: tab for a `.tsv`
 # whose line holds one, else a comma when the line holds one, else runs of
@@ -382,62 +380,8 @@ The file is read line by line and only the two columns are kept, so the
 memory used is that of the samples. [`read_data`](@ref) reads instrument
 files and tables with named columns.
 
-# Header
-
-Lines that begin with `#` at the head of the file are skipped, and three of
-them are read:
-
-- `# tau0: 10.0` gives the sample interval in seconds;
-- `# start: 2026-11-08T21:41:03Z` gives the UTC time of the first sample
-  ([`start_time`](@ref));
-- `# data interval 1.0 s`, or `# sample interval: 1.0 s`, gives the sample
-  interval when no `# tau0:` line does.
-
-[`save`](@ref) writes the first two, so a saved record is read back without
-keywords. A Stable32 export begins with lines of text closed by
-`# Header End`. They are skipped, and their `Tau:` line gives the sample
-interval. Blank lines and lines that begin with `#` are skipped throughout
-the file.
-
-# Time column
-
-The sample interval is the keyword `tau0`, else that of the header, else
-the step of the time column. An error is thrown when the file gives none
-and the keyword is absent.
-
-The time column also places the samples. Its steps are fitted to an even
-grid, and a reading that is missing from the file leaves a `NaN` sample in
-its place (see [Timestamps and gaps](@ref)). A file with no reading missing
-is read as written.
-
-The grid step starts from the mean of the steps shorter than 1.5 times the
-shortest. It is rounded to the fewest significant figures, at most six, for
-which two conditions hold: the rounded step differs from the least-squares
-step of the timestamps by no more than the uncertainty of that step, which
-their scatter about the fit sets, nor by more than 1 %, and every timestamp
-lies within a quarter step of its place. When no rounding passes, the step
-is the span of the timestamps over the number of steps. Timestamps that
-jitter, or that are rounded to a coarse resolution, therefore give a round
-``τ_0``, and exact timestamps keep their own step whatever the length of
-the record.
-
-A column that is no time axis leaves the samples in file order: one that
-does not increase from line to line, or whose steps are not whole multiples
-of one step to within a quarter of it. ``τ_0`` is then the median step,
-which must be positive, unless the keyword or the header gives it.
-
-The time column takes its unit from its name, as in [`read_data`](@ref),
-when the last line that `header` skips holds one name for each column. A
-name that contains `mjd` makes it MJD, at any step, and a unit of time
-in the name, as in `time (ms)`, sets that unit. Otherwise the column is
-read as MJD when its values lie between 30000 and 90000, its median step
-is under 0.05 d, it has digits past the fourth decimal, and its name, if
-any, contains neither a unit of time, `sec` nor `elapsed`. An MJD column is
-converted to seconds and gives the record its [`start_time`](@ref).
-Unnamed MJD values at longer steps are read as seconds, so that daily data
-need a line of names or `tau0=86400`. Unnamed timestamps in seconds that
-meet the three conditions are taken for MJD: pass `tau0` for them, and
-disregard the start time.
+See [Plain-file header](@ref) and [Plain-file time column](@ref)
+for inferred metadata and the grid rules.
 
 # Keywords
 

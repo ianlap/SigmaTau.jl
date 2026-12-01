@@ -60,6 +60,7 @@ function _kalman_start(z::Vector{Float64}, τ₀::Float64, n::Int)
     C = s² .* inv(A' * A)
     # Carry the estimate at t[1] back to sample 1 with zero added noise.
     Φ = [j >= i ? (-(k[1] - 1) * τ₀)^(j - i) / factorial(j - i) : 0.0 for i in 1:n, j in 1:n]
+    # Widen the fit covariance tenfold before using it as the filter's prior.
     return Φ * c, 10 .* (Φ * C * Φ')
 end
 
@@ -99,38 +100,12 @@ end
 
 Kalman filter of clock model `m` over a phase record.
 
-Each sample is a reading ``z_k = h^{\\mathsf T} X_k + v_k`` of the state
-``X_k`` of [`ClockModel`](@ref): the phase, plus the Markov phase states of
-a model with flicker PM, plus white noise ``v_k`` of variance ``R``. From
-one sample to the next the state moves by ``Φ``
-([`state_transition`](@ref)) and gathers noise of covariance ``Q``
-([`process_noise`](@ref)). The filter is the standard recursion
-([Särkkä and Svensson (2023), Theorem 6.6](@cite sarkka-2023-bayesian-filtering)):
-
-```math
-\\begin{aligned}
-X^-_k &= Φ X_{k-1}, & P^-_k &= Φ P_{k-1} Φ^{\\mathsf T} + Q, \\\\
-ν_k &= z_k - h^{\\mathsf T} X^-_k, & S_k &= h^{\\mathsf T} P^-_k h + R, \\\\
-K_k &= P^-_k h / S_k, & X_k &= X^-_k + K_k ν_k .
-\\end{aligned}
-```
-
-The covariance is updated in the Joseph form
-([Stein (2003), Eq. (5.8)](@cite stein-2003-demystified)), which stays
-symmetric and positive semidefinite under round-off:
-
-```math
-P_k = (I - K_k h^{\\mathsf T})\\, P^-_k\\, (I - K_k h^{\\mathsf T})^{\\mathsf T}
-      + R\\, K_k K_k^{\\mathsf T} .
-```
+See [Kalman recursion](@ref) for the state and covariance updates.
 
 A `NaN` sample is a gap: the state is predicted across it without an
 update.
 
-The filter needs no prior from the caller. It starts from a least-squares
-line through the first 16 readings (a parabola for a model with drift),
-with the covariance of that fit multiplied by ten, and with the Markov
-states at zero with their stationary variances.
+Omit the prior to start from a fit to the first finite readings.
 
 Pass the result to [`kalman_smooth`](@ref), [`holdover_error`](@ref),
 [`innovation_check`](@ref) or [`prediction_error`](@ref).
@@ -191,6 +166,7 @@ function kalman_filter(data::PhaseData, m::ClockModel;
             ν[k] = z[k] - h' * x̂
             K = Ph ./ S[k]
             x̂ = x̂ .+ K .* ν[k]
+            # The Joseph form guards positive semidefiniteness against round-off.
             IKH = Matrix{Float64}(I, n, n) .- K * h'
             P = IKH * P * IKH' .+ R .* (K * K')
             P = (P + P') ./ 2

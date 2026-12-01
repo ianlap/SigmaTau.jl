@@ -83,6 +83,37 @@ A loop of two gains is stable for ``g_P > 0``, ``g_D > 0`` and
 ``τ g_P + 2 g_D < 4``
 ([Matsakis (2019), Eq. (3.17) and the text after Eq. (3.18)](@cite matsakis-2019-steering)).
 
+### Pole-placement equations
+
+With a time constant `T` the loop is critically damped: its poles sit
+together at ``r = e^{-τ/T}``, with τ the interval between steers, and a
+disturbance dies away as ``e^{-t/T}`` without ringing. The gains are those
+of [Matsakis (2019), Eqs. (3.10)–(3.11)](@cite matsakis-2019-steering),
+
+```math
+g_P = (1 - r)^2/τ, \qquad g_D = 1 - r^2 ,
+```
+
+and with `integral = true`, all three poles at ``r``, those of
+[Matsakis (2020), Eqs. (3.15)–(3.17)](@cite matsakis-2020-pid),
+
+```math
+g_I = (1 - r)^3/τ, \qquad g_P = (1 - 3r^2 + 2r^3)/τ, \qquad g_D = 1 - r^3 .
+```
+
+`poles` places them anywhere instead: two poles for phase and frequency
+gains, three with an integral gain. With ``w_i = 1 - z_i`` for each pole
+``z_i``, the gains are ``τ g_P = w_1 w_2`` and ``g_D = w_1 + w_2 - w_1 w_2``
+for two poles, and for three
+
+```math
+τ g_I = w_1 w_2 w_3, \qquad τ g_P = e_2 - 2 w_1 w_2 w_3, \qquad
+g_D = e_1 - e_2 + w_1 w_2 w_3 ,
+```
+
+with ``e_1 = \sum w_i`` and ``e_2 = \sum_{i<j} w_i w_j``. These follow from
+the characteristic polynomial given under [`steering_poles`](@ref).
+
 ### Gains from a cost
 
 Pole placement fixes how the loop answers a disturbance and leaves the
@@ -114,6 +145,37 @@ variances that result. A heavier steer weight is a slower loop.
 [`lqg_gains`](@ref) reproduces the three designs printed in
 [Koppang and Leland (1999), §IV](@cite koppang-1999-lqg-masers), each gain
 within 3 parts in ``10^4`` of the printed figure.
+
+#### LQG cost and gains
+
+Gains of the steering loop that minimizes a quadratic cost: the linear
+quadratic Gaussian (LQG) design of
+[Koppang and Leland (1999), §III](@cite koppang-1999-lqg-masers).
+
+The cost is the sum over the steers of
+
+```math
+W_p\,p^2 + W_f\,f^2 + W_u\,u^2 ,
+```
+
+with ``p`` and ``f`` the phase and frequency of the clock against its
+reference and ``u`` the steer. The gains are
+``G = (B^T K B + W_u)^{-1} B^T K Φ``, with ``K`` the solution of the Riccati
+equation
+
+```math
+K = Φ^T K Φ + W_Q - Φ^T K B\,(B^T K B + W_u)^{-1} B^T K Φ, \qquad
+W_Q = \begin{pmatrix} W_p & 0 \\ 0 & W_f \end{pmatrix},
+```
+
+and ``Φ`` and ``B`` those of the loop at the interval τ between steers.
+They do not depend on the noise of the clock or of the readings, and only
+the ratios ``W_p τ^2/W_u`` and ``W_f/W_u`` matter
+([Matsakis (2019), §1](@cite matsakis-2019-steering)). A small steer weight
+gives ``g_P = 1/τ`` and ``g_D = 1``, which takes out the whole estimated
+error in one steer; a large one gives a slow loop. The design has no
+integral gain: the cost is least without one
+([Matsakis (2020), §III](@cite matsakis-2020-pid)).
 
 ### The integral gain
 

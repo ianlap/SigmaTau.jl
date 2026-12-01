@@ -3,56 +3,17 @@
 """
     calculate_edf(method, devs, noises, m_values, taus, N, T) → Vector{Float64}
 
-Equivalent degrees of freedom (EDF) of a variance estimate at each averaging
-factor: the ``ν`` of the χ² distribution behind
-[`confidence_intervals`](@ref). The estimators call it for the interval
-they report.
+Return the χ² equivalent degrees of freedom at each averaging factor.
 
 # Arguments
 
-- `method`: the estimator, one of the symbols below. Any other gives `NaN`.
+- `method`: the estimator, one of the symbols in [EDF by estimator](@ref). Any other gives `NaN`.
 - `devs`: the deviations. Only their number is used.
 - `noises`: the noise type at each point (`:WPM`, `:FPM`, `:WFM`, `:FFM`,
   `:RWFM`, `:FWFM` or `:RRFM`). Any other label counts as white FM.
 - `m_values`, `taus`: the averaging factor and averaging time of each point.
 - `N`, `T`: the number of phase samples and the record duration
   ``(N - 1)τ_0``.
-
-# Models
-
-- `:adev`, `:mdev`, `:hdev`, `:mhdev`: the full version of the algorithm of
-  [Greenhall and Riley (2003), §3.6](@cite greenhall-2003-edf-stability),
-  for the overlapping estimator. The result is `NaN` where the variance
-  does not converge for the noise type (flicker-walk and random-run FM with
-  `:adev` and `:mdev`).
-- `:totdev`: ``b\\,T/τ - c`` on white, flicker and random-walk FM
-  ([Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar), with
-  the coefficients as rounded in
-  [SP1065 Table 7](@cite riley-2008-sp1065)). On white and flicker PM, the
-  model of [Total estimators on PM noise](@ref). At ``m = 1``, the EDF of
-  `:adev`.
-- `:mtotdev`: ``(T/τ)/(b_0 + b_1τ/T)`` from ``τ = 16τ_0``
-  ([Howe and Peppler (2001), Table 2](@cite howe-2001-total-estimators)),
-  and the EDF of `:mdev` below it. SP1065 Table 8 gives a different
-  approximation, which is not used.
-- `:htotdev`: the same form on white FM to random-run FM, with the
-  coefficients of
-  [Howe et al. (2005), Eq. (7) and Table I](@cite howe-2005-tothvar). The
-  paper states it for ``τ ≥ 16τ_0``; it is applied here from ``m = 2``. On
-  white and flicker PM, the model of [Total estimators on PM noise](@ref).
-  At ``m = 1``, the EDF of `:hdev`.
-- `:mhtotdev`: the model of [MHTOTDEV bias and EDF](@ref), and the EDF of
-  `:mhdev` at ``m = 1``.
-- `:theo1`: the empirical formulas of
-  [SP1065 §5.2.15, Table 3](@cite riley-2008-sp1065), for white PM to
-  random-walk FM, not taken below 1.
-- `:theobr`: Thêo1 with the bias removed, as [`theo1`](@ref) returns it by
-  default. On white, flicker and random-walk FM the EDF of `:theo1` is
-  reduced for the scatter of the bias ratio, which is estimated from the
-  same record (see [`theo1`](@ref)); on PM it is that of `:theo1`.
-- `:pdev`: the approximation of
-  [Vernotte et al. (2021), Eqs. (16), (18) and (22) to (24)](@cite vernotte-2021-pvar-noninteger),
-  for white PM to random-walk FM, and the EDF of `:adev` at ``m = 1``.
 """
 function calculate_edf(method::Symbol, devs::Vector{Float64}, noises::Vector{Symbol}, m_values::Vector{Int}, taus::Vector{Float64}, N::Int, T::Float64)
     _check_m(:calculate_edf, m_values)
@@ -595,57 +556,15 @@ end
 """
     bias_correction(noises, var_type, m_values, N; published=false) → Vector{Float64}
 
-Bias factor ``B = E[\\text{total variance}]/E[\\text{parent variance}]`` of a
-total estimator at each averaging factor, for a record of `N` phase samples.
-The estimators divide a total deviation by ``\\sqrt{B}``, so ``B < 1`` means
-that the uncorrected deviation reads low. `noises` gives the noise type at
-each entry of `m_values`; a label outside the seven power-law names counts
-as white FM. Below, ``s = τ/T = m/(N-1)``.
+Return the expected total variance divided by its parent variance,
+one factor per averaging factor for `N` phase samples. Divide the
+measured deviation by the square root of this factor to correct it.
 
-- `var_type = :totvar` (total variance against Allan variance):
-  ``B = 1 - a\\,s`` with ``a = 1/(3\\ln 2)`` for flicker FM and ``a = 3/4``
-  for random-walk FM
-  ([Greenhall et al. (1999), Eq. (25) and Table I](@cite greenhall-1999-totvar);
-  [SP1065 §5.11, Eq. (52)](@cite riley-2008-sp1065)), and ``B = 1`` for
-  white FM. On PM noise the estimator reads high:
-  ``B = 1 + (8/3)⌊m/2⌋/(N-2)`` for white PM, which is exact, and
-  ``B = 1 + (0.593 + 0.068\\ln m)\\,s`` for flicker PM.
-- `:mtot` (modified total against modified Allan): ``B = 0.995``, 0.851,
-  0.771, 0.717 and 0.679 for white PM, flicker PM, white FM, flicker FM and
-  random-walk FM, independent of ``τ`` from ``τ = 16τ_0``
-  ([Howe and Peppler (2001), Table 2](@cite howe-2001-total-estimators),
-  which lists ``a = B - 1``). At ``m = 2, …, 15`` the exact expectation at
-  that ``m`` is used, up to 6 % from the published value, and ``B = 1/2``
-  at ``m = 1``, exactly.
-- `:htot` (Hadamard total against Hadamard): the same five values for white
-  FM to random-run FM
-  ([Howe et al. (2005), Table I](@cite howe-2005-tothvar)), with the same
-  values below ``m = 16``. On PM noise the estimator reads high:
-  ``B = 1.384 - 0.28/m`` (even ``m``) or ``1.370 - 0.82/m`` (odd ``m``) for
-  white PM, and ``(5.15 + 1.44\\ln m)/(4.75 + \\ln m)`` less ``0.11/m``
-  (even) or ``0.40/m`` (odd) for flicker PM. ``B = 1`` at ``m = 1``, where
-  the estimate is the Hadamard deviation.
-- `:mhtot` (modified Hadamard total against modified Hadamard):
-  ``B = 0.900``, 0.822, 0.792, 0.783, 0.787, 0.800 and 0.820 for white PM
-  to random-run FM from ``m = 16``, the exact value at each
-  ``m = 2, …, 15``, and 124/225 at ``m = 1``.
-
-A noise type not listed for a `var_type`, or any other `var_type`, gives
-``B = 1``.
-
-The PM values of `:totvar` and `:htot`, the values of `:mtot` and `:htot`
-below ``m = 16`` and all of `:mhtot` have no published source: they are the
-expectation of each statistic, computed in this package (see
-[Total estimators on PM noise](@ref) and [MHTOTDEV bias and EDF](@ref)).
-`published=true` leaves them out. It gives ``B = 1`` on PM for `:totvar` and
-`:htot`, and the published value of `:mtot` and `:htot` at every ``m > 1``.
-`:mhtot` is unchanged.
-
-!!! note "SP1065 Table 11"
-    [SP1065 §5.12](@cite riley-2008-sp1065) lists modified total bias
-    factors of 1.06 to 1.31 and describes them as the ratio of the expected
-    modified total variance to the modified Allan variance. The estimator
-    reads low, so that ratio is below 1, and those values are not used.
+Use `:totvar`, `:mtot`, `:htot` or `:mhtot` and one noise label per
+factor. Unknown labels are treated as white FM. An unsupported estimator
+or inapplicable factor gives 1. `published=true` selects the published
+conventions for the first three, with no change to `:mhtot`.
+See [Total-estimator bias factors](@ref) for formulas and exceptions.
 """
 function bias_correction(noises::Vector{Symbol}, var_type::Symbol, m_values::Vector{Int}, N::Int; published::Bool=false)
     _check_m(:bias_correction, m_values)

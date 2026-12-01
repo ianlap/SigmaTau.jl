@@ -103,6 +103,25 @@ from a measured deviation or spectrum to the ``h_α``.
     integral gives ``4π^2τ^2``, as in the table above and in Table B.2 of
     the IEEE standard.
 
+### Sampled-record transfer functions
+
+The model is taken as the spectrum of a sampled record,
+``h_α (\sin(πfτ_0)/(πτ_0))^α`` up to the Nyquist frequency
+``f_h = 1/(2τ_0)``. That is the spectrum [`noise_gen`](@ref) produces, and
+it is ``h_α f^α`` well below ``f_h``. It is integrated through the transfer
+function of the estimator at ``τ = mτ_0``:
+
+```math
+σ^2(τ) = \int_0^{f_h} S_y(f)\,\lvert H_m(f) \rvert^2\,df .
+```
+
+| `deviation` | ``\lvert H_m(f) \rvert^2``, with ``θ = πfτ_0`` |
+|:------------|:-------------------------------------------------|
+| `:adev`     | ``2\sin^4(mθ)/(m^2\sin^2θ)``                     |
+| `:mdev`     | ``2\sin^6(mθ)/(m^4\sin^4θ)``                     |
+| `:hdev`     | ``(8/3)\sin^6(mθ)/(m^2\sin^2θ)``                 |
+| `:mhdev`    | ``(8/3)\sin^8(mθ)/(m^4\sin^4θ)``                 |
+
 ## A measured spectrum
 
 A spectrum that is not a sum of power laws, such as the ``ℒ(f)`` curve of
@@ -244,6 +263,34 @@ time, for a record whose curve a blind fit reads badly.
 f = powerlaw_fit(p; alphas = [0, -2])
 ```
 
-The coefficients cannot be negative, so a noise type the record does not
-contain comes out small and positive. Compare `f.fit` with `f.y` before
-relying on a small coefficient.
+### Fitting a deviation curve
+
+The deviation of `data`, a `PhaseData` or `FrequencyData` record that may
+have gaps, is computed without bias correction on the octave grid, or at
+`m_values`. Each component enters with the variance it has in that
+estimator on a record sampled at ``τ_0`` (see [`powerlaw_sigma`](@ref)).
+That response is exact from ``m = 1``, so every point is fitted, and it
+separates white PM from flicker PM even under ADEV, where both fall close
+to ``τ^{-2}``.
+
+A point is weighted by ``ν/(2σ^4)``, the inverse variance of a
+``χ^2``-distributed estimate, with ``σ^2`` from the model and the EDF ``ν``
+from the point's dominant component and its number of terms. An averaging
+time at which gaps cost terms therefore counts for less.
+
+### Fitting a spectrum
+
+The spectrum is a result of [`psd_y`](@ref), [`psd_x`](@ref) or
+[`ssb_phase_noise`](@ref), or points `f`, `S` such as the phase-noise table
+of a data sheet. A Welch estimate is fitted with the spectrum of a sampled
+record, ``h_α (\sin(πfτ_0)/(πτ_0))^α``, and points with ``h_α f^α``. Every
+point has the same fractional weight, and a point at ``f = 0`` is left out.
+
+!!! note "Reading the result"
+    A coefficient cannot be negative, so a component the record does not
+    have comes out small and positive, at the expense of its neighbors. In
+    simulation (white PM, white FM and random-walk FM, 65 536 samples) the
+    components present were recovered about 2 % low with a scatter of 2 to
+    3 %, except ``h_{-2}``, which rests on the few longest averaging times
+    and scattered by 20 %. Compare `fit` with `y` before trusting a small
+    coefficient.

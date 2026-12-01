@@ -1,38 +1,22 @@
-# Barnes's bias functions B1, B2 and B3 for frequency averages taken with dead
-# time between them (NBS TN 375, 1969; NIST TN 1318, 1990), and the dead-time
-# correction of the Allan deviation built on them (SP1065 §5.15).
-#
-# With F(A) = 2A^(μ+2) − (A+1)^(μ+2) − |A−1|^(μ+2) of TN 1318 Eq. (10), the
-# expected squared difference of two averages over τ that start A·τ apart is
-# proportional to τ^μ·(2 + F(A)), and each bias function is a ratio of sums of
-# such terms. Because 2A² − (A+1)² − (A−1)² = −2,
-#
-#   (2 + F(A))/μ = 2A²·e(A) − (A+1)²·e(A+1) − (A−1)²·e(|A−1|),  e(t) = (t^μ − 1)/μ,
-#
-# and e(t) → ln t at μ = 0. The functions below work with this quotient: the
-# factor 1/μ cancels in every ratio, the 0/0 that the published forms have at
-# μ = 0 does not arise, and nothing is lost to cancellation near it.
+# Barnes's bias factors for frequency averages with dead time.
 
-# e(t) = (t^μ − 1)/μ.
+# expm1 preserves the small numerator near μ = 0, where the quotient tends to log(t).
 _dt_e(t::Float64, μ::Float64) = μ == 0 ? log(t) : expm1(μ * log(t)) / μ
 
 # t²·e(t). At t = 0 the term is 0 for every μ, 0^(μ+2) = 0 at μ = −2 included
 # (TN 375 p. 6, which gives B2(1, −2) = 1 and 2/3 for any other r > 0).
 _dt_term(t::Float64, μ::Float64) = t == 0 ? 0.0 : t^2 * _dt_e(t, μ)
 
-# (2 + F(A))/μ. A lag within rounding of 1 is the adjacent one, where white PM
-# (μ = −2) is discontinuous. From A = 32 the three terms cancel to less than a
-# thousandth of their size, and the function is summed instead as its series
-# in 1/A², −2e(A) − A^μ·[3 + μ + 2·Σ c_k A^(−2(k−1))] over k = 2 … 5 with
-# c_k = C(μ+2, 2k)/μ, which is exact to rounding there.
+# Squared-difference kernel (2 + F(A))/μ; the common 1/μ cancels in each bias ratio.
 function _dt_g(A::Float64, μ::Float64)
     if A >= 32
+        # Expand in 1/A² where subtracting the direct terms would lose precision.
         u = 1 / A^2
         c = (μ + 2) * (μ + 1) * (μ - 1) / 24 * u
         s = c * (1 + (μ - 2) * (μ - 3) / 30 * u * (1 + (μ - 4) * (μ - 5) / 56 * u * (1 + (μ - 6) * (μ - 7) / 90 * u)))
         return -2 * _dt_e(A, μ) - (3 + μ + 2s) * A^μ
     end
-    d = abs(A - 1)
+    d = abs(A - 1)  # Treat a lag within rounding of 1 as adjacent at the white-PM jump.
     return 2 * _dt_term(A, μ) - _dt_term(A + 1, μ) - _dt_term(d < 8eps() ? 0.0 : d, μ)
 end
 
@@ -72,45 +56,13 @@ end
 """
     bias_b1(N, r, μ) → Float64
 
-Barnes's bias function ``B_1``: the expected ``N``-sample variance of
-frequency averages over the expected two-sample variance of the same
-averages,
+Return the expected `N`-sample frequency variance divided by the
+expected two-sample variance of the same averages. `N` is an integer
+value of at least 2, or `Inf` for the long-record limit.
 
-```math
-B_1(N, r, μ) = \\frac{⟨σ^2(N, T, τ)⟩}{⟨σ^2(2, T, τ)⟩}
-             = \\frac{1 + \\sum_{n=1}^{N-1} \\frac{N-n}{N(N-1)} F(nr)}{1 + \\frac{1}{2}F(r)} ,
-\\qquad F(A) = 2A^{μ+2} - (A+1)^{μ+2} - |A-1|^{μ+2} ,
-```
-
-for averages over ``τ`` that start every ``T = rτ``, on noise whose Allan
-variance goes as ``τ^μ``
-([Barnes (1969), Eq. (8)](@cite barnes-1969-bias-functions);
-[Barnes and Allan (1990), Eqs. (10) and (11)](@cite barnes-1990-dead-time)).
-``σ^2(N, T, τ)`` is the sample variance with divisor ``N - 1``. At
-``r = 1`` there is no dead time and ``B_1 = N(1 - N^μ)/[2(N-1)(1 - 2^μ)]``,
-the ratio of the standard variance to the Allan variance that
-[`identify_noise`](@ref) tests
-([SP1065 §5.7, Eq. (48)](@cite riley-2008-sp1065)).
-
-# Arguments
-- `N`: the number of averages, an integer ``≥ 2``, or `Inf` for the limit of
-  a long record: ``1/[1 + F(r)/2]`` for ``μ < 0``, and infinite for
-  ``μ ≥ 0``, where the standard variance does not converge.
-- `r`: the ratio ``T/τ > 0`` of the measurement period to the averaging
-  time; ``r > 1`` is dead time, ``r < 1`` overlapping averages.
-- `μ`: the exponent of ``σ_y^2(τ) ∝ τ^μ``, any real number in ``-2 ≤ μ ≤ 2``,
-  or a noise type: `:WPM` and `:FPM` (``μ = -2``), `:WFM` (−1), `:FFM`
-  (0) or `:RWFM` (1). In terms of ``S_y(f) ∝ f^α``, ``μ = -α - 1`` for
-  ``-3 < α ≤ 1``.
-
-The expressions are evaluated in a form that is finite at ``μ = 0``, where
-the published ones read 0/0.
-
-!!! note "White and flicker PM"
-    At ``μ = -2`` the functions are those of white PM sampled without a
-    bandwidth limit, with ``0^0 = 0`` as in the tables. Flicker PM has the
-    same ``μ`` and a variance that grows with the logarithm of the
-    measurement bandwidth, which the functions leave out.
+Pass the finite period-to-averaging-time ratio `r > 0` and the Allan
+variance slope `μ` or a noise label. See [Bias function parameters](@ref)
+and [Closed forms of the bias functions](@ref).
 
 # Examples
 
@@ -142,26 +94,12 @@ end
 """
     bias_b2(r, μ) → Float64
 
-Barnes's bias function ``B_2``: the expected two-sample variance of
-frequency averages with dead time over the Allan variance at the same
-averaging time,
+Return the expected two-sample frequency variance divided by the Allan
+variance at the same averaging time. For readings with dead time,
+divide by this factor to get the Allan variance. At `r = 1` the factor is 1.
 
-```math
-B_2(r, μ) = \\frac{⟨σ^2(2, T, τ)⟩}{⟨σ^2(2, τ, τ)⟩}
-          = \\frac{1 + \\frac{1}{2}F(r)}{2(1 - 2^μ)} ,
-```
-
-with ``r = T/τ`` and ``F`` as in [`bias_b1`](@ref)
-([Barnes (1969), Eq. (10)](@cite barnes-1969-bias-functions);
-[Barnes and Allan (1990), Eq. (12)](@cite barnes-1990-dead-time);
-[SP1065 §5.8, Eq. (49)](@cite riley-2008-sp1065)). Dividing a two-sample
-variance measured with the dead time ``T - τ`` by ``B_2`` gives the Allan
-variance at ``τ``.
-
-``B_2(1, μ) = 1``. For ``r ≥ 1`` the function is ``r^2`` at ``μ = 2``,
-``(3r - 1)/2`` for random-walk FM, 1 for white FM and 2/3 for white PM at
-any ``r > 1``. `r` may be any ratio ``≥ 0``, and `μ` is an exponent or a
-noise type, as in [`bias_b1`](@ref).
+Pass the finite period-to-averaging-time ratio `r ≥ 0` and the Allan
+variance slope `μ` or a noise label. See [Bias function parameters](@ref).
 
 # Examples
 
@@ -183,43 +121,14 @@ end
 """
     bias_b3(N, M, r, μ) → Float64
 
-Barnes and Allan's bias function ``B_3``: the expected ``N``-sample variance
-of averages of ``M`` measurements, with the dead time spread among them,
-over that of single measurements ``M`` times as long with the dead time
-gathered at the end,
+Return the variance ratio for dead time spread across `M` readings
+versus the same dead time gathered at the end of the block.
 
-```math
-B_3(N, M, r, μ) = \\frac{⟨σ^2(N, M, T, τ)⟩}{⟨σ^2(N, T, τ)⟩} ,
-\\qquad τ = Mτ_0 , \\quad T = MT_0 , \\quad r = T_0/τ_0 ,
-```
-
-where the measurements average over ``τ_0`` and start every ``T_0``
-([Barnes and Allan (1990), Eq. (7)](@cite barnes-1990-dead-time);
-[SP1065 §5.9, Eq. (50)](@cite riley-2008-sp1065)). For ``N = 2``,
-
-```math
-B_3(2, M, r, μ) = \\frac{2M + M F(Mr) - \\sum_{n=1}^{M-1} (M-n)
-    \\left[2F(nr) - F((M+n)r) - F((M-n)r)\\right]}{M^{μ+2}\\,[F(r) + 2]} ,
-```
-
-with ``F`` as in [`bias_b1`](@ref)
-([Barnes and Allan (1990), Eq. (13)](@cite barnes-1990-dead-time)).
-
-The product ``B_2(r, μ)\\,B_3(2, M, r, μ)`` is the ratio of the two-sample
-variance of ``M``-averages of dead-time data to the Allan variance at
-``τ = Mτ_0``; [`adev`](@ref) divides by it under `dead_time`.
-
-``B_3 = 1`` at ``M = 1``, at ``r = 1``, at ``μ = 2`` and, for ``r ≥ 1``, on
-white FM; on white PM with dead time ``B_3(2, M, r, -2) = M``. `N` and `M`
-are integers, ``N ≥ 2`` and ``M ≥ 1``; `r` and `μ` are as in
-[`bias_b1`](@ref).
-
-!!! note "More than two samples"
-    The reference gives the expression and its tables for ``N = 2``. For
-    ``N > 2`` the function evaluates the definition by the same steps: the
-    ``N``-sample variance is the mean squared difference of every pair of
-    averages, and the pair ``k`` averages apart contributes the two-sample
-    term with its lags moved to ``(kM ± n)r``.
+Use integers `N ≥ 2` for the number of block averages and `M ≥ 1` for
+the readings per block. Pass the finite period-to-averaging-time ratio
+`r > 0` for individual readings and the Allan variance slope `μ` or a
+noise label. See [Bias function parameters](@ref) and
+[Closed forms of the bias functions](@ref).
 
 # Examples
 

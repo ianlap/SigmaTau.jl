@@ -2,14 +2,9 @@
 
 const _IO_VERSION = "2"
 
-# Shared row writer: the `# calc_ci=` flag, the column header, and one tab-
-# delimited row per τ. Used by both result files (v1) and suite files (v2).
-# The on-disk token stays `# calc_ci=` (not `# ci=`) on purpose: it is the v1/v2
-# file-format key, independent of the public `ci` kwarg, so result files written
-# by earlier versions keep loading. Do not rename it without bumping _IO_VERSION.
 function _write_result_table(io::IO, r::StabilityResult)
     has_ci = !isempty(r.ci)
-    println(io, "# calc_ci=", has_ci)
+    println(io, "# calc_ci=", has_ci)  # Keep the v1/v2 file key when the API changes.
     println(io, "tau\tdev\tnoise_type\tci_lower\tci_upper\tedf\tneff")
     for k in 1:length(r.tau)
         noise_s = has_ci && !isempty(r.noise_type) ? string(r.noise_type[k]) : ""

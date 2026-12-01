@@ -178,13 +178,26 @@ function analysis_results(o::Options, data::PhaseData)
     mode = tau_mode(o.grid)
     results = StabilityResult[]
     fit = o.noise == "fit" ? powerlaw_fit(data) : nothing
+    # Allow for rounding at the edges of the grid. An omitted bound is NaN,
+    # so only a comparison strictly outside the bounds excludes a point.
+    tau_min = o.tau_min * (1 - 1e-9)
+    tau_max = o.tau_max * (1 + 1e-9)
     for d in o.devs
         ms = isempty(o.m) ? tau_values(mode, N, d) : o.m
-        ms = Int[m for m in ms if !(m * data.tau0 < o.tau_min * (1 - 1e-9)) && !(m * data.tau0 > o.tau_max * (1 + 1e-9))]
+        ms = filter(ms) do m
+            tau = m * data.tau0
+            return !(tau < tau_min || tau > tau_max)
+        end
         isempty(ms) && continue
-        push!(results, o.dead_time != 0 ? dead_time_adev(data, ms, o) :
-                       fit === nothing  ? run_deviation(d, data, ms, o, correct_bias(o), Symbol(o.noise)) :
-                                          run_deviation(d, data, ms, o, correct_bias(o), fit))
+
+        result = if o.dead_time != 0
+            dead_time_adev(data, ms, o)
+        elseif fit === nothing
+            run_deviation(d, data, ms, o, correct_bias(o), Symbol(o.noise))
+        else
+            run_deviation(d, data, ms, o, correct_bias(o), fit)
+        end
+        push!(results, result)
     end
     isempty(results) && !(isnan(o.tau_min) && isnan(o.tau_max)) &&
         throw(CLIError(EXIT_ANALYSIS, "no averaging time of the grid lies within --tau-min and --tau-max"))

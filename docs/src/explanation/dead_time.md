@@ -24,9 +24,8 @@ whose Allan variance goes as ``τ^μ``:
 | [`bias_b3`](@ref)`(N, M, r, μ)` | ``σ^2(N, M, T, τ)`` over ``σ^2(N, T, τ)`` | dead time spread among ``M`` averaged readings against the same dead time in one block |
 
 In ``B_3`` the samples are averages of ``M`` readings, so that ``τ = Mτ_0``
-and ``T = MT_0``. The exponent is ``μ = -2`` for white and flicker PM, −1
-for white FM, 0 for flicker FM and 1 for random-walk FM, and the functions
-take any ``-2 ≤ μ ≤ 2`` or the noise type.
+and ``T = MT_0``. See [Bias function parameters](@ref) for the allowed
+ratios and noise types.
 
 The two-sample deviation of ``M``-reading averages, which is what
 [`adev`](@ref) computes from the readings at averaging factor ``M``,
@@ -49,6 +48,79 @@ white FM. On flicker FM it reads high by an amount that fades once
 ``M > r``, and on random-walk FM by a factor that settles there, where
 ``B_3`` tends to 2/3
 ([Barnes and Allan (1990), Eq. (8)](@cite barnes-1990-dead-time)).
+
+### Bias function parameters
+
+The ratio ``r=T/τ`` is greater than 1 for readings with dead time, 1 for
+adjacent readings, and less than 1 for overlapping readings. For
+``B_3`` the same ratio is ``T_0/τ_0``, using each individual reading
+before forming the block average. All three functions require finite
+``r``. Only ``B_2`` accepts ``r=0``.
+
+The exponent ``μ`` is the Allan variance slope in ``σ_y^2(τ) ∝ τ^μ``.
+Use a real value from −2 through 2 or one of the following noise labels.
+
+| Label | ``μ`` |
+|:---|---:|
+| `:WPM`, `:FPM` | −2 |
+| `:WFM` | −1 |
+| `:FFM` | 0 |
+| `:RWFM` | 1 |
+
+For ``S_y(f) ∝ f^α`` with ``-3 < α ≤ 1``, the slopes satisfy
+``μ = -α - 1``. At ``μ=-2`` the functions use the ideal white-PM
+expressions with ``0^0=0`` as in the tables. Flicker PM uses the same
+exponent, with the bandwidth limitation discussed below.
+
+### Closed forms of the bias functions
+
+Define ``F(A)=2A^{μ+2}-(A+1)^{μ+2}-|A-1|^{μ+2}``. For ``N ≥ 2``,
+
+```math
+B_1(N,r,μ) = \frac{1 + \sum_{n=1}^{N-1} \frac{N-n}{N(N-1)} F(nr)}
+                  {1 + \frac12 F(r)} .
+```
+
+This is the ratio of the expected ``N``-sample variance to the expected
+two-sample variance of the same averages
+([Barnes (1969), Eq. (8)](@cite barnes-1969-bias-functions) and
+[Barnes and Allan (1990), Eqs. (10)–(11)](@cite barnes-1990-dead-time)).
+For ``N=∞`` it is ``1/[1 + F(r)/2]`` when ``μ<0`` and infinite
+otherwise. At ``r=1`` it reduces to
+``N(1-N^μ)/[2(N-1)(1-2^μ)]``, the ratio used by
+[`identify_noise`](@ref) ([SP1065 §5.7, Eq. (48)](@cite riley-2008-sp1065)).
+
+```math
+B_2(r,μ) = \frac{1 + \frac12 F(r)}{2(1 - 2^μ)} .
+```
+
+Divide a two-sample variance by ``B_2`` to get Allan variance at the
+same averaging time ([Barnes (1969), Eq. (10)](@cite barnes-1969-bias-functions),
+[Barnes and Allan (1990), Eq. (12)](@cite barnes-1990-dead-time), and
+[SP1065 §5.8, Eq. (49)](@cite riley-2008-sp1065)).
+``B_2(1,μ)=1``. For ``r≥1`` it gives ``r^2`` at ``μ=2``,
+``(3r-1)/2`` for random-walk FM, and 1 for white FM. For white PM
+with ``r>1`` it is 2/3.
+
+```math
+B_3(2,M,r,μ) = \frac{2M + M F(Mr) - \sum_{n=1}^{M-1}(M-n)
+    [2F(nr) - F((M+n)r) - F((M-n)r)]}{M^{μ+2}[F(r)+2]} .
+```
+
+This compares dead time spread among ``M`` readings with the same dead
+time gathered at the end
+([Barnes and Allan (1990), Eqs. (7) and (13)](@cite barnes-1990-dead-time)
+and [SP1065 §5.9, Eq. (50)](@cite riley-2008-sp1065)).
+For ``N>2`` the implementation averages the squared differences of
+every pair, with pairs ``k`` blocks apart using lags ``(kM±n)r``.
+``B_3=1`` when ``M=1``, ``r=1``, or ``μ=2``, and for white FM
+when ``r≥1``. For white PM with dead time ``B_3(2,M,r,-2)=M``.
+
+The implementation evaluates the ratios using ``(2+F(A))/μ``.
+Writing ``e(t)=(t^μ-1)/μ`` gives the equivalent expression
+``2A^2e(A)-(A+1)^2e(A+1)-(A-1)^2e(|A-1|)``. The common divisor
+``μ`` cancels in the ratios, and ``e(t)\to\ln t`` at ``μ=0``.
+The expressions at ``μ=0`` are understood as limits.
 
 ## Correcting an Allan deviation
 
@@ -92,8 +164,9 @@ is selected by hand
 - [`adev`](@ref) alone takes `dead_time`, in its overlapping and
   non-overlapped forms. No such functions exist for the modified, Hadamard,
   total or Thêo estimators, and [`deviation`](@ref) refuses the keyword for
-  them. [`stability`](@ref), `sigmatau report` and the explorer do not apply
-  it.
+  them. The CLI correction is available in `analyze`. In the Explorer,
+  set dead time and the noise type on the [Data](../explorer/data.md) page
+  to see the corrected ADEV on the Stability page.
 - The noise type is not identified. The slope of the uncorrected deviation
   is not that of the noise, as white PM shows above, and the lag-1 test
   assumes adjacent samples. State it with `noise`.

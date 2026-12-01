@@ -88,29 +88,10 @@ end
     ncornered_hat(cc::ClockComparisons, m_values=Octave; deviation=:adev, reference=true,
                   confidence=DEFAULT_CONFIDENCE) → HatResult
 
-Deviation of each of ``N ≥ 3`` clocks from the deviations measured between
-every pair of them: the three-cornered hat of
-[Gray and Allan (1974)](@cite gray-1974-three-cornered-hat), and its
-extension to ``N`` clocks.
-
-For independent clocks the variance measured between clocks ``i`` and
-``j`` is ``s_{ij}^2(τ) = σ_i^2(τ) + σ_j^2(τ)``, and the variance of clock
-``i`` follows from the ``N(N-1)/2`` measured ones as
-
-```math
-\\hat σ_i^2(τ) = \\frac{1}{N-2} \\left( \\sum_{j \\ne i} s_{ij}^2
-    - \\frac{1}{N-1} \\sum_{j<k} s_{jk}^2 \\right)
-```
-
-([SP1065 §10.14, Eqs. (71) and (72)](@cite riley-2008-sp1065)). For three
-clocks this is
-``\\hat σ_a^2 = \\tfrac{1}{2}(s_{ab}^2 + s_{ac}^2 - s_{bc}^2)``.
-
-The estimate can be negative for a clock much more stable than the others,
-for clocks that are correlated, and where few terms are averaged, most
-often at long ``τ``; `dev` is `NaN` there. Noise of the instrument that
-measured a pair counts as noise of its two clocks.
-[`groslambert`](@ref) keeps it out, given the difference records.
+Estimate the deviation of each of at least three independent clocks.
+Use deviations measured between every pair, or supply comparisons
+against a common reference. Negative variance estimates give `NaN`.
+See [Pairwise variance and EDF](@ref) for the estimator and interval.
 
 # Arguments
 
@@ -148,26 +129,8 @@ These go with `cc`.
   noisy reference stays out of it.
 - `confidence=0.683`: confidence level of the intervals.
 
-# Returns
-
-A [`HatResult`](@ref): one [`StabilityResult`](@ref) per clock, of the
-estimator of the inputs, with the names of the clocks.
-
-- `edf` and `ci` are filled when every input has an EDF, at the confidence
-  level of the inputs. The variance of ``\\hat σ_i^2`` follows from that of
-  each pairwise variance, ``2s_{ij}^4/ν_{ij}``, and from the covariance
-  ``2σ_c^4/\\sqrt{ν_1 ν_2}`` of two pairs that share clock ``c``
-  ([Vernotte and Lantz (2019), Appendix B](@cite vernotte-2019-tch-gcov-uncertainty),
-  with the EDF ``ν`` of each record in place of their number of independent
-  measurements). `edf` is the equivalent
-  ``2\\hat σ_i^4/\\mathrm{Var}(\\hat σ_i^2)``, and `ci` its ``χ^2`` interval.
-  For three clocks with a common EDF this is the loss of degrees of freedom
-  of [SP1065, Eq. (70)](@cite riley-2008-sp1065). The interval is too
-  narrow for a clock that is no longer resolved under the others (see
-  [`groslambert`](@ref)), and none is given below 1 EDF: the limits are
-  `NaN` there.
-- `noise_type` is empty, and `neff` is the smallest of the inputs' at each
-  ``τ``.
+Returns one named [`StabilityResult`](@ref) per clock in a [`HatResult`](@ref).
+The EDF and interval are computed when every input supplies an EDF.
 
 # Examples
 
@@ -328,62 +291,12 @@ ncornered_hat(cc::ClockComparisons, taus::TauMode=Octave; deviation::Symbol=:ade
     groslambert(cc::ClockComparisons, m_values=Octave; reference=true,
                 kwargs...) → HatResult
 
-Allan deviation of each of ``N ≥ 3`` clocks from the difference records
-between them, by the Groslambert covariance: the cross Allan variance of
-two records that share the clock
-([Vernotte et al. (2016), Eq. (7)](@cite vernotte-2016-gcov), after the
-two-sample cross-variance of
-[Groslambert et al. (1981), Eqs. (12) to (16)](@cite groslambert-1981-crosscorrelations)).
-
-The second differences of ``x_i - x_j`` and ``x_i - x_k`` have only clock
-``i`` in common, so for independent clocks
-
-```math
-\\hat σ_i^2(τ) = \\frac{1}{2τ^2} \\left\\langle Δ^2(x_i - x_j)\\; Δ^2(x_i - x_k) \\right\\rangle ,
-\\qquad Δ^2 x_n = x_{n+2m} - 2x_{n+m} + x_n ,
-```
-
-averaged over the record and, with more than three clocks, over every pair
-``(j, k)`` of the others.
-
-On records that close, ``(x_i - x_j) + (x_j - x_k) + (x_k - x_i) = 0``, the
-estimate equals that of [`ncornered_hat`](@ref) on the Allan variances of
-the records. The two differ when each record carries noise of its own,
-such as that of the counter that measured it: that noise biases the hat and
-averages out of the covariance
-([Groslambert et al. (1981), Eqs. (9) and (17) to (19)](@cite groslambert-1981-crosscorrelations);
-[Vernotte et al. (2016), Eqs. (13) and (15)](@cite vernotte-2016-gcov)).
-Like the hat, the estimate can be negative for a clock much more stable
-than the others; `dev` is `NaN` there.
-
-With `weighted = true` and four clocks or more, the mean over the pairs
-``(j, k)`` is weighted: each pair counts by
-``1/(\\hat σ_{ij}^2\\,\\hat σ_{ik}^2)``, the inverse of the product of the
-Allan variances of its two records, which the variance of its term follows
-([Vernotte and Lantz (2019), Appendix B](@cite vernotte-2019-tch-gcov-uncertainty)).
-A quiet clock is then read against the other quiet clocks, and the noisy
-ones no longer set the uncertainty of its estimate. The paper gives the
-variance of a term; weighting the pairs by it is the package's own, and the
-result is no longer the hat. In simulation (three clocks beside three with
-``10^5`` times their white FM, 20 000 samples, 60 records) the estimate of
-the best clock had a mean of 1.00 times the truth and a spread of 4 % at
-``τ_0``, against a spread of 180 times the truth unweighted. The weights come
-from the same record, at the next shorter ``τ`` of the grid, and at the
-longest ``τ``, where each record has a few terms, the weighted estimate
-reads low: for five equal clocks of 4096 samples, 0.97 of the truth at a
-sixteenth of the record, 0.94 at an eighth and 0.90 at a quarter, where the
-unweighted estimate has no bias.
-
-A phase record may have missing samples (`NaN`). A term that reads one is
-left out, of the products as of the Allan variance of each record
-([SP1065 §10.4](@cite riley-2008-sp1065)), and the average runs over the
-terms that remain, of all pairs ``(j, k)`` together. The handbook gives the
-rule for the Allan variance of one record; its use on the products is the
-package's own. With three clocks a sample missing in one record costs every
-clock its terms there. In simulation (three clocks, 20 000 samples; a clock
-unread for a tenth or for half of the record, a clock that joins late, a
-tenth of all readings missing at random), the mean of the estimates of a
-resolved clock stayed within 2 % of that without gaps up to ``80τ_0``.
+Estimate each clock's Allan deviation from cross products of differences
+that share that clock ([Vernotte et al. (2016), Eq. (7)](@cite vernotte-2016-gcov)).
+Returns a named [`HatResult`](@ref). Negative variances give `NaN`
+deviations and can still have KLTS bounds. Each result has an empty noise
+label vector. `neff` counts terms averaged per pair of other clocks. See
+[Groslambert covariance](@ref) for the weights and interval conventions.
 
 # Arguments
 
@@ -410,52 +323,6 @@ resolved clock stayed within 2 % of that without gaps up to ``80τ_0``.
 - `weighted=false`: weigh the pairs of the other clocks by the inverse of
   the product of their records' Allan variances.
 - `names`: one name per clock, as for [`ncornered_hat`](@ref).
-
-# Returns
-
-A [`HatResult`](@ref): one [`StabilityResult`](@ref) of type `:adev` per
-clock, without noise types, with the names of the clocks. `neff` is the number of terms averaged for each pair ``(j, k)``.
-`edf` is the equivalent
-``2\\hat σ_i^4/\\mathrm{Var}(\\hat σ_i^2)``. The variance of the estimate is
-that of a mean of products of Gaussian second differences
-([Vernotte and Lantz (2019), Appendix B](@cite vernotte-2019-tch-gcov-uncertainty)).
-Each record's Allan variance enters it, and the geometric mean of the
-records' EDF for their identified noise types stands for the number of
-independent measurements, a choice of this package. Where missing samples
-cost terms, the EDF of each record is scaled to the terms that remain; in
-the simulation above the 95 % interval then covered the true value of a
-resolved clock in 90 to 100 % of the records, and in 93 to 96 % without
-gaps.
-
-# Confidence intervals
-
-With `interval=:chi2` the interval is the ``χ^2`` interval on `edf`; none
-is given below 1 EDF. It holds for a clock that dominates its records. For
-a clock more stable than the others it becomes too narrow once the clock
-is no longer resolved, and its lower bound then lies above the true value.
-
-With `interval=:klts`, for three clocks, the interval is that of
-[Lantz et al. (2019)](@cite lantz-2019-klts): quantiles of the posterior
-distribution of the three clock variances, given the sample covariance of
-the three records. The prior is uniform in the logarithm of each variance,
-from ``10^{-5}`` times the smallest estimate to ``10^3`` times the largest.
-The noise of the measuring instruments is estimated from the closure of
-the records (their Eq. (9)), and the number of degrees of freedom is the
-geometric mean of the records' EDF. A lower bound that would depend on the
-lower limit of the prior is reported as 0: the record does not exclude
-zero. The interval is given also where the estimate is negative. It is
-computed on a grid in place of the random draws of the paper, in about
-0.1 s for each ``τ``, and agrees within 2 % with the KLTS bounds of
-[SigmaTheta](@cite vernotte-2025-sigmatheta) on the same inputs.
-
-In simulation (4096 samples; a white FM clock beside two clocks two and
-three times noisier, with instrument noise in each record; 400 records),
-the 95 % ``χ^2`` interval covered the true value of the most stable clock
-in 94 % of the records at ``10τ_0``. At ``100τ_0`` four records in ten
-gave a negative estimate, and the interval covered the true value in 60 %
-of the others. The KLTS interval covered it in 92 % of all records at
-``10τ_0``, in 86 % at ``20τ_0``, where the clock is barely resolved and
-the prior draws the upper bound down, and in 99 % or more from ``50τ_0``.
 
 # Examples
 

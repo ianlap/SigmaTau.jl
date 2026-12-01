@@ -35,26 +35,16 @@ _suite_keyword_error(k::Symbol) = ArgumentError(k === :m_values ?
               confidence=DEFAULT_CONFIDENCE, correct_bias=true, remove_drift=true,
               noise=:auto) → StabilitySuite
 
-Several deviations of one record in a single call. Each name in `devs` is
-run through [`deviation`](@ref), and the results come back as a
-[`StabilitySuite`](@ref), indexed by name.
+Run the named estimators on one phase or frequency record and return a
+[`StabilitySuite`](@ref) indexed by estimator name. `devs` takes one
+name or a collection of names from [`estimators`](@ref).
 
-# Arguments
-
-- `data`: a `PhaseData` or `FrequencyData` record.
-
-# Keywords
-
-- `devs`: the estimators to run, as symbols or strings from
-  [`estimators`](@ref); one name runs one estimator.
-- `m`: a [`TauMode`](@ref) grid, cut for each estimator at the largest
-  averaging factor it supports, or an integer vector that every estimator
-  takes as it stands. `theo1` reads such a vector as even Thêo1 factors (an
-  odd entry gives `NaN`) and `theoh` as factors of ``τ = mτ_0``, so prefer a
-  `TauMode` when the suite mixes them with other estimators.
-- `ci`, `confidence`, `noise`: as in [`adev`](@ref), for every estimator.
-- `correct_bias`: reaches the total estimators and `theo1`.
-- `remove_drift`: reaches the Hadamard family.
+Use a [`TauMode`](@ref) grid to let each estimator choose its valid
+averaging factors. An explicit integer vector is passed as given.
+Thêo1 requires even factors and reports ``τ = 0.75mτ_0``, so prefer a grid
+for a mixed suite. `ci`, `confidence` and `noise` follow [`adev`](@ref).
+`correct_bias` applies to the total estimators and Thêo1, and `remove_drift`
+applies to the Hadamard family.
 
 # Examples
 

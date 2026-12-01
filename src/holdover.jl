@@ -1,8 +1,4 @@
-# Holdover test on a phase record: learn frequency (and drift) on a training
-# stretch, free-run, and compare with what the clock did, at every start the
-# record allows (Delporte et al. 2000). The predictor is a least-squares fit
-# or a Kalman filter; a noise model in place of the record gives the error
-# the fit should show.
+# Holdover error from a sliding fit, Kalman prediction, or power-law model.
 
 """
     HoldoverResult
@@ -161,41 +157,13 @@ _limit(τ, q, limit) = limit === nothing ? (NaN, NaN) : (Float64(limit), _time_t
     holdover(data::PhaseData; train, grow, tau, drift=false, anchor=true,
              limit=nothing, confidence=0.95) → HoldoverResult
 
-The time error of a clock that runs on without its reference, measured on
-the record itself at every start the record allows.
+Measure time error in seconds after loss of the reference, using a
+sliding fit to the phase record. The result gives the RMS, absolute-error
+quantile, worst error and mean at each holdover time.
 
-A line is fitted to `train` seconds of phase, or a parabola with
-`drift = true`. From the last reading of the stretch, at time ``t``, the
-clock is left to run on the fitted frequency ``\\hat{y}`` and drift
-``\\hat{D}``:
-
-```math
-e(τ) = x(t + τ) - x(t) - \\hat{y}\\,τ - \\tfrac{1}{2} \\hat{D}\\,τ^2 ,
-```
-
-the time interval error of
-[ITU-T G.810, clause 4.5.14](@cite ITU-G810) less what the stretch taught.
-The stretch then moves on by one sample, and so on through the record, as
-in the test of [Delporte et al. (2000)](@cite delporte-2000-extrapolation).
-The result holds the RMS, the `confidence` quantile, the largest value and
-the mean of ``e`` at each holdover time.
-
-With `anchor = false` the value of the fit at ``t`` takes the place of the
-reading ``x(t)``. That is the extrapolated fit of that paper: it averages
-white PM down, and on a clock with random-walk FM it starts from the misfit
-of the fit.
-
-With `grow = k` in place of `train`, the stretch is ``k`` times each
-holdover time, so that a longer holdover is learned over a longer stretch.
-At `grow = 2`, or 3 with `drift`, the test is the counterpart of the time
-deviations: ``\\sqrt{6}`` [`tdev`](@ref) is the RMS error of extrapolating
-the next τ-average of the phase from the two before it, and ``\\sqrt{20}``
-[`htdev`](@ref) that of the next from the three before it.
-[Holdover and the time deviation](@ref) compares the three.
-
-The error includes the white PM of the readings. `NaN` samples are gaps: a
-start is skipped when gaps take more than half of its training stretch,
-the reading it would be compared with or, when anchored, its last reading.
+A trial is skipped when more than half the training readings are missing
+or when the comparison reading or required anchor is missing. See
+[The training stretch](@ref) and [Holdover and the time deviation](@ref).
 
 # Arguments
 
@@ -274,36 +242,10 @@ holdover(::FrequencyData; kw...) = _needs_phase("holdover")
     holdover(data::PhaseData, model::ClockModel; train, tau, limit=nothing,
              confidence=0.95) → HoldoverResult
 
-The same test with a Kalman filter as the predictor.
-
-The filter for `model` runs once over the record
-([`kalman_filter`](@ref)). At every sample past the first `train` seconds
-its estimate is carried τ ahead without further readings and compared
-with the reading there. `claimed` is the standard deviation that the
-filter itself gives that error,
-
-```math
-σ^2(τ) = \\bigl[Φ(τ)\\,P\\,Φ(τ)^\\mathsf{T} + Q(τ)\\bigr]_{11} + R ,
-```
-
-which is [`holdover_error`](@ref) with the noise of the reading it is
-compared with, averaged over the trials. A model with flicker PM reads its
-Markov phase states along with the phase.
-
-`rms` agrees with `claimed` when the model fits the clock, and an `rms`
-above it says that the noise of the model is too low. A model made from a
-noise fit keeps the flicker FM that the fit finds, as [`clock_model`](@ref)
-does by default. With `flicker = false` that noise is left out of the
-model, and in simulation the filter of a clock on its flicker floor
-claimed several times less than the error it made
-([Flicker states](@ref)).
-
-With the right model the prediction is the conditional mean of the phase,
-which no other predictor betters in mean square
-([Särkkä and Svensson (2023), §2.4 and Theorem 6.6](@cite sarkka-2023-bayesian-filtering)).
-A least-squares fit therefore holds no better at any training stretch; at
-its best stretch it comes within a few percent
-([With a Kalman filter as the predictor](@ref)).
+Measure holdover error on a phase record using a Kalman predictor.
+`claimed` is the filter's predicted standard deviation in seconds,
+including the noise of the comparison reading. Compare it with `rms`.
+See [With a Kalman filter as the predictor](@ref).
 
 # Arguments
 
@@ -469,23 +411,10 @@ end
     holdover(model; train, grow, tau, tau0, drift=false, anchor=true,
              limit=nothing, confidence=0.95) → HoldoverPrediction
 
-The same test predicted from a noise model: the standard deviation of the
-error that [`holdover`](@ref) measures on a record, for a clock with the
-power-law noise of `model`.
-
-The error is a weighted sum of phase samples, so its variance follows
-without approximation from the spectrum of the sampled record,
-``h_α\\,[\\sin(πfτ_0)/(πτ_0)]^α`` up to ``1/(2τ_0)``, flicker noise
-included. `budget` holds the share of each noise type. For the
-extrapolated fit, `anchor = false`, a long stretch gives the closed forms
-of
-[Delporte et al. (2000), Eqs. (11)–(13) and (17)–(19)](@cite delporte-2000-extrapolation).
-The quantile is the Gaussian one, 1.96 σ at 95 %.
-
-A line takes ``α`` from 2 to −2, and a parabola −3 and −4 as well. A
-frequency drift ``D`` that the model does not hold adds the mean
-``\\tfrac{1}{2} D τ (τ + T)`` under a line over ``T`` seconds, and nothing
-under a parabola.
+Predict holdover error in seconds from a power-law noise model. The
+result gives `sigma`, a Gaussian absolute-error quantile and a variance
+budget by noise type. A line supports exponents 2 through −2 and a
+parabola also supports −3 and −4. See [Predicted from a noise model](@ref).
 
 # Arguments
 
