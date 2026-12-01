@@ -1,9 +1,5 @@
-# report.jl — writes tools/validation/REPORT.md, the cross-check summary
-# (agreement per reference × estimator, and every documented difference).
-#
-#   julia --project=. tools/validation/report.jl [out.md]
-#
-# Reads the same rows the test group asserts (test/validation/CrossCheck.jl).
+# Generate tools/validation/REPORT.md from the cross-check rows in test/validation/CrossCheck.jl.
+
 using SigmaTau, Printf
 
 include(joinpath(@__DIR__, "..", "..", "test", "validation", "CrossCheck.jl"))

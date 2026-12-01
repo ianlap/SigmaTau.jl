@@ -1,56 +1,51 @@
 #!/usr/bin/env python3
-"""Regenerate the allantools / scipy reference tables for the cross-check suite.
+"""Regenerate allantools / scipy reference CSVs for the validation cross-check suite."""
 
-    pip install allantools==2024.6 scipy numpy
-    python3 tools/validation/gen_allantools.py            # writes test/fixtures/validation/allantools/
-    python3 tools/validation/gen_allantools.py --out DIR  # write somewhere else (CI)
+from __future__ import annotations
 
-Inputs are the committed phase records, so SigmaTau and allantools read the
-same numbers:
-
-  noise/alpha_*.txt   power-law records, alpha = +2 ... -4, N = 4096
-  PHASE.DAT           Stable32's PHASE.DAT (the 1000-point test suite of SP1065 as phase)
-  stable32gen.DAT     8192-point Stable32-generated record
-
-Outputs (CSV, values at %.17e so Float64 round-trips):
-
-  devs.csv     dataset, estimator, m, tau, n, dev       every estimator allantools has
-  edf.csv      family, alpha, d, m, N, edf              Greenhall / SP1065 EDF on a grid
-  ci.csv       edf, confidence, lo_factor, hi_factor    chi-squared interval factors
-  noiseid.csv  dataset, m, dmax, alpha_int, alpha, d, rho   lag-1 ACF noise ID
-  welch.csv    dataset, kind, nperseg, f, psd           scipy.signal.welch S_y and S_x
-  dynamic.csv  dataset, kind, window, start, m, dev     per-window OADEV / OHDEV
-  gaps.csv     dataset, m, n, dev                       gap-tolerant ADEV (gradev)
-  drift.csv    model, inj_a, inj_b, inj_c, param, value, stderr   scipy least-squares drift fits
-"""
 import argparse
+import contextlib
 import csv
 import io
 import math
 import os
 import sys
-import contextlib
+from concurrent.futures import ProcessPoolExecutor
 
-import numpy as np
-import scipy.signal
-import scipy.special
 import allantools as at
+import numpy as np
+import scipy
+import scipy.optimize
+import scipy.signal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.normpath(os.path.join(HERE, "..", "..", "test", "fixtures", "validation"))
-
 ALPHAS = [2, 1, 0, -1, -2, -3, -4]
+GAP_SPANS = [(101, 160), (777, 777), (1500, 1503), (3001, 3100)] # 1-based inclusive; mirrored in CrossCheck.jl
+DRIFT_CASES = [
+    ("linear", (1e-3, 2e-5, 0.0)),
+    ("quadratic", (1e-3, 2e-5, 3e-9)),
+    ("log", (0.05, 2e-3, 0.01)),
+    ("diffusion", (0.01, 3e-3, 500.0)),
+]
+DEV_FNS = [
+    ("adev", at.adev), ("oadev", at.oadev), ("mdev", at.mdev), ("tdev", at.tdev),
+    ("hdev", at.hdev), ("ohdev", at.ohdev), ("totdev", at.totdev),
+    ("mtotdev", at.mtotdev), ("htotdev", at.htotdev),
+    ("tierms", at.tierms), ("mtie", at.mtie), ("pdev", at.pdev),
+]
+TOTAL_FAMILY = ("mtotdev", "htotdev")
 
 
-def alpha_file(a):
-    return "alpha_p%d.txt" % a if a > 0 else ("alpha_0.txt" if a == 0 else "alpha_m%d.txt" % -a)
+def alpha_file(a: int) -> str:
+    return f"alpha_p{a}.txt" if a > 0 else ("alpha_0.txt" if a == 0 else f"alpha_m{-a}.txt")
 
 
-def read_phase(path, skip_header_end=False):
+def read_phase(path: str, skip_header_end: bool = False) -> np.ndarray:
     vals = []
     started = not skip_header_end
-    with open(path) as f:
-        for line in f:
+    with open(path) as fh:
+        for line in fh:
             s = line.strip()
             if not s:
                 continue
@@ -64,16 +59,14 @@ def read_phase(path, skip_header_end=False):
     return np.array(vals)
 
 
-def datasets():
-    out = []
-    for a in ALPHAS:
-        out.append(("alpha_%+d" % a, read_phase(os.path.join(FIX, "noise", alpha_file(a)))))
+def datasets() -> list[tuple[str, np.ndarray]]:
+    out = [(f"alpha_{a:+d}", read_phase(os.path.join(FIX, "noise", alpha_file(a)))) for a in ALPHAS]
     out.append(("phasedat", read_phase(os.path.join(FIX, "stable32_phasedat", "PHASE.DAT"))))
     out.append(("stable32gen", read_phase(os.path.join(FIX, "stable32gen.DAT"), skip_header_end=True)))
     return out
 
 
-def octave(n_max):
+def octave(n_max: int) -> list[int]:
     m, out = 1, []
     while m <= n_max:
         out.append(m)
@@ -83,26 +76,15 @@ def octave(n_max):
 
 @contextlib.contextmanager
 def quiet():
-    # allantools prints from some EDF helpers; keep the CSVs clean.
-    with contextlib.redirect_stdout(io.StringIO()):
+    with contextlib.redirect_stdout(io.StringIO()): # suppress allantools EDF prints
         yield
 
 
-def fmt(v):
-    return "nan" if (v is None or (isinstance(v, float) and math.isnan(v))) else "%.17e" % v
+def fmt(v: float | None) -> str:
+    return "nan" if (v is None or (isinstance(v, float) and math.isnan(v))) else f"{v:.17e}"
 
 
-DEV_FNS = [
-    ("adev", at.adev), ("oadev", at.oadev), ("mdev", at.mdev), ("tdev", at.tdev),
-    ("hdev", at.hdev), ("ohdev", at.ohdev), ("totdev", at.totdev),
-    ("mtotdev", at.mtotdev), ("htotdev", at.htotdev),
-    ("tierms", at.tierms), ("mtie", at.mtie), ("pdev", at.pdev),
-]
-TOTAL_FAMILY = ("mtotdev", "htotdev")
-
-
-def _devs_for(item):
-    """Rows for one dataset (runs in a worker process)."""
+def _devs_for(item: tuple[str, np.ndarray]) -> list[list]:
     name, x = item
     N = len(x)
     out = []
@@ -110,42 +92,36 @@ def _devs_for(item):
     for est, fn in DEV_FNS:
         mlist = ms
         if est in TOTAL_FAMILY:
-            # allantools' MTOT/HTOT are O(N m) Python loops: cap at m <= 256, and
-            # skip the 8192-point record (its total family is already covered by
-            # allantools_out/allantools_data_full.csv).
-            if name == "stable32gen":
+            if name == "stable32gen": # O(N*m) Python loops; covered by allantools_data_full.csv
                 continue
             mlist = [m for m in ms if m <= 256 and 3 * m <= N]
         if est == "mtie":
             mlist = [m for m in ms if m <= 256]
-        taus, devs, errs, ns = fn(x, rate=1.0, data_type="phase", taus=[float(m) for m in mlist])
+        taus, devs, _, ns = fn(x, rate=1.0, data_type="phase", taus=[float(m) for m in mlist])
         for t, d, n in zip(taus, devs, ns):
             out.append([name, est, int(round(t)), fmt(float(t)), int(n), fmt(float(d))])
-            if est == "mtotdev":
-                # allantools.ttotdev is exactly mtotdev * tau / sqrt(3); derive it
-                # instead of paying for a second O(N m) pass.
-                out.append([name, "ttotdev", int(round(t)), fmt(float(t)), int(n),
-                            fmt(float(d) * float(t) / math.sqrt(3.0))])
-    # Theo1: even m only; allantools reports tau = m*tau0 (SP1065 uses 0.75 m).
+            if est == "mtotdev": # ttotdev = mtotdev * tau / sqrt(3)
+                out.append([
+                    name, "ttotdev", int(round(t)), fmt(float(t)), int(n),
+                    fmt(float(d) * float(t) / math.sqrt(3.0)),
+                ])
     tm = [m for m in [2, 4, 8, 10, 16, 32, 64, 100, 128, 256] if m < N]
-    taus, devs, errs, ns = at.theo1(x, rate=1.0, data_type="phase", taus=[float(m) for m in tm])
+    taus, devs, _, ns = at.theo1(x, rate=1.0, data_type="phase", taus=[float(m) for m in tm])
     for t, d, n in zip(taus, devs, ns):
         out.append([name, "theo1", int(round(t)), fmt(float(t)), int(n), fmt(float(d))])
     print("devs:", name, file=sys.stderr, flush=True)
     return out
 
 
-def gen_devs(w):
-    w.writerow(["dataset", "estimator", "m", "tau", "n", "dev"])
-    from concurrent.futures import ProcessPoolExecutor
-    with ProcessPoolExecutor() as ex:
-        for rows in ex.map(_devs_for, datasets()):
-            for r in rows:
-                w.writerow(r)
+def gen_devs(writer) -> None:
+    writer.writerow(["dataset", "estimator", "m", "tau", "n", "dev"])
+    with ProcessPoolExecutor() as pool:
+        for rows in pool.map(_devs_for, datasets()):
+            writer.writerows(rows)
 
 
-def gen_edf(w):
-    w.writerow(["family", "alpha", "d", "m", "N", "edf"])
+def gen_edf(writer) -> None:
+    writer.writerow(["family", "alpha", "d", "m", "N", "edf"])
     grid_m = [1, 2, 3, 4, 8, 10, 16, 32, 64, 100, 128, 256, 512]
     for N in [1001, 4096, 8192]:
         for m in grid_m:
@@ -153,37 +129,39 @@ def gen_edf(w):
                 for d in (2, 3):
                     if a + 2 * d <= 1:
                         continue
-                    for fam, ov, mod in (("overlapping", True, False),
-                                         ("modified", True, True),
-                                         ("nonoverlapping", False, False)):
+                    for fam, ov, mod in (
+                        ("overlapping", True, False),
+                        ("modified", True, True),
+                        ("nonoverlapping", False, False),
+                    ):
                         L = m / (1 if mod else m) + m * d
                         if N < L + m:
                             continue
                         try:
                             with quiet():
-                                e = at.edf_greenhall(alpha=a, d=d, m=m, N=N,
-                                                     overlapping=ov, modified=mod)
+                                e = at.edf_greenhall(alpha=a, d=d, m=m, N=N, overlapping=ov, modified=mod)
                         except (NotImplementedError, AssertionError):
                             e = float("nan")
-                        w.writerow([fam, a, d, m, N, fmt(float(e))])
+                        writer.writerow([fam, a, d, m, N, fmt(float(e))])
                 if a in (0, -1, -2):
-                    w.writerow(["totdev", a, 2, m, N, fmt(float(at.edf_totdev(N, m, a)))])
+                    writer.writerow(["totdev", a, 2, m, N, fmt(float(at.edf_totdev(N, m, a)))])
                 if a in (2, 1, 0, -1, -2):
                     with quiet():
-                        w.writerow(["mtotdev", a, 2, m, N, fmt(float(at.edf_mtotdev(N, m, a)))])
-                    w.writerow(["simple", a, 2, m, N, fmt(float(at.edf_simple(N, m, a)))])
+                        writer.writerow(["mtotdev", a, 2, m, N, fmt(float(at.edf_mtotdev(N, m, a)))])
+                    writer.writerow(["simple", a, 2, m, N, fmt(float(at.edf_simple(N, m, a)))])
 
 
-def gen_ci(w):
-    w.writerow(["edf", "confidence", "lo_factor", "hi_factor"])
+def gen_ci(writer) -> None:
+    writer.writerow(["edf", "confidence", "lo_factor", "hi_factor"])
+    one_sigma = getattr(at, "ONE_SIGMA_CI", 0.6826894921370859)
     for e in [1.0, 1.5, 2.0, 3.7, 5.0, 10.0, 33.3, 100.0, 1000.0, 12345.0]:
-        for c in [0.683, at.ONE_SIGMA_CI if hasattr(at, "ONE_SIGMA_CI") else 0.6826894921370859, 0.90, 0.95, 0.99]:
+        for c in [0.683, one_sigma, 0.90, 0.95, 0.99]:
             lo, hi = at.confidence_interval(dev=1.0, edf=e, ci=c)
-            w.writerow([fmt(e), fmt(c), fmt(float(lo)), fmt(float(hi))])
+            writer.writerow([fmt(e), fmt(c), fmt(float(lo)), fmt(float(hi))])
 
 
-def gen_noiseid(w):
-    w.writerow(["dataset", "m", "dmax", "alpha_int", "alpha", "d", "rho"])
+def gen_noiseid(writer) -> None:
+    writer.writerow(["dataset", "m", "dmax", "alpha_int", "alpha", "d", "rho"])
     for name, x in datasets():
         for m in octave(len(x) // 30):
             for dmax in (2, 3):
@@ -192,66 +170,51 @@ def gen_noiseid(w):
                         ai, af, d, rho = at.autocorr_noise_id(x, m, data_type="phase", dmin=0, dmax=dmax)
                 except NotImplementedError:
                     continue
-                w.writerow([name, m, dmax, int(ai), fmt(float(af)), int(d), fmt(float(rho))])
+                writer.writerow([name, m, dmax, int(ai), fmt(float(af)), int(d), fmt(float(rho))])
 
 
-def gen_welch(w):
-    w.writerow(["dataset", "kind", "nperseg", "f", "psd"])
+def gen_welch(writer) -> None:
+    writer.writerow(["dataset", "kind", "nperseg", "f", "psd"])
     for name, x in datasets():
         y = np.diff(x)
-        for nps in (256,):
-            if nps > len(y):
-                continue
-            f, p = scipy.signal.welch(y, fs=1.0, window="hann", nperseg=nps, noverlap=nps // 2,
-                                      detrend="constant", scaling="density", return_onesided=True)
-            for fi, pi in zip(f, p):
-                w.writerow([name, "Sy", nps, fmt(float(fi)), fmt(float(pi))])
+        if 256 > len(y):
+            continue
+        f, p = scipy.signal.welch(
+            y, fs=1.0, window="hann", nperseg=256, noverlap=128,
+            detrend="constant", scaling="density", return_onesided=True,
+        )
+        for fi, pi in zip(f, p):
+            writer.writerow([name, "Sy", 256, fmt(float(fi)), fmt(float(pi))])
 
 
-def gen_dynamic(w):
-    w.writerow(["dataset", "kind", "window", "start", "m", "dev"])
+def gen_dynamic(writer) -> None:
+    writer.writerow(["dataset", "kind", "window", "start", "m", "dev"])
     for name, x in datasets():
         if not name.startswith("alpha_"):
             continue
         win, step = 1024, 512
-        for s in range(0, len(x) - win + 1, step):
-            seg = x[s:s + win]
+        for start in range(0, len(x) - win + 1, step):
+            seg = x[start:start + win]
             for kind, fn in (("dadev", at.oadev), ("dhdev", at.ohdev)):
                 taus, devs, _, _ = fn(seg, rate=1.0, data_type="phase", taus=[1.0, 2.0, 4.0, 16.0, 64.0, 256.0])
                 for t, d in zip(taus, devs):
-                    w.writerow([name, kind, win, s + 1, int(round(t)), fmt(float(d))])
+                    writer.writerow([name, kind, win, start + 1, int(round(t)), fmt(float(d))])
 
 
-# Samples blanked for the gap-tolerant check, 1-based and inclusive; the same
-# spans are in test/validation/CrossCheck.jl.
-GAP_SPANS = [(101, 160), (777, 777), (1500, 1503), (3001, 3100)]
-
-
-def gen_gaps(w):
-    w.writerow(["dataset", "m", "n", "dev"])
+def gen_gaps(writer) -> None:
+    writer.writerow(["dataset", "m", "n", "dev"])
     for name, x in datasets():
         if name not in ("alpha_+2", "alpha_+0", "alpha_-2"):
             continue
-        x = x.copy()
+        xg = x.copy()
         for lo, hi in GAP_SPANS:
-            x[lo - 1:hi] = np.nan
-        taus, devs, _, ns = at.gradev(x, rate=1.0, data_type="phase", taus=[float(m) for m in octave(len(x) // 4)])
+            xg[lo - 1:hi] = np.nan
+        taus, devs, _, ns = at.gradev(xg, rate=1.0, data_type="phase", taus=[float(m) for m in octave(len(xg) // 4)])
         for t, d, n in zip(taus, devs, ns):
-            w.writerow([name, int(round(t)), int(n), fmt(float(d))])
+            writer.writerow([name, int(round(t)), int(n), fmt(float(d))])
 
 
-# Drift models injected into the white-FM record's frequency (t = 0, 1, …);
-# test/validation/CrossCheck.jl rebuilds the same records from the inj_*
-# columns.
-DRIFT_CASES = [
-    ("linear", (1e-3, 2e-5, 0.0)),
-    ("quadratic", (1e-3, 2e-5, 3e-9)),
-    ("log", (0.05, 2e-3, 0.01)),
-    ("diffusion", (0.01, 3e-3, 500.0)),
-]
-
-
-def drift_model(name):
+def drift_model(name: str):
     return {
         "linear": lambda t, a, b: a + b * t,
         "quadratic": lambda t, a, b, c: a + b * t + c * t ** 2,
@@ -260,50 +223,48 @@ def drift_model(name):
     }[name]
 
 
-def drift_jac(name):
-    one = lambda t: np.ones_like(t)
+def drift_jac(name: str):
     return {
-        "linear": lambda t, a, b: np.column_stack([one(t), t]),
-        "quadratic": lambda t, a, b, c: np.column_stack([one(t), t, t ** 2]),
-        "log": lambda t, a, b, c: np.column_stack([np.log1p(b * t), a * t / (1 + b * t), one(t)]),
-        "diffusion": lambda t, a, b, c: np.column_stack([one(t), np.sqrt(t + c), b / (2 * np.sqrt(t + c))]),
+        "linear": lambda t, a, b: np.column_stack([np.ones_like(t), t]),
+        "quadratic": lambda t, a, b, c: np.column_stack([np.ones_like(t), t, t ** 2]),
+        "log": lambda t, a, b, c: np.column_stack([np.log1p(b * t), a * t / (1 + b * t), np.ones_like(t)]),
+        "diffusion": lambda t, a, b, c: np.column_stack([np.ones_like(t), np.sqrt(t + c), b / (2 * np.sqrt(t + c))]),
     }[name]
 
 
-def gen_drift(w):
-    import scipy.optimize
-    w.writerow(["model", "inj_a", "inj_b", "inj_c", "param", "value", "stderr"])
+def gen_drift(writer) -> None:
+    writer.writerow(["model", "inj_a", "inj_b", "inj_c", "param", "value", "stderr"])
     y0 = np.diff(read_phase(os.path.join(FIX, "noise", alpha_file(0))))
     t = np.arange(len(y0), dtype=float)
     for name, inj in DRIFT_CASES:
-        f, jac = drift_model(name), drift_jac(name)
+        fn, jac = drift_model(name), drift_jac(name)
         p0 = np.array(inj[:2] if name == "linear" else inj)
-        y = y0 + f(t, *p0)
-        sol = scipy.optimize.least_squares(lambda p: f(t, *p) - y, p0, jac=lambda p: jac(t, *p),
-                                           method="lm", x_scale="jac",
-                                           xtol=1e-15, ftol=1e-15, gtol=1e-15, max_nfev=100000)
-        J = sol.jac
+        y = y0 + fn(t, *p0)
+        sol = scipy.optimize.least_squares(
+            lambda p: fn(t, *p) - y, p0, jac=lambda p: jac(t, *p),
+            method="lm", x_scale="jac", xtol=1e-15, ftol=1e-15, gtol=1e-15, max_nfev=100000,
+        )
         s2 = np.sum(sol.fun ** 2) / (len(y) - len(p0))
-        cov = s2 * np.linalg.inv(J.T @ J)
-        for k, (v, c) in enumerate(zip(sol.x, np.diag(cov))):
-            w.writerow([name, fmt(inj[0]), fmt(inj[1]), fmt(inj[2]), "abc"[k], fmt(float(v)), fmt(float(np.sqrt(c)))])
+        cov = s2 * np.linalg.inv(sol.jac.T @ sol.jac)
+        for k, (val, var) in enumerate(zip(sol.x, np.diag(cov))):
+            writer.writerow([name, fmt(inj[0]), fmt(inj[1]), fmt(inj[2]), "abc"[k], fmt(float(val)), fmt(float(np.sqrt(var)))])
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=os.path.join(FIX, "allantools"))
-    args = ap.parse_args()
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", default=os.path.join(FIX, "allantools"))
+    args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
-    for fname, gen in (("edf.csv", gen_edf), ("ci.csv", gen_ci), ("noiseid.csv", gen_noiseid),
-                       ("welch.csv", gen_welch), ("dynamic.csv", gen_dynamic), ("gaps.csv", gen_gaps),
-                       ("drift.csv", gen_drift),
-                       ("devs.csv", gen_devs)):
-        with open(os.path.join(args.out, fname), "w", newline="") as f:
-            gen(csv.writer(f, lineterminator="\n"))
+    for fname, gen in (
+        ("edf.csv", gen_edf), ("ci.csv", gen_ci), ("noiseid.csv", gen_noiseid),
+        ("welch.csv", gen_welch), ("dynamic.csv", gen_dynamic), ("gaps.csv", gen_gaps),
+        ("drift.csv", gen_drift), ("devs.csv", gen_devs),
+    ):
+        with open(os.path.join(args.out, fname), "w", newline="") as fh:
+            gen(csv.writer(fh, lineterminator="\n"))
         print("wrote", fname, file=sys.stderr)
-    with open(os.path.join(args.out, "VERSION"), "w") as f:
-        f.write("allantools %s\nnumpy %s\nscipy %s\n" % (at.__version__, np.__version__,
-                                                         __import__("scipy").__version__))
+    with open(os.path.join(args.out, "VERSION"), "w") as fh:
+        fh.write(f"allantools {at.__version__}\nnumpy {np.__version__}\nscipy {scipy.__version__}\n")
 
 
 if __name__ == "__main__":

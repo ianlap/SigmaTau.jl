@@ -1,13 +1,5 @@
-# Time AllanDeviations.jl on the record written by bench_sigmatau.jl.
-#
-#   julia --project=tools/validation/allandeviations bench/bench_allandeviations.jl [N]
-#   julia --project=tools/validation/allandeviations bench/bench_allandeviations.jl --tag <name>
-#
-# Reads bench/results/input_<key>.txt and the τ grid from sigmatau_<key>.json
-# (<key> is N, default 25000, or the tag), compiles each kernel with one call,
-# then times it as the minimum of 20 calls (one call for a tagged record) and
-# writes bench/results/allandeviations_<key>.json. AllanDeviations.jl has no
-# modified total or Hadamard total. Single-threaded, as the package is.
+# Benchmark AllanDeviations.jl on the record written by bench_sigmatau.jl.
+
 using AllanDeviations, Printf
 
 const OUT = joinpath(@__DIR__, "results")
@@ -22,14 +14,12 @@ x = parse.(Float64, readlines(joinpath(OUT, "input_$KEY.txt")))
 taus = ms .* tau0
 rate = 1 / tau0
 
-# SigmaTau's adev and hdev are the overlapping estimators, AllanDeviations' default.
-kernels = (("adev", allandev), ("mdev", mallandev), ("hdev", hadamarddev),
-           ("tdev", timedev), ("totdev", totaldev))
+kernels = (("adev", allandev), ("mdev", mallandev), ("hdev", hadamarddev), ("tdev", timedev), ("totdev", totaldev))
 reps = TAGGED ? 1 : 20
 println("AllanDeviations ", pkgversion(AllanDeviations), ", Julia ", VERSION, ", N = ", length(x))
 secs = Dict{String,Float64}()
 for (name, f) in kernels
-    f(x, rate; taus)                                    # compile
+    f(x, rate; taus) # warm up
     secs[name] = minimum(@elapsed(f(x, rate; taus)) for _ in 1:reps)
     @printf("  %-8s %10.3f ms (min of %d)\n", name, 1e3 * secs[name], reps)
 end
