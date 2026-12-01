@@ -237,7 +237,6 @@ export function results() {
   };
 }
 
-export function plotElement() { return root?.querySelector("[data-ref=plot]") ?? null; }
 export function hint() {
   if (state.steer.view === "record") return multi() ? "Color = clock · the steered phase over the whole record" : "Steered phase, with the frequency correction in force on the right axis";
   return multi() ? "Color = clock · solid = steered · dashed = free-running" : "Free-running and steered σ(τ) · gray = the settled loop as the clock model predicts it";

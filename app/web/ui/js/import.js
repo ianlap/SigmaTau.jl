@@ -96,10 +96,10 @@ function sizeKind(columns) {
 const BIPM_HEAD = /^\s*#?\s*MJD\s+\[(UTCr?)-UTC\((.+?)\s*\)\]\s*\/\s*ns/i;
 function sniffBipm(name, lines, [, scale, lab]) {
   const rows = [], mjd = [], ns = [];
-  for (const l of lines) {
-    const f = l.trim().split(/\s+/);
+  for (let j = 0; j < lines.length; j++) {
+    const f = lines[j].trim().split(/\s+/);
     if (f.length < 2 || !/^\d+$/.test(f[0]) || !Number.isFinite(Number(f[1]))) continue;
-    if (rows.length < PREVIEW_ROWS) rows.push({ ln: lines.indexOf(l) + 1, f: [f[0], f[1]] });
+    if (rows.length < PREVIEW_ROWS) rows.push({ ln: j + 1, f: [f[0], f[1]] });
     mjd.push(Number(f[0])); ns.push(Number(f[1]));
   }
   const head = lines.findIndex((l) => BIPM_HEAD.test(l));

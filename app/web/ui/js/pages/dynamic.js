@@ -68,7 +68,7 @@ function ensureMaps(clocks) {
     fetchDynamic(c).then((out) => {
       if (inflight.get(c.id) !== key) return;
       inflight.delete(c.id);
-      update(() => { c.dynamic = { key, ...out.dynamic }; c.dynamicError = null; });
+      update(() => { c.dynamic = { key, ...out.dynamic }; });
     }).catch((err) => {
       if (inflight.get(c.id) !== key) return;
       inflight.delete(c.id);
@@ -269,7 +269,7 @@ export function refresh() {
   drawSlice(area, ready);
 }
 
-// ── Several clocks: σ over time at one τ ──
+// Several clocks: σ over time at one τ
 // One line per clock through its windows, so a clock that drifts or steps
 // stands out against the others at the same τ. The dotted lines are each
 // clock's whole-record value from the last run.

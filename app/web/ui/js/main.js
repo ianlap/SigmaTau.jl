@@ -36,7 +36,7 @@ const ctx = {
   status: (kind, text) => { transient = { kind, text, gen: state.run.gen ?? 0, until: Date.now() + 8000 }; renderStatus(); },
 };
 
-// ── Routing ──
+// Routing
 // The address after "#": a page, and for the help its topic and section, as in "help/data/The-record-check".
 const route = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ""; } };
 
@@ -66,7 +66,7 @@ document.addEventListener("click", (e) => {
   if (href?.startsWith("#") && href.slice(1) === route()) go(route());
 });
 
-// ── Records ──
+// Records
 const controllers = new Map();
 
 async function loadClock(c) {
@@ -298,7 +298,7 @@ function selectClock(id) {
   go("data");
 }
 
-// ── Run ──
+// Run
 let runCtl = null;
 let runGen = 0;      // the input generation the run in flight started from
 
@@ -350,7 +350,7 @@ async function run() {
   if (failed) ctx.status("error", `${failed} of ${clocks.length} clocks failed: ${clocks.find((c) => c.error)?.error}`);
 }
 
-// ── Header chip and status bar ──
+// Header chip and status bar
 function renderChip() {
   const dot = document.getElementById("record-dot");
   const text = document.getElementById("record-chip-text");
@@ -418,7 +418,7 @@ subscribe(() => { if (transient && over(transient)) transient = null; render(); 
 document.addEventListener("change", () => { if (transient?.kind === "error") { transient = null; renderStatus(); } }, true);
 window.addEventListener("themechange", render);
 
-// ── File menu: exports, report, session ──
+// File menu: exports, report, session
 const exportBtn = document.getElementById("export-btn");
 const exportMenu = document.getElementById("export-menu");
 exportBtn.addEventListener("click", () => {
@@ -514,7 +514,7 @@ async function plotImage(kind) {
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
-// ── Header buttons and keys ──
+// Header buttons and keys
 document.getElementById("record-chip").addEventListener("click", () => go("data"));
 // Page settings (data-ctl) live in the panel or in a page toolbar.
 for (const type of ["click", "change"]) {
@@ -526,14 +526,25 @@ document.addEventListener("keydown", (e) => {
   if (document.querySelector("dialog[open]")) return;
   if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key === "Enter")) { e.preventDefault(); run(); return; }
   if (e.key === "F1") { e.preventDefault(); go(state.page === "help" ? "help" : `help/${state.page}`); return; }
-  if (e.key === "Escape" && state.run.state === "running") { e.preventDefault(); cancelRun(); return; }
+  if (e.key === "Escape") {
+    const openMenu = document.querySelector(".menu-wrap .menu:not([hidden])");
+    if (openMenu) {
+      e.preventDefault();
+      openMenu.hidden = true;
+      const btn = openMenu.closest(".menu-wrap")?.querySelector("button");
+      btn?.setAttribute("aria-expanded", "false");
+      btn?.focus();
+      return;
+    }
+    if (state.run.state === "running") { e.preventDefault(); cancelRun(); return; }
+  }
   if (e.target.closest("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
   const i = "123456789".indexOf(e.key);
   if (i >= 0) go(ORDER[i]);
   if (e.key === "?") { e.preventDefault(); openHelpMenu(); }
 });
 
-// ── Drag and drop anywhere ──
+// Drag and drop anywhere
 let dragDepth = 0;
 const isFileDrag = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
 document.addEventListener("dragenter", (e) => { if (isFileDrag(e)) { dragDepth++; document.body.classList.add("dragging"); } });
@@ -550,7 +561,7 @@ document.addEventListener("drop", async (e) => {
   await (isSession(file.text) ? openSession(file) : importFile(file, activeClock()));
 });
 
-// ── Start ──
+// Start
 webLinks((message) => ctx.status("error", message));
 initPanel({ run, cancel: cancelRun, addClock, selectClock, setReference, removeClock });
 initLayout({ run });

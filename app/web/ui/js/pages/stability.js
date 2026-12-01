@@ -309,7 +309,7 @@ function draw(clocks, devs) {
   }
 }
 
-// ── Noise identification overlay ──
+// Noise identification overlay
 // The strip along the top shows, per clock, the noise type identified at each
 // τ, as runs of equal type. With one clock, dashed guides show the slope each
 // run implies for the estimator the strip comes from.

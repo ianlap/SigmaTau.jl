@@ -232,7 +232,6 @@ export function results() {
   };
 }
 
-export function plotElement() { return root?.querySelector("[data-ref=plot]") ?? null; }
 export function hint() {
   return multi() ? "Color = clock · solid = RMS · dashed = the chosen share of trials" : `Solid = RMS · dashed = the chosen share of trials · dotted = worst trial · gray = predicted from the noise model, or claimed by the filter · thin = ${reference(state.hold.drift)}`;
 }

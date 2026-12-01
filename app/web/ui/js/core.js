@@ -117,8 +117,13 @@ function request(clock, command, extra, tau0) {
 // The core answers in its versioned JSON (schema_version 1, see docs/src/reference/cli.md).
 // The pages read columns, so it is reshaped once, here; `doc` keeps the
 // original for the JSON export.
-function view(doc) {
+function checkSchema(doc) {
   if (doc.schema_version !== 1) throw new Error(`the analysis core speaks schema ${doc.schema_version}; this page needs 1`);
+  return doc;
+}
+
+function view(doc) {
+  checkSchema(doc);
   const r = doc.record ?? {};
   const record = {
     n: r.n, tau0: r.tau0, kind: r.quantity, source: doc.source, series: r.series,
@@ -251,9 +256,8 @@ export const distKey = (clock, what) => JSON.stringify(distRequest(clock, what))
 
 export async function distribution(clock, what, signal) {
   // The page's own name for the one option the core can refuse here.
-  const doc = await post(distRequest(clock, what), signal)
-    .catch((err) => remedy(err.message.startsWith("--lags") ? new Error(`Lags${err.message.slice(6)}`) : err));
-  if (doc.schema_version !== 1) throw new Error(`the analysis core speaks schema ${doc.schema_version}; this page needs 1`);
+  const doc = checkSchema(await post(distRequest(clock, what), signal)
+    .catch((err) => remedy(err.message.startsWith("--lags") ? new Error(`Lags${err.message.slice(6)}`) : err)));
   return { statistics: doc.statistics, histogram: doc.histogram, acf: doc.acf };
 }
 
@@ -285,11 +289,7 @@ const holdoverRequest = (clock, frac = state.hold.frac || (state.hold.kalman ? 4
 export const holdoverKey = (clock) => JSON.stringify(holdoverRequest(clock));
 
 // The core's JSON as is.
-export async function holdover(clock, signal) {
-  const doc = await post(holdoverRequest(clock), signal);
-  if (doc.schema_version !== 1) throw new Error(`the analysis core speaks schema ${doc.schema_version}; this page needs 1`);
-  return doc;
-}
+export const holdover = (clock, signal) => post(holdoverRequest(clock), signal).then(checkSchema);
 
 // The time constant the Steering page starts from: 1/128 of the record.
 export const steerDefault = (clock) => Math.max(4, Math.round(samples(clock) / 128)) * clock.record.tau0;
@@ -314,20 +314,12 @@ const steerRequest = (clock) => {
 export const steerKey = (clock) => JSON.stringify(steerRequest(clock));
 
 // The core's `steer` object as is.
-export async function steer(clock, signal) {
-  const doc = await post(steerRequest(clock), signal);
-  if (doc.schema_version !== 1) throw new Error(`the analysis core speaks schema ${doc.schema_version}; this page needs 1`);
-  return doc.steer;
-}
+export const steer = (clock, signal) => post(steerRequest(clock), signal).then((doc) => checkSchema(doc).steer);
 
 // A timescale from several clocks, or their separation by a hat; the core's JSON as is.
-export async function ensemble(body, signal) {
-  const doc = await post(body, signal);
-  if (doc.schema_version !== 1) throw new Error(`the analysis core speaks schema ${doc.schema_version}; this page needs 1`);
-  return doc;
-}
+export const ensemble = (body, signal) => post(body, signal).then(checkSchema);
 
-// ── Live measurement ──
+// Live measurement
 // `sigmatau live` runs until stopped and writes one JSON line per update;
 // the shell keeps the lines and the page polls for the ones it has not seen.
 export async function liveStart(args) {
@@ -362,7 +354,7 @@ function headingLines(text) {
   return Math.max(first, 0);
 }
 
-// ── Tables of phase noise ──
+// Tables of phase noise
 // A clock of kind "spectrum" is a table of ℒ(f), S_φ, S_x or S_y against the
 // offset frequency. `sigmatau phasenoise` integrates it to the deviations it
 // supports; the page's Spectrum takes S_y and S_x of each point of the table.
@@ -384,7 +376,7 @@ function tableSx(f, v, density, carrier) {
 }
 
 function tableView(doc) {
-  if (doc.schema_version !== 1) throw new Error(`the analysis core speaks schema ${doc.schema_version}; this page needs 1`);
+  checkSchema(doc);
   const t = doc.spectrum, sx = tableSx(t.f, t.value, t.quantity, t.carrier);
   const record = { n: t.n, tau0: null, kind: "spectrum", source: doc.source, check: null,
     table: { f: t.f, value: t.value, density: t.quantity, carrier: t.carrier, band: t.band } };
@@ -399,10 +391,9 @@ function tableView(doc) {
 }
 
 const tableRun = (clock, devs, signal) => post(tableRequest(clock, devs), signal).then(tableView);
+
 // The σ(τ) that noise models predict (MDEV, ADEV and MHDEV per model), closed form.
 export async function modelPreview({ n, tau0, models }, signal) {
   const args = ["model", "--synth", n, "--tau0", tau0, ...models.flatMap((m) => ["--clock-model", m.join(":")]), "--format", "json"];
-  const doc = await post({ args: args.map(String), file: null }, signal);
-  if (doc.schema_version !== 1) throw new Error(`the analysis core speaks schema ${doc.schema_version}; this page needs 1`);
-  return doc.model;
+  return checkSchema(await post({ args: args.map(String), file: null }, signal)).model;
 }

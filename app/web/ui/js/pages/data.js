@@ -454,7 +454,7 @@ function drawAcf(c) {
   }, CONFIG);
 }
 
-// ── A table of phase noise ──
+// A table of phase noise
 const TYPED = new Set(["dead_time", "carrier", "band-lo", "band-hi"]);
 const DENSITY_TEXT = { L: ["ℒ(f)", "dBc/Hz"], Sphi: ["S<sub>φ</sub>(f)", "rad²/Hz"], Sx: ["S<sub>x</sub>(f)", "s²/Hz"], Sy: ["S<sub>y</sub>(f)", "1/Hz"] };
 
@@ -639,8 +639,8 @@ function onChange(e) {
   else if (f === "dead_noise") update((s) => { c.dead_noise = e.target.value; markStale(s, "inputs"); });
   else if (f === "dead_time") {
     const v = e.target.value === "" ? 0 : Number(e.target.value), T = c.record?.tau0;
-    if (!(Number.isFinite(v) && v < T)) {
-      ctx.status("error", `The dead time must be below the interval between readings, ${num(T, 4)} s.`);
+    if (!(Number.isFinite(v) && v >= 0 && v < T)) {
+      ctx.status("error", `The dead time must be between 0 and the interval between readings, ${num(T, 4)} s.`);
       refresh();
       return;
     }

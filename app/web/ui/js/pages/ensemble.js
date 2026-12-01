@@ -336,7 +336,7 @@ function refreshHat(r, req) {
   const color = (i) => (pairs || clocks[i] ? seriesColor(pairs ? i : clocks[i].slot) : clocks.length ? css("--ink-2") : seriesColor(i));
   const sigma = e.axis === "sigma_x" ? "σ<sub>x</sub>(τ) (s)" : "σ<sub>y</sub>(τ)";
   root.querySelector("[data-ref=title]").textContent = `${e.label} of each clock`;
-  root.querySelector("[data-ref=sub]").textContent = `${HAT_METHODS.find(([id]) => id === (r.interval === "klts" ? "klts" : r.method))[1]} · ${r.clocks.length} clocks · ${r.n} samples · τ₀ = ${interval(r.tau0)} · ${num(100 * r.confidence, 3)} % intervals`;
+  root.querySelector("[data-ref=sub]").textContent = `${HAT_METHODS.find(([id]) => id === (r.interval === "klts" ? "klts" : r.method))[1]} · ${r.clocks.length} clocks · ${thousands(r.n)} samples · τ₀ = ${interval(r.tau0)} · ${num(100 * r.confidence, 3)} % intervals`;
   root.querySelector(".ens-weights").hidden = true;
   const tau = col(res.clocks[0], "tau"), resolved = (c) => c.points.filter((p) => p.dev !== null).length;
   const first = (p) => (p.dev === null && p.ci_upper !== null ? `&lt; ${sci(p.ci_upper, 3)}` : sci(p.dev, 3));
@@ -383,7 +383,7 @@ function refreshCross(r, { a, b }) {
   const x = r.adev, sp = r.spec, ca = seriesColor(a.slot), cb = seriesColor(b.slot), dev = css("--accent"), ink = css("--ink-2");
   const resolved = x.covar.filter((v, i) => v > x.uncertainty[i]).length;
   root.querySelector("[data-ref=title]").textContent = "Cross Allan deviation of the two channels";
-  root.querySelector("[data-ref=sub]").textContent = `${a.name} × ${b.name} · ${r.record.n} samples · τ₀ = ${interval(r.record.tau0)}`;
+  root.querySelector("[data-ref=sub]").textContent = `${a.name} × ${b.name} · ${thousands(r.record.n)} samples · τ₀ = ${interval(r.record.tau0)}`;
   const wcard = root.querySelector(".ens-weights"), relaid = wcard.hidden;
   wcard.hidden = false;
   root.querySelector("[data-ref=title2]").innerHTML = "Cross-spectrum S<sub>y</sub>(f)";
@@ -443,7 +443,7 @@ export function refresh() {
   const wcard = root.querySelector(".ens-weights"), relaid = wcard.hidden === weighted;
   wcard.hidden = !weighted;
   const alg = ALGS.find(([id]) => id === r.algorithm)?.[1] ?? r.algorithm;
-  root.querySelector("[data-ref=sub]").textContent = `${alg}${r.pivot ? ` at ${names[r.pivot - 1]}` : ""}${r.steps ? `, ${r.steps} steps` : ""}${r.flicker ? ", flicker states" : ""} · ${r.n} samples · τ₀ = ${interval(r.tau0)} · against ${r.reference || clocks[0]?.against || "the file's reference"}`;
+  root.querySelector("[data-ref=sub]").textContent = `${alg}${r.pivot ? ` at ${names[r.pivot - 1]}` : ""}${r.steps ? `, ${r.steps} steps` : ""}${r.flicker ? ", flicker states" : ""} · ${thousands(r.n)} samples · τ₀ = ${interval(r.tau0)} · against ${r.reference || clocks[0]?.against || "the file's reference"}`;
   // With flicker states on: the Markov states each clock's fitted model carries.
   const states = (i) => [[r.flicker.fm[i], "FM"], [r.flicker.pm[i], "PM"]].filter(([k]) => k).map(([k, kind]) => `${k} ${kind}`).join(" + ");
   const carried = r.flicker ? names.map((n, i) => [n, states(i)]).filter(([, s]) => s) : [];
@@ -474,20 +474,26 @@ export function refresh() {
 }
 
 // The File menu's results, of the view shown: the hat's σ(τ) of each clock
-// separated, or the scale's ADEV and each clock's against the scale or the
-// reference as plotted, with the clock's weights. The JSON is the core's, with
-// the clocks named as on the page.
+// separated, the two-channel cross ADEV, or the scale's ADEV and each clock's
+// against the scale or the reference as plotted, with the clock's weights.
 export function results() {
-  const req = request(), r = state.ens.result, hat = state.ens.view === "hat";
-  const doc = r?.key === JSON.stringify(req.body) ? (hat ? r.hat : r.ts) : null;
-  const base = hat
+  const req = request(), r = state.ens.result, view = state.ens.view;
+  const doc = r?.key === JSON.stringify(req.body) ? (view === "hat" ? r.hat : view === "cross" ? r.cross : r.ts) : null;
+  const base = view === "hat"
     ? { what: "Hat results", file: "hat", columns: ["clock", "estimator", "tau_s", "sigma", "ci_lo", "ci_hi", "edf", "neff"] }
-    : { what: "Time scale table", file: "timescale", columns: ["clock", "against", "tau_s", "adev", "weight", "weight_mean", "error_rms_s"] };
+    : view === "cross"
+      ? { what: "Cross-channel results", file: "cross", columns: ["tau_s", "cross", "uncertainty", "channel_a", "channel_b"] }
+      : { what: "Time scale table", file: "timescale", columns: ["clock", "against", "tau_s", "adev", "weight", "weight_mean", "error_rms_s"] };
   if (!doc) return { ...base, rows: [], json: null };
-  if (hat) {
+  if (view === "hat") {
     const names = hatNames(doc, req);
     return { ...base, json: { ...doc, clocks: names },
       rows: doc.results.flatMap((res) => res.clocks.flatMap((c, i) => c.points.map((p) => [names[i], res.deviation, p.tau, p.dev, p.ci_lower, p.ci_upper, p.edf, p.neff]))) };
+  }
+  if (view === "cross") {
+    const x = doc.adev;
+    return { ...base, json: { channels: [req.a.name, req.b.name], cross_adev: x, cross_spectrum: doc.spec },
+      rows: x.tau.map((t, i) => [t, x.covar[i] > 0 ? x.dev[i] : null, x.uncertainty[i], x.dev_a[i], x.dev_b[i]]) };
   }
   const names = scaleNames(doc, req), a = doc.adev, against = againstOf(req.clocks), dev = against === "scale" ? a.clocks : a.readings;
   return { ...base, json: { ...doc, clocks: names },

@@ -5,7 +5,7 @@
 import { state, update } from "../state.js";
 import { modelPreview } from "../core.js";
 import { loadPlotly, baseLayout, logAxis, CONFIG, seriesColor, LINE_W } from "../plot.js";
-import { escapeHtml as h } from "../format.js";
+import { thousands, escapeHtml as h } from "../format.js";
 
 const MAX_CLOCKS = 8;
 const DEVS = [["mdev", "MDEV"], ["adev", "ADEV"], ["mhdev", "MHDEV"]];
@@ -79,7 +79,7 @@ export function mount(el, c) {
   loadPlotly().then((P) => { Plotly = P; refresh(); }).catch(() => {});
 }
 
-// ── the clocks being defined ──
+// The clocks being defined
 function clocksHtml() {
   const S = state.synth;
   return `<div class="card-row"><h2>Clocks</h2><button class="btn" type="button" data-act="add" ${S.clocks.length >= MAX_CLOCKS ? "disabled" : ""}>Add a clock</button></div>
@@ -131,7 +131,7 @@ function onClick(e) {
   if (act === "remove" && S.clocks.length > 1) update((s) => { s.synth.clocks.splice(i, 1); });
 }
 
-// ── the preview ──
+// Preview
 const previewBody = () => ({ n: state.synth.n, tau0: state.synth.tau0, models: state.synth.clocks.map(model) });
 function ensure() {
   const S = state.synth;
@@ -177,7 +177,7 @@ export function refresh() {
   const missing = doc.clocks.some((c) => !c[S.dev]);
   if (!lines.length) return showEmpty(missing ? `Random-run FM has no ${label}. Choose MHDEV.` : "Give a clock some noise to see its stability.");
   showEmpty("");
-  root.querySelector("[data-ref=sub]").textContent = `${label} · ${doc.n} samples · τ₀ = ${doc.tau0} s${missing ? ` · random-run FM has no ${label}` : ""}`;
+  root.querySelector("[data-ref=sub]").textContent = `${label} · ${thousands(doc.n)} samples · τ₀ = ${doc.tau0} s${missing ? ` · random-run FM has no ${label}` : ""}`;
   if (!Plotly) return;
   Plotly.react(root.querySelector("[data-ref=plot]"), lines.map(({ i, y }) => ({
     x: doc.tau, y, name: S.clocks[i].name, mode: "lines+markers", line: { color: seriesColor(i), width: LINE_W }, marker: { color: seriesColor(i), size: 5 },

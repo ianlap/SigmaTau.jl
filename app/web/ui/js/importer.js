@@ -54,7 +54,7 @@ export function openImport(file, prev = null, pick = null) {
   };
   if (!st.values.length) st.values = [guess.value];
   st.values = st.values.filter((c) => c !== st.time);
-  if (!st.values.length) st.time = 0, st.values = [guess.value];
+  if (!st.values.length) { st.time = 0; st.values = [guess.value]; }
   const fromMemory = !!mem;
   // In a clock list the first clock is only a default: the first click picks instead of adding.
   let picked = !!p || named.length > 0;
@@ -349,7 +349,6 @@ export function openImport(file, prev = null, pick = null) {
       else if (t.id === "imp-factor") { st.factor = t.value; render(); }
       else if (t.id === "imp-remember") st.remember = t.checked;
       else if (t.id === "imp-density") { st.density = t.value; render(); }
-
       else if (t.id === "imp-keep-zeros") { st.keepZeros = t.checked; render(); }
     };
     dlg.oninput = (e) => {
@@ -362,9 +361,11 @@ export function openImport(file, prev = null, pick = null) {
       }
       if (e.target.id === "imp-carrier") {   // the field keeps its focus: only the foot changes
         st.carrierIn = e.target.value;
-        const err = tableError();
+        const f = s.columns[0] ?? [], err = s.bad ? `Line ${s.bad} is not numeric. The core will refuse the file.` : tableError();
         dlg.querySelector("[data-act=load]").disabled = !!err;
-        dlg.querySelector(".imp-foot .summary").innerHTML = err ? `<span class="err">${h(err)}</span>` : "";
+        dlg.querySelector(".imp-foot .summary").innerHTML = err
+          ? `<span class="err">${h(err)}</span>`
+          : h(`${thousands(f.length)} offsets from ${num(f[0], 4)} Hz to ${num(f[f.length - 1], 4)} Hz`);
         return;
       }
       if (e.target.id === "imp-tau0") {
