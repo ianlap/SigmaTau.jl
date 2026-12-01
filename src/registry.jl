@@ -52,11 +52,12 @@ for f in (_ESTIMATOR_NAMES..., :dadev, :dhdev)
         @eval adev(data::FrequencyData, m_values::Vector{Int}; dead_time::Real=0, kwargs...) =
             dead_time != 0  ? _dead_time_adev(data, m_values, Float64(dead_time); kwargs...) :
             _has_gaps(data) ? _gap_result(:adev, _gap_record(data), m_values; kwargs...) :
-                              adev(_freq_to_phase(data), m_values; kwargs...)
+                              _adev_gapfree(_freq_to_phase(data), m_values; kwargs...)
     elseif f in (:mdev, :tdev, :hdev, :mhdev, :htdev, :mtie, :tierms)
+        gf = Symbol("_", f, "_gapfree")
         @eval $f(data::FrequencyData, m_values::Vector{Int}; kwargs...) = _has_gaps(data) ?
             _gap_result($(QuoteNode(f)), _gap_record(data), m_values; kwargs...) :
-            $f(_freq_to_phase(data), m_values; kwargs...)
+            $gf(_freq_to_phase(data), m_values; kwargs...)
     else
         @eval $f(data::FrequencyData, m_values::Vector{Int}; kwargs...) = $f(_freq_to_phase(data), m_values; kwargs...)
     end

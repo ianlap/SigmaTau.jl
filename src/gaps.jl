@@ -1,11 +1,13 @@
 # Gap-tolerant stability estimation: omits terms touching missing (NaN) samples (SP1065 §10.4).
 
-struct _GapRecord
-    x::Vector{Float64}        # phase [s], 0 at missing samples
-    bad::Vector{Int}          # prefix count of missing units
-    edges::Bool               # true for FrequencyData (units are frequency intervals)
-    noise_x::Vector{Float64}  # gap-bridged phase for noise identification
-    tau0::Float64             # sample interval [s]
+mutable struct _GapRecord
+    const x::Vector{Float64}        # phase [s], 0 at missing samples
+    const bad::Vector{Int}          # prefix count of missing units
+    const edges::Bool               # true for FrequencyData (units are frequency intervals)
+    const raw::Vector{Float64}      # original phase or frequency values for lazy noise_x
+    noise_x::Vector{Float64}        # gap-bridged phase for noise identification
+    noise_ready::Bool               # whether noise_x has been built
+    const tau0::Float64             # sample interval [s]
 end
 
 _anynan(v) = mapreduce(isnan, |, v; init=false) # vectorized scan (~5x faster than any on gap-free data)
@@ -23,22 +25,33 @@ function _missing_prefix(v::AbstractVector{<:Real})
 end
 
 function _gap_record(data::PhaseData)
-    x = Float64[isfinite(v) ? Float64(v) : 0.0 for v in data.x]
-    return _GapRecord(x, _missing_prefix(data.x), false, _gap_noise_record(_f64(data.x), false), data.tau0)
+    raw = _f64(data.x)
+    x = Float64[isfinite(v) ? v : 0.0 for v in raw]
+    return _GapRecord(x, _missing_prefix(raw), false, raw, Float64[], false, data.tau0)
 end
 
 function _gap_record(data::FrequencyData)
-    y = Float64[isfinite(v) ? Float64(v) : 0.0 for v in data.y]
+    raw = _f64(data.y)
+    y = Float64[isfinite(v) ? v : 0.0 for v in raw]
     x = _freq_to_phase(FrequencyData(y, data.tau0)).x
-    return _GapRecord(x, _missing_prefix(data.y), true, _gap_noise_record(_f64(data.y), true) .* data.tau0, data.tau0)
+    return _GapRecord(x, _missing_prefix(raw), true, raw, Float64[], false, data.tau0)
 end
 
-function _gap_noise_record(v::Vector{Float64}, is_freq::Bool)
-    ok = findall(isfinite, v)
-    isempty(ok) && return Float64[]
-    w = v[first(ok):last(ok)]
+function _gap_noise_x!(g::_GapRecord)
+    if !g.noise_ready
+        g.noise_x = _gap_noise_record(g.raw, g.edges, g.edges ? g.tau0 : 1.0)
+        g.noise_ready = true
+    end
+    return g.noise_x
+end
+
+function _gap_noise_record(v::Vector{Float64}, is_freq::Bool, scale::Float64=1.0)
+    i1 = findfirst(isfinite, v)
+    i1 === nothing && return Float64[]
+    i2 = findlast(isfinite, v)::Int
+    w = v[i1:i2]
     prev = 1
-    for k in 2:length(w)
+    @inbounds for k in 2:length(w)
         isfinite(w[k]) || continue
         for j in prev+1:k-1
             w[j] = w[prev] + (w[k] - w[prev]) * (j - prev) / (k - prev) # linear bridge for noise ID
@@ -49,7 +62,7 @@ function _gap_noise_record(v::Vector{Float64}, is_freq::Bool)
     x = Vector{Float64}(undef, length(w) + 1)
     x[1], acc = 0.0, 0.0
     @inbounds for k in eachindex(w)
-        acc += w[k]
+        acc += w[k] * scale
         x[k + 1] = acc
     end
     return x
@@ -81,14 +94,38 @@ function _gap_prefix(g::_GapRecord)
     return cs
 end
 
-function _gap_sum(term, g::_GapRecord, span::Int, pts::NTuple{K,Int}) where {K}
+@inline function _pts_ok(bad::Vector{Int}, i::Int, pts::NTuple{K,Int}) where {K}
+    @inbounds for o in pts
+        bad[i + o + 1] == bad[i + o] || return false
+    end
+    return true
+end
+
+function _gap_sum(term::F, g::_GapRecord, span::Int, pts::NTuple{K,Int}) where {F,K}
     s, n = 0.0, 0
-    @inbounds for i in 1:length(g.x)-span
-        ok = (K == 0 || g.edges) ? _span_ok(g, i, i + span) : all(o -> _point_ok(g, i + o), pts)
-        ok || continue
-        d = term(i)
-        s += d * d
-        n += 1
+    bad = g.bad
+    hi = length(g.x) - span
+    if g.edges
+        @inbounds for i in 1:hi
+            bad[i + span] == bad[i] || continue
+            d = term(i)
+            s += d * d
+            n += 1
+        end
+    elseif K == 0
+        @inbounds for i in 1:hi
+            bad[i + span + 1] == bad[i] || continue
+            d = term(i)
+            s += d * d
+            n += 1
+        end
+    else
+        @inbounds for i in 1:hi
+            _pts_ok(bad, i, pts) || continue
+            d = term(i)
+            s += d * d
+            n += 1
+        end
     end
     return s, n
 end
@@ -126,15 +163,24 @@ function _gap_mtie(g::_GapRecord, m_values::Vector{Int})
     N = length(g.x)
     devs = Vector{Float64}(undef, length(m_values))
     counts = Vector{Int}(undef, length(m_values))
-    measured = [_point_ok(g, i) for i in 1:N]
-    for (k, m) in enumerate(m_values)
+    maxq = Vector{Int}(undef, N)
+    minq = Vector{Int}(undef, N)
+    if !g.edges
+        @inbounds for (k, m) in enumerate(m_values)
+            best, n = _mtie_window_max(g.x, g.bad, false, 1, N, m, maxq, minq)
+            devs[k] = n > 0 ? best : NaN
+            counts[k] = n
+        end
+        return devs, counts
+    end
+    @inbounds for (k, m) in enumerate(m_values)
         best, n, lo = 0.0, 0, 1
         while lo <= N
             hi = lo
-            while hi < N && (g.edges ? g.bad[hi + 1] == g.bad[hi] : true)
+            while hi < N && g.bad[hi + 1] == g.bad[hi]
                 hi += 1
             end
-            b, c = _mtie_window_max(g.x, measured, lo, hi, m)
+            b, c = _mtie_window_max(g.x, g.bad, true, lo, hi, m, maxq, minq)
             best = max(best, b)
             n += c
             lo = hi + 1
@@ -145,36 +191,38 @@ function _gap_mtie(g::_GapRecord, m_values::Vector{Int})
     return devs, counts
 end
 
-function _mtie_window_max(x::Vector{Float64}, measured::Vector{Bool}, lo::Int, hi::Int, m::Int)
+function _mtie_window_max(x::Vector{Float64}, bad::Vector{Int}, edges::Bool,
+                          lo::Int, hi::Int, m::Int, maxq::Vector{Int}, minq::Vector{Int})
     best, count = 0.0, 0
     hi - lo < m && return best, count
-    maxq = Vector{Int}(undef, hi - lo + 1)
-    minq = similar(maxq)
     h1 = h2 = 1
     t1 = t2 = 0
-    for j in lo:hi
+    @inbounds for j in lo:hi
         while h1 <= t1 && maxq[h1] < j - m
             h1 += 1
         end
         while h2 <= t2 && minq[h2] < j - m
             h2 += 1
         end
-        if measured[j]
-            while h1 <= t1 && x[maxq[t1]] <= x[j]
+        if edges || bad[j + 1] == bad[j]
+            xj = x[j]
+            while h1 <= t1 && x[maxq[t1]] <= xj
                 t1 -= 1
             end
             maxq[t1 += 1] = j
-            while h2 <= t2 && x[minq[t2]] >= x[j]
+            while h2 <= t2 && x[minq[t2]] >= xj
                 t2 -= 1
             end
             minq[t2 += 1] = j
         end
         j - lo >= m && h1 <= t1 && (best = max(best, x[maxq[h1]] - x[minq[h2]]))
     end
-    cm = cumsum([measured[j] for j in lo:hi])
-    for i in lo:hi-m
-        a = i - lo + 1
-        (cm[a + m] - (a > 1 ? cm[a - 1] : 0)) >= 2 && (count += 1) # >= 2 measured samples in window
+    if edges
+        count = m >= 1 ? (hi - lo - m + 1) : 0
+    else
+        @inbounds for i in lo:hi-m
+            (m + 1) - (bad[i + m + 1] - bad[i]) >= 2 && (count += 1) # >= 2 measured samples in window
+        end
     end
     return best, count
 end
@@ -188,7 +236,8 @@ end
 
 function _gap_result(est::Symbol, g::_GapRecord, m_values::Vector{Int};
                      ci::Bool=true, remove_drift::Bool=true, overlapping::Bool=true,
-                     noise=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
+                     noise=:auto, confidence::Float64=DEFAULT_CONFIDENCE,
+                     pre_noises::Union{Vector{Symbol},Nothing}=nothing)
     _check_m(est, m_values)
     overlapping || throw(ArgumentError(
         "$est: overlapping=false needs a gap-free record; fill the gaps first (fillgaps)"))
@@ -196,7 +245,8 @@ function _gap_result(est::Symbol, g::_GapRecord, m_values::Vector{Int};
     taus = m_values .* g.tau0
     if est === :tdev || est === :htdev
         base = _gap_result(est === :tdev ? :mdev : :mhdev, g, m_values;
-                           ci=ci, remove_drift=remove_drift, noise=noise, confidence=confidence)
+                           ci=ci, remove_drift=remove_drift, noise=noise,
+                           confidence=confidence, pre_noises=pre_noises)
         factor = taus ./ sqrt(est === :tdev ? 3.0 : 10.0 / 3.0)
         ci || return _result(pd, confidence, est, taus, base.dev .* factor, Symbol[], _CIBound[], Float64[], base.neff)
         return _result(pd, confidence, est, taus, base.dev .* factor, base.noise_type,
@@ -206,17 +256,23 @@ function _gap_result(est::Symbol, g::_GapRecord, m_values::Vector{Int};
     if !ci || est === :mtie || est === :tierms
         return _result(pd, confidence, est, taus, devs, Symbol[], _CIBound[], Float64[], ns)
     end
-    noises = noise !== :auto                ? _stated_noises(noise, est, taus, g.tau0) :
-             est === :adev || est === :mdev ? identify_noise(g.noise_x, m_values, dmin=0, dmax=2) :
-                                              _hadamard_noise(g.noise_x, m_values, remove_drift)
+    noises = if pre_noises !== nothing
+        pre_noises
+    elseif noise !== :auto
+        _stated_noises(noise, est, taus, g.tau0)
+    else
+        nx = _gap_noise_x!(g)
+        est === :adev || est === :mdev ? identify_noise(nx, m_values, dmin=0, dmax=2) :
+                                         _hadamard_noise(nx, m_values, remove_drift)
+    end
+    d = (est === :adev || est === :mdev) ? 2 : 3
+    f_step = (est === :mdev || est === :mhdev) ? 1 : 0
     edfs = Vector{Float64}(undef, length(m_values))
-    lower, upper = similar(edfs), similar(edfs)
-    for k in eachindex(m_values)
+    @inbounds for k in eachindex(m_values)
         m = m_values[k]
         n_eq = _gap_equivalent_n(est, m, ns[k])
-        edfs[k] = only(calculate_edf(est, devs[k:k], noises[k:k], [m], taus[k:k], n_eq, (n_eq - 1) * g.tau0))
-        lo, hi = confidence_intervals(devs[k:k], edfs[k:k], confidence)
-        lower[k], upper[k] = only(lo), only(hi)
+        edfs[k] = _calc_edf_core(_alpha_from_noise(noises[k]), d, m, f_step == 1 ? 1 : m, m, n_eq)
     end
+    lower, upper = confidence_intervals(devs, edfs, confidence)
     return _result(pd, confidence, est, taus, devs, noises, _zip_ci(lower, upper), edfs, ns)
 end

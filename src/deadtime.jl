@@ -18,8 +18,14 @@ end
 
 function _dt_distributed(k::Int, M::Int, r::Float64, mu::Float64)
     s = M * _dt_g(k * M * r, mu)
-    for n in 1:M-1
-        s += (M - n) * (_dt_g((k * M + n) * r, mu) + _dt_g((k * M - n) * r, mu) - 2 * _dt_g(n * r, mu))
+    if k == 1
+        for n in 1:M-1
+            s += (3n - 2M) * _dt_g(n * r, mu) + (M - n) * _dt_g((M + n) * r, mu)
+        end
+    else
+        for n in 1:M-1
+            s += (M - n) * (_dt_g((k * M + n) * r, mu) + _dt_g((k * M - n) * r, mu) - 2 * _dt_g(n * r, mu))
+        end
     end
     return s
 end
@@ -93,7 +99,8 @@ bias_b1(N::Real, r::Real, noise::Symbol) = bias_b1(N, r, _noise_mu(noise))
 bias_b2(r::Real, noise::Symbol) = bias_b2(r, _noise_mu(noise))
 bias_b3(N::Integer, M::Integer, r::Real, noise::Symbol) = bias_b3(N, M, r, _noise_mu(noise))
 
-_dead_time_bias(m::Int, r::Float64, mu::Float64) = bias_b2(r, mu) * bias_b3(2, m, r, mu)
+_dead_time_bias(m::Int, r::Float64, mu::Float64, g1::Float64=_dt_g(1.0, mu)) =
+    _dt_distributed(1, m, r, mu) / (Float64(m)^(mu + 2) * g1)
 
 function _dead_time_adev(data::FrequencyData, m_values::Vector{Int}, dead_time::Float64;
                          ci::Bool=true, overlapping::Bool=true, noise::_NoiseChoice=:auto,
@@ -101,7 +108,8 @@ function _dead_time_adev(data::FrequencyData, m_values::Vector{Int}, dead_time::
     noise === :auto && throw(ArgumentError(
         "adev: dead_time needs the noise type stated with noise=; it cannot be identified on a record with dead time"))
     _has_gaps(data) && throw(ArgumentError("adev: dead_time needs a record without NaN gaps"))
-    res = adev(_freq_to_phase(data), m_values; ci=ci, overlapping=overlapping, noise=noise, confidence=confidence)
+    res = _adev_gapfree(_freq_to_phase(data), m_values;
+                        ci=ci, overlapping=overlapping, noise=noise, confidence=confidence)
     return _dead_time_scaled(res, m_values, dead_time, noise)
 end
 
@@ -109,8 +117,19 @@ function _dead_time_scaled(res::StabilityResult, m_values::Vector{Int}, dead_tim
     r = 1 + dead_time / res.tau0
     (isfinite(r) && r > 0) || throw(ArgumentError(
         "adev: dead_time must be finite and above −tau0 = $(-res.tau0), got $dead_time"))
-    noises = _stated_noises(noise, :adev, res.tau, res.tau0)
-    scale = Float64[1 / sqrt(_dead_time_bias(m, r, _noise_mu(n))) for (m, n) in zip(m_values, noises)]
+    noises = isempty(res.noise_type) ? _stated_noises(noise, :adev, res.tau, res.tau0) : res.noise_type
+    scale = Vector{Float64}(undef, length(m_values))
+    prev_n = Symbol("")
+    mu = 0.0
+    g1 = 0.0
+    for (k, (m, n)) in enumerate(zip(m_values, noises))
+        if n !== prev_n
+            prev_n = n
+            mu = _noise_mu(n)
+            g1 = _dt_g(1.0, mu)
+        end
+        scale[k] = 1 / sqrt(_dead_time_bias(m, r, mu, g1))
+    end
     return StabilityResult(:adev, res.tau, res.dev .* scale, res.noise_type, _scale_ci(res.ci, scale),
                            res.edf, res.neff, res.tau0, res.n, res.confidence)
 end

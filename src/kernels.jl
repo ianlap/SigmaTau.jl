@@ -165,12 +165,16 @@ function _minus_line(v::Vector{Float64})
     n < 2 && return copy(v)
     c = (n + 1) / 2.0
     sy = sty = 0.0
-    @inbounds for i in 1:n
+    @inbounds @simd for i in 1:n
         sy += v[i]
         sty += (i - c) * v[i]
     end
     a, b = sy / n, sty / (n * (Float64(n)^2 - 1) / 12.0)
-    return Float64[v[i] - (a + b * (i - c)) for i in 1:n]
+    out = Vector{Float64}(undef, n)
+    @inbounds @simd for i in 1:n
+        out[i] = v[i] - (a + b * (i - c))
+    end
+    return out
 end
 
 function _prefix_dd(v::Vector{Float64}) # TwoSum double-double prefix sums
@@ -202,7 +206,88 @@ Fill `Vb[1:L+1]` with the cumsum of window `o+1:o+L` after removing linear trend
     return Vb
 end
 
+@inline function _fill_window_cumsum!(Vb::Vector{Float64}, xs::Vector{Float64},
+                                      o::Int, L::Int, c::Float64, mid::Float64)
+    x0, Lf = xs[o + 1], Float64(L)
+    mu = ((xs[o + 1 + L] - x0) - c * (0.5 * Lf * (Lf - 1.0) - mid * Lf)) / Lf
+    @inbounds @simd for k in 0:L
+        kf = Float64(k)
+        Vb[k + 1] = (xs[o + 1 + k] - x0) - (c * (0.5 * kf * (kf - 1.0) - mid * kf) + mu * kf)
+    end
+    return Vb
+end
+
+struct _BoxRun{K}
+    ja::Int
+    jb::Int
+    scale::Float64
+    vl_coeff::Float64
+    c::NTuple{K,Float64}
+    use_vr::NTuple{K,Bool}
+    off::NTuple{K,Int}
+end
+
 @inline _extension_piece(q::Int, L::Int) = q <= L ? 1 : (q <= 2L ? 2 : 3)
+
+@inline function _extension_coeff(piece::Int, w::Float64, p::Int, m::Int, L::Int)
+    piece == 1 && return (w, -w, true, p * m)
+    piece == 2 && return (w, w, false, p * m - L)
+    return (3.0 * w, -w, true, p * m - 2L)
+end
+
+function _append_box_runs!(plan::Vector{_BoxRun{K}}, w::NTuple{K,Float64},
+                          L::Int, m::Int, ja::Int, jb::Int, scale::Float64) where {K}
+    lo = ja
+    while lo <= jb
+        hi = jb
+        for p in 0:K-1, seam in (L, 2L)
+            jc = seam + 2 - p * m # first start j with q = seam + 1
+            (jc > lo && jc <= hi) && (hi = jc - 1)
+        end
+        t = ntuple(p -> _extension_coeff(_extension_piece(hi - 1 + (p - 1) * m, L), w[p], p - 1, m, L), Val(K))
+        vl_coeff = 0.0
+        for p in 1:K
+            vl_coeff += t[p][1]
+        end
+        push!(plan, _BoxRun{K}(lo, hi, scale, vl_coeff,
+                               ntuple(p -> t[p][2], Val(K)),
+                               ntuple(p -> t[p][3], Val(K)),
+                               ntuple(p -> t[p][4], Val(K))))
+        lo = hi + 1
+    end
+    return plan
+end
+
+function _append_mirrored_runs!(plan::Vector{_BoxRun{K}}, w::NTuple{K,Float64},
+                                L::Int, m::Int, ja::Int, jb::Int) where {K}
+    n = jb - ja + 1
+    n <= 0 && return plan
+    h = n ÷ 2
+    _append_box_runs!(plan, w, L, m, ja, ja + h - 1, 2.0)
+    isodd(n) && _append_box_runs!(plan, w, L, m, ja + h, ja + h, 1.0)
+    return plan
+end
+
+function _eval_box_plan(plan::Vector{_BoxRun{K}}, Vb::Vector{Float64}, Vr::Vector{Float64}, L::Int) where {K}
+    VL = @inbounds Vb[L + 1]
+    total = 0.0
+    @inbounds for seg in plan
+        cst = seg.vl_coeff * VL
+        a = ntuple(p -> seg.use_vr[p] ? Vr : Vb, Val(K))
+        c = seg.c
+        o = seg.off
+        s = 0.0
+        @simd for j in seg.ja:seg.jb
+            d = cst
+            for p in 1:K
+                d += c[p] * a[p][j + o[p]]
+            end
+            s += d * d
+        end
+        total += seg.scale * s
+    end
+    return total
+end
 
 @inline function _extension_term(piece::Int, VL::Float64, L::Int, p::Int, m::Int, w::Float64)
     piece == 1 && return (w * VL, -w, true, p * m)         # (const, coeff, use_Vr, offset)
@@ -272,7 +357,12 @@ end
 end
 
 function _sum_over_windows(window_sum::F, nwin::Int, Lmax::Int) where {F}
+    nwin <= 0 && return 0.0
     nchunks = max(1, min(Threads.nthreads(), nwin))
+    if nchunks == 1 || nwin * Lmax < 8192
+        Vb, Vr = Vector{Float64}(undef, Lmax + 1), Vector{Float64}(undef, Lmax + 1)
+        return window_sum(1, nwin, Vb, Vr)
+    end
     chunk_size = cld(nwin, nchunks)
     chunk_sums = zeros(nchunks)
     Threads.@threads :dynamic for c in 1:nchunks
@@ -301,6 +391,9 @@ function _mtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
         L = 3m
         kh = L ÷ 2
         inv_span = 1.0 / (Float64(kh) * (L - kh))
+        plan = _BoxRun{4}[]
+        _append_mirrored_runs!(plan, _W_D2, L, m, 1, 3m + 1)
+        _append_mirrored_runs!(plan, _W_D2, L, m, 3m + 2, 6m)
         outer = _sum_over_windows(nsubs, L) do n_lo, n_hi, Vb, Vr
             acc = 0.0
             for n in n_lo:n_hi
@@ -312,9 +405,7 @@ function _mtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
                 end
                 _fill_window_cumsum!(Vb, hi, lo, o, L, c, 0.0)
                 _reverse_into!(Vr, Vb, L)
-                sq = _sumsq_boxes_mirrored(_W_D2, Vb, Vr, L, m, 1, 3m + 1) +
-                     _sumsq_boxes_mirrored(_W_D2, Vb, Vr, L, m, 3m + 2, 6m)
-                acc += sq / (Float64(m)^2 * 6.0 * m)
+                acc += _eval_box_plan(plan, Vb, Vr, L) / (Float64(m)^2 * 6.0 * m)
             end
             acc
         end
@@ -330,7 +421,8 @@ Uses HDEV at `m == 1`; returns `NaN` for `m < 1` or `N - 1 < 3m`.
 function _htotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     N, Ny = length(x), length(x) - 1
     devs = Vector{Float64}(undef, length(m_values))
-    xs, zlo = _minus_line(x) ./ tau0, zeros(N) # Σ y = Δx/τ0 directly
+    xs = _minus_line(x) # Σ y = Δx/τ0 directly
+    xs ./= tau0
     for k in eachindex(m_values)
         m = m_values[k]
         if m == 1
@@ -356,17 +448,18 @@ function _htotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
         hi_half, lo_start = L ÷ 2, cld(L, 2) + 1
         nlo = L - lo_start + 1
         denom, mid = (isodd(L) ? 0.5 * (L - 1) + 1.0 : 0.5 * L), Float64(L ÷ 2)
+        plan = _BoxRun{4}[]
+        _append_mirrored_runs!(plan, _W_D2, L, m, 1, 3m + 1)
+        _append_mirrored_runs!(plan, _W_D2, L, m, 3m + 2, 6m)
         total = _sum_over_windows(n_iter, L) do n_lo, n_hi, Vb, Vr
             acc = 0.0
             for n in n_lo:n_hi
                 i = n - 1
                 m1 = @inbounds (xs[i + 1 + hi_half] - xs[i + 1]) / hi_half
                 m2 = @inbounds (xs[i + 1 + L] - xs[i + lo_start]) / nlo
-                _fill_window_cumsum!(Vb, xs, zlo, i, L, (m2 - m1) / denom, mid)
+                _fill_window_cumsum!(Vb, xs, i, L, (m2 - m1) / denom, mid)
                 _reverse_into!(Vr, Vb, L)
-                sq = _sumsq_boxes_mirrored(_W_D2, Vb, Vr, L, m, 1, 3m + 1) +
-                     _sumsq_boxes_mirrored(_W_D2, Vb, Vr, L, m, 3m + 2, 6m)
-                acc += sq / (Float64(m)^2 * 6.0 * m)
+                acc += _eval_box_plan(plan, Vb, Vr, L) / (Float64(m)^2 * 6.0 * m)
             end
             acc
         end
@@ -429,15 +522,16 @@ function _mhtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64
         end
         L, n_avg = 4m, 8m + 1
         p1, p2, P1, P2, s11, s22 = _quad_basis(L)
+        plan = _BoxRun{5}[]
+        _append_mirrored_runs!(plan, _W_D3, L, m, 1, 4m + 1)
+        _append_mirrored_runs!(plan, _W_D3, L, m, 4m + 2, 8m)
+        _append_box_runs!(plan, _W_D3, L, m, 8m + 1, 8m + 1, 1.0)
         total = _sum_over_windows(nsubs, L) do n_lo, n_hi, Vb, Vr
             acc = 0.0
             for n in n_lo:n_hi
                 _fill_window_cumsum_quad!(Vb, hi, lo, r, n - 1, L, p1, p2, P1, P2, s11, s22)
                 _reverse_into!(Vr, Vb, L)
-                sq = _sumsq_boxes_mirrored(_W_D3, Vb, Vr, L, m, 1, 4m + 1) +
-                     _sumsq_boxes_mirrored(_W_D3, Vb, Vr, L, m, 4m + 2, 8m) +
-                     _sumsq_boxes(_W_D3, Vb, Vr, L, m, 8m + 1, 8m + 1)
-                acc += sq / (n_avg * 6.0 * Float64(m)^2)
+                acc += _eval_box_plan(plan, Vb, Vr, L) / (n_avg * 6.0 * Float64(m)^2)
             end
             acc
         end
@@ -495,7 +589,7 @@ function _tierms_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
             continue
         end
         s = 0.0
-        @inbounds for i in 1:L
+        @inbounds @simd for i in 1:L
             d = x[i + m] - x[i]
             s += d * d
         end
@@ -536,7 +630,7 @@ function _pdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
             continue
         end
         half, A, B = (m - 1) / 2.0, 0.0, 0.0
-        @inbounds for kk in 0:(m - 1)
+        @inbounds @simd for kk in 0:(m - 1)
             y = x[1 + kk] - x[1 + kk + m]
             A += y
             B += kk * y
@@ -567,14 +661,24 @@ function _pdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     return devs
 end
 
-function _theo1_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
+_theo1_shifted(x::Vector{Float64}) = isempty(x) ? Float64[] : x .- x[1]
+
+function _theo1_core_shifted(xr::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     devs = Vector{Float64}(undef, length(m_values))
-    xr = x .- (isempty(x) ? 0.0 : x[1]) # remove offset to keep pair sums small
+    if length(m_values) <= 1 || Threads.nthreads() == 1
+        for k in eachindex(m_values)
+            devs[k] = _theo1_dev_at(xr, m_values[k], tau0)
+        end
+        return devs
+    end
     Threads.@threads :dynamic for k in eachindex(m_values)
         devs[k] = _theo1_dev_at(xr, m_values[k], tau0)
     end
     return devs
 end
+
+_theo1_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64) =
+    _theo1_core_shifted(_theo1_shifted(x), m_values, tau0)
 
 function _theo1_dev_at(x::Vector{Float64}, m::Int, tau0::Float64)
     N = length(x)
@@ -585,8 +689,13 @@ function _theo1_dev_at(x::Vector{Float64}, m::Int, tau0::Float64)
         A[i] = x[i] + x[i + m]
     end
     s = zeros(half)
-    Threads.@threads :dynamic for blk in 1:cld(half, _THEO1_DBLK)
-        _theo1_block!(s, A, x, half, L, (blk - 1) * _THEO1_DBLK, min(blk * _THEO1_DBLK, half) - 1)
+    nblks = cld(half, _THEO1_DBLK)
+    if nblks > 1 && Threads.nthreads() > 1 && half * L >= 16384
+        Threads.@threads :dynamic for blk in 1:nblks
+            _theo1_block!(s, A, x, half, L, (blk - 1) * _THEO1_DBLK, min(blk * _THEO1_DBLK, half) - 1)
+        end
+    else
+        _theo1_block!(s, A, x, half, L, 0, half - 1)
     end
     total = 0.0
     @inbounds for d in 0:half-1
@@ -639,17 +748,45 @@ end
 """
 ThêoBR bias-removal ratio `mean(AVAR(9+3i) / Thêo1²(12+4i))` over `i = 0..n` -> `Float64` (`NaN` if `N < 19`).
 """
-function _theobr_ratio(x::Vector{Float64}, tau0::Float64; exact::Bool=false, howe::Bool=false)
+function _theobr_ratio(x::Vector{Float64}, tau0::Float64; exact::Bool=false, howe::Bool=false,
+                       xr::Union{Vector{Float64},Nothing}=nothing,
+                       known::Union{Dict{Int,Float64},Nothing}=nothing)
     N = length(x)
     N < 19 && return NaN
     n = max(N ÷ (howe ? 30 : 6) - 3, 0)
     idx = exact || n + 1 <= _THEOBR_DENSE + _THEOBR_SAMPLES ? collect(0:n) :
           sort!(unique!(vcat(collect(0:_THEOBR_DENSE-1), round.(Int, range(0, n; length=_THEOBR_SAMPLES)))))
-    tvars = _theo1_core(x, [12 + 4i for i in idx], tau0) .^ 2
-    ok = [isfinite(t) && t > 0 for t in tvars]
+    xr_vec = xr === nothing ? _theo1_shifted(x) : xr
+    ladder_ms = Int[12 + 4i for i in idx]
+    tvars = Vector{Float64}(undef, length(ladder_ms))
+    miss_idx = Int[]
+    miss_ms = Int[]
+    for (k, m) in enumerate(ladder_ms)
+        if known !== nothing && haskey(known, m)
+            d = known[m]
+            tvars[k] = d * d
+        else
+            push!(miss_idx, k)
+            push!(miss_ms, m)
+        end
+    end
+    if !isempty(miss_ms)
+        miss_devs = _theo1_core_shifted(xr_vec, miss_ms, tau0)
+        @inbounds for j in eachindex(miss_idx)
+            d = miss_devs[j]
+            tvars[miss_idx[j]] = d * d
+        end
+    end
+    ok = Bool[isfinite(t) && t > 0 for t in tvars]
     avars = Vector{Float64}(undef, n + 1)
-    Threads.@threads :dynamic for i in 0:n
-        avars[i + 1] = _avar_var_at(x, 9 + 3i, tau0)
+    if n == 0 || Threads.nthreads() == 1 || (n + 1) * N < 16384
+        for i in 0:n
+            avars[i + 1] = _avar_var_at(x, 9 + 3i, tau0)
+        end
+    else
+        Threads.@threads :dynamic for i in 0:n
+            avars[i + 1] = _avar_var_at(x, 9 + 3i, tau0)
+        end
     end
     total, cnt, j = 0.0, 0, 1
     for i in 0:n
