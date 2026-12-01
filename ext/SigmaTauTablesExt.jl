@@ -15,15 +15,15 @@ const HAT_SCHEMA = Tables.Schema(HAT_NAMES, (String, RESULT_TYPES...))
 const HAT_ROW = NamedTuple{HAT_NAMES, Tuple{String, RESULT_TYPES...}}
 
 struct ResultRows
-    result::SigmaTau.StabilityResult
+    result::SigmaTau.StabilityResult # underlying stability result
 end
 
 struct SuiteRows
-    suite::SigmaTau.StabilitySuite
+    suite::SigmaTau.StabilitySuite   # underlying stability suite
 end
 
 struct HatRows
-    hat::SigmaTau.HatResult
+    hat::SigmaTau.HatResult          # underlying N-cornered hat result
 end
 
 Tables.istable(::Type{SigmaTau.StabilityResult}) = true

@@ -267,7 +267,7 @@ function _sum_over_windows(window_sum::F, nwin::Int, Lmax::Int) where {F}
 end
 
 """
-Unbiased-free Modified Total Deviation kernel `MTOTDEV(m*τ₀)` (`x (N,) -> devs (K,)` [dimensionless]).
+Raw (bias-uncorrected) Modified Total Deviation kernel `MTOTDEV(m*τ₀)` (`x (N,) -> devs (K,)` [dimensionless]).
 Returns `NaN` for `m < 1` or `N < 3m`.
 """
 function _mtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
@@ -304,7 +304,7 @@ function _mtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
 end
 
 """
-Unbiased-free Hadamard Total Deviation kernel `HTOTDEV(m*τ₀)` (`x (N,) -> devs (K,)` [dimensionless]).
+Raw (bias-uncorrected) Hadamard Total Deviation kernel `HTOTDEV(m*τ₀)` (`x (N,) -> devs (K,)` [dimensionless]).
 Uses HDEV at `m == 1`; returns `NaN` for `m < 1` or `N - 1 < 3m`.
 """
 function _htotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
@@ -385,7 +385,7 @@ Fill `Vb[1:L+1]` with the cumsum of window `o+1:o+L` after removing its orthogon
 end
 
 """
-Unbiased-free Modified Hadamard Total Deviation kernel `MHTOTDEV(m*τ₀)` (`x (N,) -> devs (K,)` [dimensionless]).
+Raw (bias-uncorrected) Modified Hadamard Total Deviation kernel `MHTOTDEV(m*τ₀)` (`x (N,) -> devs (K,)` [dimensionless]).
 Returns `NaN` for `m < 1` or `N < 4m`.
 """
 function _mhtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)

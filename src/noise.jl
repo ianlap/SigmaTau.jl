@@ -4,7 +4,7 @@ const NEFF_RELIABLE = 30  # min decimated points for lag-1 ACF test
 const B1_MIN_POINTS = 6   # min averaged points for B1 test
 const NNLS_M_MIN = 4      # min m for default NNLS grid
 
-_lag1_reading(r1, d) = 2 - 2 * (d + r1 / (1 + r1)) # Greenhall & Riley (2003) lag-1 ACF reading
+_lag1_reading(r1, d) = 2 - 2 * (d + r1 / (1 + r1)) # Riley & Greenhall (2004) lag-1 ACF reading
 const _LAG1_FFM   = _lag1_reading((9log(3) - 16log(2)) / (8log(2)), 2)
 const _LAG1_RWFM  = _lag1_reading(1 / 4, 2)
 const _LAG1_RWFM3 = _lag1_reading(-1 / 3, 3)
