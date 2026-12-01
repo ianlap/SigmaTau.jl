@@ -130,7 +130,8 @@ using RecipesBase
     end
 
     @testset "models, holdover, steering, time scales and filters" begin
-        p = noise_gen(PhaseData, 512, 1.0; h=Dict(0 => 2e-22, -2 => 1e-28), rng=Xoshiro(1))
+        p_fit = noise_gen(PhaseData, 4096, 1.0; h=Dict(0 => 2e-22, -2 => 1e-28), rng=Xoshiro(1))
+        p = PhaseData(p_fit.x[1:512], 1.0)
         labels(rd) = [get(s.plotattributes, :label, "") for s in rd]
         # The panels a time-series recipe hands on, expanded to their lines.
         function panels(x)
@@ -138,7 +139,7 @@ using RecipesBase
             return apply(only(rd.args), rd.plotattributes)
         end
 
-        fit = powerlaw_fit(adev(p); alphas=[0, -2])
+        fit = powerlaw_fit(adev(p_fit); alphas=[0, -2])
         @test labels(apply(fit)) == ["measured", "fit", "WFM", "RWFM"]
         @test apply(fit)[3].args[2] ≈ powerlaw_sigma(Dict(0 => fit.h[1]), fit.x; tau0=1.0)
         sfit = powerlaw_fit(psd_y(p; nperseg=256); alphas=[2, 0, -2])

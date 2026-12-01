@@ -100,7 +100,7 @@ using Random
         @test at(sqrt(h.quantile[2] * h.quantile[3])) ≈ sqrt(τ[2] * τ[3])
         @test (at(h.quantile[1] / 2), at(2h.quantile[3])) == (0.0, Inf) && isnan(h.time_to_limit)
         d = holdover(p_short)
-        @test d.train == 256 && d.tau == 2.0 .^ (0:7) && d.anchor && !d.drift
+        @test d.train == 256 && d.tau == 2.0 .^ (0:8) && d.anchor && !d.drift
         @test occursin("trained on 256 s", sprint(show, MIME"text/plain"(), d))
     end
 

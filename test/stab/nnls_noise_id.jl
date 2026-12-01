@@ -96,7 +96,7 @@ end
     end
 
     @testset "grid, weights and FrequencyData entry" begin
-        N_api = 1024
+        N_api = 2048
         p = pure(0, 1e-12; seed = 5, len = N_api)
         r = noise_id_nnls(p; deviation = :mhdev)
         @test r.tau == Float64.(filter(>=(4), SigmaTau._default_m_values(N_api, :mhdev)))
@@ -110,7 +110,7 @@ end
     end
 
     @testset "argument validation" begin
-        p = noise_gen(PhaseData, 1024, 1.0; sigma1 = Dict(0 => 1e-12), rng = Xoshiro(2))
+        p = noise_gen(PhaseData, 2048, 1.0; sigma1 = Dict(0 => 1e-12), rng = Xoshiro(2))
         @test_throws ArgumentError noise_id_nnls(p; deviation = :adev)
         @test_throws ArgumentError noise_id_nnls(p; alphas = Int[])
         @test_throws ArgumentError noise_id_nnls(p; alphas = [3, 0])

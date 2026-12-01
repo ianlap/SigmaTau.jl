@@ -182,7 +182,7 @@ using Statistics
         # its rate before the join leaves the scale as it is. τ_min is given:
         # its estimate takes some of the reference's noise.
         ρ = 1e-11 .* max.(0, (1:50000) .- 10000)
-        lj_ref = Dict((; algorithm=:ewfa) => lj_ew)
+        lj_ref = Dict{NamedTuple,TimescaleResult}((; algorithm=:ewfa) => lj_ew)
         for kw in ((; algorithm=:ewfa), (; algorithm=:at1, tau_min=1000.0),
                    (; algorithm=:greenhall, models=ms), (; algorithm=:jones_tryon, models=ms))
             ref = get!(() -> timescale(lj; kw...), lj_ref, kw)
