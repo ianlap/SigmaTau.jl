@@ -89,14 +89,14 @@ end
 
 function _sweep!(x::Vector{Float64}, span::Int, free::Bool)
     gaps = _identify_gaps(x)
-    first_g, longest, rstart = 0, 0, 1
+    first_gap, longest, run_start = 0, 0, 1
     for (k, (a, b)) in pairs(gaps)
-        a - rstart > longest && ((first_g, longest) = (k, a - rstart))
-        rstart = b + 1
+        a - run_start > longest && ((first_gap, longest) = (k, a - run_start))
+        run_start = b + 1
     end
-    first_g == 0 && return 0
+    first_gap == 0 && return 0
     filled = 0
-    for k in first_g:length(gaps)
+    for k in first_gap:length(gaps)
         filled += _reflect!(x, gaps[k][1], gaps[k][2], span, free)
     end
     return filled
@@ -188,8 +188,10 @@ function _fillgaps(v::AbstractVector{<:Real}, phase::Bool, form::Symbol)
 end
 
 """
-Fill `NaN` gaps in `PhaseData` or `FrequencyData` by mirrored reflection (Howe & Schlossberger 2022).
-`form` ∈ `:auto`, `:phase`, `:frequency`; measured samples are preserved unchanged.
+    fillgaps(data; form=:auto) -> PhaseData | FrequencyData
+
+Fill `NaN` gaps by mirrored reflection (Howe & Schlossberger 2022), preserving measured samples.
+`form` ∈ `:auto`, `:phase`, `:frequency`; throws `ErrorException` if the gap topology cannot be filled.
 """
 fillgaps(pd::PhaseData; form::Symbol=:auto) =
     PhaseData(_fillgaps(pd.x, true, form), pd.tau0; source=pd.source, start=pd.start)

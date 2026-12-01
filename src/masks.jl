@@ -7,10 +7,10 @@ _pieces(rows::Tuple...) = _MaskPiece[(Float64(r[1]), Float64(r[2]), Float64(r[3]
 _under(x) = prevfloat(Float64(x)) # open/closed endpoint adjustment
 
 struct _Mask
-    title::String
-    source::String
-    mtie::Vector{_MaskPiece}
-    tdev::Vector{_MaskPiece}
+    title::String            # ITU-T mask display title
+    source::String           # ITU-T recommendation citation
+    mtie::Vector{_MaskPiece} # piecewise MTIE limit segments
+    tdev::Vector{_MaskPiece} # piecewise TDEV limit segments
 end
 
 const _G811_MTIE = _pieces((0.1, 1000, 25, 0, 0, 0.275), (1000, Inf, 290, 0, 0, 0.01))

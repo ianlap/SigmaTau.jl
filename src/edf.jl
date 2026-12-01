@@ -78,16 +78,30 @@ function calculate_edf(method::Symbol, devs::Vector{Float64}, noises::Vector{Sym
         elseif method === :mhdev
             _calc_edf_core(alpha, 3, m, 1, m, N)
         elseif method === :totdev
-            m == 1 ? _calc_edf_core(alpha, 2, 1, 1, 1, N) :
-            alpha >= 1 ? _totvar_pm_edf(alpha, m, N) :
-            ((b, c) = _coeff_totvar(alpha); b * (T / tau) - c)
+            if m == 1
+                _calc_edf_core(alpha, 2, 1, 1, 1, N)
+            elseif alpha >= 1
+                _totvar_pm_edf(alpha, m, N)
+            else
+                b, c = _coeff_totvar(alpha)
+                b * (T / tau) - c
+            end
         elseif method === :mtotdev
-            m < 16 ? _calc_edf_core(alpha, 2, m, 1, m, N) :
-            ((b0, b1) = _coeff_htot(alpha - 2); (T / tau) / (b0 + b1 * (tau / T)))
+            if m < 16
+                _calc_edf_core(alpha, 2, m, 1, m, N)
+            else
+                b0, b1 = _coeff_htot(alpha - 2)
+                (T / tau) / (b0 + b1 * (tau / T))
+            end
         elseif method === :htotdev
-            m == 1 ? _calc_edf_core(alpha, 3, 1, 1, 1, N) :
-            alpha >= 1 ? _htot_pm_edf(alpha, m, N) :
-            ((b0, b1) = _coeff_htot(alpha); (T / tau) / (b0 + b1 * (tau / T)))
+            if m == 1
+                _calc_edf_core(alpha, 3, 1, 1, 1, N)
+            elseif alpha >= 1
+                _htot_pm_edf(alpha, m, N)
+            else
+                b0, b1 = _coeff_htot(alpha)
+                (T / tau) / (b0 + b1 * (tau / T))
+            end
         elseif method === :mhtotdev
             if m == 1
                 _calc_edf_core(alpha, 3, 1, 1, 1, N)
@@ -238,7 +252,13 @@ function _pvar_edf(alpha::Int, m::Int, N::Int)
     m == 1 && return _calc_edf_core(alpha, 2, 1, 1, 1, N)
     A = _pvar_A(alpha)
     isnan(A) && return NaN
-    edf16(mm) = (M = N - 2mm; M < 1 && return NaN; r = mm / M; den = A * r - 12.0 * r * r; den > 0 ? 35.0 / den : NaN)
+    function edf16(mm)
+        M = N - 2mm
+        M < 1 && return NaN
+        r = mm / M
+        den = A * r - 12.0 * r * r
+        return den > 0 ? 35.0 / den : NaN
+    end
     m1 = round(Int, 1.11 * N / 4)
     m <= m1 && return edf16(m)
     m2 = round(Int, 0.901 * N / 2)

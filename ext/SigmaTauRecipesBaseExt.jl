@@ -210,17 +210,17 @@ end
 end
 
 struct _Panel
-    ylabel::String
-    y::Matrix{Float64}
-    labels::Vector{String}
-    band::Vector{Float64}
+    ylabel::String         # panel y-axis label
+    y::Matrix{Float64}     # series columns (N, K)
+    labels::Vector{String} # legend labels per column
+    band::Vector{Float64}  # optional symmetric ±band half-width
 end
 _Panel(ylabel, y::AbstractVector, label; band=Float64[]) = _Panel(ylabel, reshape(y, :, 1), [label], band)
 _Panel(ylabel, y::AbstractMatrix, labels) = _Panel(ylabel, y, labels, Float64[])
 
 struct _Panels
-    t::Vector{Float64}
-    panels::Vector{_Panel}
+    t::Vector{Float64}     # shared time axis [s]
+    panels::Vector{_Panel} # stacked subplots
 end
 
 @recipe function f(p::_Panels)

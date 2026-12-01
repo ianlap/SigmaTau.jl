@@ -133,14 +133,17 @@ summarize(data::FrequencyData) =
     _summary(length(data.y), data.tau0, count(isnan, data.y), find_outliers(data; nsigma=5), Vector{Float64}(data.y))
 
 function _summary(n::Int, tau0::Float64, gaps::Int, outliers::Vector{Int}, y::Vector{Float64})
-    st = sy = sxy = sxx = 0.0
+    sum_t = sum_y = sum_ty = sum_tt = 0.0
     k = 0
     for i in eachindex(y)
         isfinite(y[i]) || continue
         t = (i - 1) * tau0
-        st += t; sy += y[i]; sxy += t * y[i]; sxx += t * t
+        sum_t += t
+        sum_y += y[i]
+        sum_ty += t * y[i]
+        sum_tt += t * t
         k += 1
     end
-    drift = k > 2 ? (k * sxy - st * sy) / (k * sxx - st * st) * 86400.0 : NaN
+    drift = k > 2 ? (k * sum_ty - sum_t * sum_y) / (k * sum_tt - sum_t * sum_t) * 86400.0 : NaN
     return (n=n, tau0=tau0, span=n * tau0, gaps=gaps, outliers=outliers, drift_per_day=drift)
 end

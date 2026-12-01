@@ -4,8 +4,8 @@ const NEFF_RELIABLE = 30  # min decimated points for lag-1 ACF test
 const B1_MIN_POINTS = 6   # min averaged points for B1 test
 const NNLS_M_MIN = 4      # min m for default NNLS grid
 
-_lag1_reading(r1, d) = 2 - 2 * (d + r1 / (1 + r1))
-const _LAG1_FFM   = _lag1_reading((9log(3) - 16log(2)) / (8log(2)), 2)           # sampled-process lag-1 reading
+_lag1_reading(r1, d) = 2 - 2 * (d + r1 / (1 + r1)) # Greenhall & Riley (2003) lag-1 ACF reading
+const _LAG1_FFM   = _lag1_reading((9log(3) - 16log(2)) / (8log(2)), 2)
 const _LAG1_RWFM  = _lag1_reading(1 / 4, 2)
 const _LAG1_RWFM3 = _lag1_reading(-1 / 3, 3)
 const _LAG1_FWFM  = _lag1_reading((128log(2) - 81log(3)) / (27log(3) - 32log(2)), 3)
@@ -23,7 +23,9 @@ _noise_symbol(α::Integer) = -4 <= α <= 2 ? _NOISE_SYMBOLS[α + 5] : :unknown
 _noise_symbol(s::Symbol) = _noise_symbol(_noise_alpha(s))
 
 """
-Dominant power-law noise label at each `m` (`:WPM`, `:FPM`, `:WFM`, `:FFM`, `:RWFM`, and `:FWFM`/`:RRFM` for `dmax=3`).
+    identify_noise(data, m_values; dmin=0, dmax=2, remove_drift=true, b1_length=:averaged, b1=true) -> Vector{Symbol}
+
+Dominant power-law noise label at each `m` (`:WPM`..`:RWFM`, plus `:FWFM`/`:RRFM` for `dmax=3`).
 Uses lag-1 ACF (Riley & Greenhall 2004) for `N ÷ m >= 30` and `B1`/`R(n)` below; falls back to nearest valid `log(m)` or `:WFM`.
 """
 function identify_noise(x::Vector{Float64}, m_values::Vector{Int}; dmin::Int=0, dmax::Int=2,
@@ -40,6 +42,9 @@ identify_noise(data::PhaseData, m_values::AbstractVector{<:Integer}; kwargs...) 
 identify_noise(data::FrequencyData, m_values::AbstractVector{<:Integer}; kwargs...) =
     identify_noise(_freq_to_phase(data), m_values; kwargs...)
 
+"""
+Per-`m` integer noise slopes `(alphas, ok)`: lag-1 ACF for `N ÷ m >= 30`, anchored `B1`/`R(n)` below (`few` anchors at `N ÷ 30` and uses `R(n)` to retain PM).
+"""
 function _noise_alphas(x_clean::Vector{Float64}, m_values::Vector{Int}, dmin::Int, dmax::Int,
                        remove_drift::Bool, b1_length::Symbol, b1::Bool)
     N = length(x_clean)
@@ -224,7 +229,11 @@ function _noise_id_b1rn(x::Vector{Float64}, m::Int; detrend::Bool=true, b1_lengt
     b1s = [_b1_theory(Nav, mu) for mu in mus]
     mu_best, alpha_int = mus[end], alphas[end]
     for i in 1:(length(mus) - 1)
-        B1 > sqrt(b1s[i] * b1s[i + 1]) && (mu_best = mus[i]; alpha_int = alphas[i]; break)
+        if B1 > sqrt(b1s[i] * b1s[i + 1])
+            mu_best = mus[i]
+            alpha_int = alphas[i]
+            break
+        end
     end
     mu_best == -2 && (alpha_int = _rn_flicker(_mdev_core(x, [m], 1.0)[1], sqrt(avar), m) ? 1 : 2)
     return (alpha_int, mu_best, B1)
@@ -276,7 +285,8 @@ function _noise_gen_y(N::Int, tau0::Float64, sigma1::AbstractDict, h::AbstractDi
     y_total = zeros(Float64, N)
     if !isempty(sigma1)
         for (key, s) in _by_alpha(sigma1)
-            α = _noise_alpha(key); check(α, s, "σ")
+            α = _noise_alpha(key)
+            check(α, s, "σ")
             s == 0 && continue
             y_raw = _gen_powerlaw_y(α, N; rng=rng)
             s_raw = _measure_sigma1(y_raw, tau0)
@@ -284,7 +294,8 @@ function _noise_gen_y(N::Int, tau0::Float64, sigma1::AbstractDict, h::AbstractDi
         end
     else
         for (key, hα) in _by_alpha(h)
-            α = _noise_alpha(key); check(α, hα, "h")
+            α = _noise_alpha(key)
+            check(α, hα, "h")
             hα == 0 && continue
             y_raw = _gen_powerlaw_y(α, N; rng=rng)
             y_total .+= y_raw .* sqrt(Float64(hα) / (2 * tau0 * (2π * tau0)^α))
@@ -376,8 +387,10 @@ function _nnls_edf_weights(dev::Symbol, K::Matrix{Float64}, v::Vector{Float64},
 end
 
 """
+    noise_id_nnls(data, m_values=Int[]; deviation=:mhdev, alphas=..., weights=:edf) -> NamedTuple
+
 Nonnegative least-squares decomposition of `σ²(τ) ≈ Σ a_i (τ/τ₀)^μ(α_i)` over `deviation` ∈ `:mdev`, `:mhdev`, `:hdev`, `:mhtotdev`.
-Returns a `NamedTuple` with `deviation`, `tau`, `var`, `fit`, `alphas`, `noise_types`, `amplitudes`, `contributions`, `dominant`, `residual`, `weights`.
+Returns `(deviation, tau, var, fit, alphas, noise_types, amplitudes, contributions, dominant, residual, weights)`.
 """
 function noise_id_nnls(data::PhaseData, m_values::AbstractVector{<:Integer}=Int[];
                        deviation::Symbol=:mhdev,

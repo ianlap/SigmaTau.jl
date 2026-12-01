@@ -1,7 +1,7 @@
 # Low-level stability deviation kernels (Vector{Float64} -> Vector{Float64}) and window counts.
 
-const _W_D2 = (-1.0, 3.0, -3.0, 1.0)      # 2nd-diff box weights on extension cumsum E
-const _W_D3 = (1.0, -4.0, 6.0, -4.0, 1.0) # 3rd-diff box weights on extension cumsum E
+const _W_D2 = (-1.0, 3.0, -3.0, 1.0)      # (w_0..w_3) for E[j+p*m]: 2nd-diff box stencil on reflected cumsum E
+const _W_D3 = (1.0, -4.0, 6.0, -4.0, 1.0) # (w_0..w_4) for E[j+p*m]: 3rd-diff box stencil on reflected cumsum E
 const _THEO1_TILE = 2048                   # cache tile in i for Thêo1 double sum
 const _THEO1_DBLK = 128                    # δ block size per thread for Thêo1
 const _THEOBR_DENSE = 16                   # exact leading Thêo1 ladder points
@@ -37,9 +37,9 @@ function _prefix_sums_detrended(x::Vector{Float64}) # prefix sums after removing
     @inbounds @simd for i in 1:N
         sx += x[i]; sxi += x[i] * i
     end
-    mi = (N + 1) / 2
-    slope = N > 1 ? (sxi - mi * sx) / ((N^2 - 1) / 12 * N) : 0.0
-    icpt = sx / N - slope * mi
+    mean_i = (N + 1) / 2
+    slope = N > 1 ? (sxi - mean_i * sx) / ((N^2 - 1) / 12 * N) : 0.0
+    icpt = sx / N - slope * mean_i
     cs = Vector{Float64}(undef, N + 1)
     cs[1], acc = 0.0, 0.0
     @inbounds for i in 1:N
@@ -119,21 +119,21 @@ function _totdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
         m = m_values[k]
         m > N - 1 && (devs[k] = NaN; continue)
         D = 0.0
-        n_l = min(N - 1, m)
-        @inbounds for n in 2:n_l # left reflected tail
+        left_end = min(N - 1, m)
+        @inbounds for n in 2:left_end # left reflected tail
             lo = n - m >= 1 ? x[n - m] : 2.0 * x1 - x[2 - (n - m)]
             hi = n + m <= N ? x[n + m] : 2.0 * xN - x[2N - (n + m)]
             d2 = hi - 2.0 * x[n] + lo
             D += d2 * d2
         end
-        cs, ce = max(2, m + 1), min(N - 1, N - m)
-        if cs <= ce # interior stencil (vectorizes)
-            @inbounds @simd for n in cs:ce
+        mid_lo, mid_hi = max(2, m + 1), min(N - 1, N - m)
+        if mid_lo <= mid_hi # interior stencil (vectorizes)
+            @inbounds @simd for n in mid_lo:mid_hi
                 d2 = x[n + m] - 2.0 * x[n] + x[n - m]
                 D += d2 * d2
             end
         end
-        @inbounds for n in max(n_l + 1, N - m + 1):N-1 # right reflected tail
+        @inbounds for n in max(left_end + 1, N - m + 1):N-1 # right reflected tail
             lo = n - m >= 1 ? x[n - m] : 2.0 * x1 - x[2 - (n - m)]
             hi = n + m <= N ? x[n + m] : 2.0 * xN - x[2N - (n + m)]
             d2 = hi - 2.0 * x[n] + lo
@@ -161,7 +161,9 @@ function _prefix_dd(v::Vector{Float64}) # TwoSum double-double prefix sums
     hi, lo = Vector{Float64}(undef, n + 1), Vector{Float64}(undef, n + 1)
     hi[1] = lo[1] = s = c = 0.0
     @inbounds for i in 1:n
-        a = v[i]; t = s + a; bp = t - s
+        a = v[i]
+        t = s + a
+        bp = t - s
         c += (s - (t - bp)) + (a - bp)
         s = t
         hi[i + 1], lo[i + 1] = s, c
@@ -169,6 +171,9 @@ function _prefix_dd(v::Vector{Float64}) # TwoSum double-double prefix sums
     return hi, lo
 end
 
+"""
+Fill `Vb[1:L+1]` with the cumsum of window `o+1:o+L` after removing linear trend `c * (k - mid)` and mean.
+"""
 @inline function _fill_window_cumsum!(Vb::Vector{Float64}, hi::Vector{Float64}, lo::Vector{Float64},
                                       o::Int, L::Int, c::Float64, mid::Float64)
     h0, l0, Lf = hi[o + 1], lo[o + 1], Float64(L)
@@ -211,13 +216,16 @@ function _sumsq_box_run(w::NTuple{K,Float64}, Vb::Vector{Float64}, Vr::Vector{Fl
     return s
 end
 
+"""
+Sum squared weighted box-cumsum stencils `w` over `j ∈ ja:jb`, splitting at reflection seams `L` and `2L`.
+"""
 function _sumsq_boxes(w::NTuple{K,Float64}, Vb::Vector{Float64}, Vr::Vector{Float64},
                       L::Int, m::Int, ja::Int, jb::Int) where {K}
     s, lo = 0.0, ja
     while lo <= jb
         hi = jb
         for p in 0:K-1, seam in (L, 2L)
-            jc = seam + 2 - p * m
+            jc = seam + 2 - p * m # first start j with q = seam + 1
             (jc > lo && jc <= hi) && (hi = jc - 1)
         end
         s += _sumsq_box_run(w, Vb, Vr, L, m, lo, hi)
@@ -226,6 +234,9 @@ function _sumsq_boxes(w::NTuple{K,Float64}, Vb::Vector{Float64}, Vr::Vector{Floa
     return s
 end
 
+"""
+Palindromic mirror shortcut for `_sumsq_boxes`: evaluates the first half of `ja:jb` and doubles it.
+"""
 function _sumsq_boxes_mirrored(w::NTuple{K,Float64}, Vb::Vector{Float64}, Vr::Vector{Float64},
                                L::Int, m::Int, ja::Int, jb::Int) where {K}
     n = jb - ja + 1
@@ -255,6 +266,10 @@ function _sum_over_windows(window_sum::F, nwin::Int, Lmax::Int) where {F}
     return sum(chunk_sums)
 end
 
+"""
+Unbiased-free Modified Total Deviation kernel `MTOTDEV(m*τ₀)` (`x (N,) -> devs (K,)` [dimensionless]).
+Returns `NaN` for `m < 1` or `N < 3m`.
+"""
 function _mtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     N = length(x)
     devs = Vector{Float64}(undef, length(m_values))
@@ -288,6 +303,10 @@ function _mtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     return devs
 end
 
+"""
+Unbiased-free Hadamard Total Deviation kernel `HTOTDEV(m*τ₀)` (`x (N,) -> devs (K,)` [dimensionless]).
+Uses HDEV at `m == 1`; returns `NaN` for `m < 1` or `N - 1 < 3m`.
+"""
 function _htotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     N, Ny = length(x), length(x) - 1
     devs = Vector{Float64}(undef, length(m_values))
@@ -344,6 +363,9 @@ function _quad_basis(L::Int)
     return p1, p2, P1, P2, s11, s22
 end
 
+"""
+Fill `Vb[1:L+1]` with the cumsum of window `o+1:o+L` after removing its orthogonal quadratic LSQ fit.
+"""
 @inline function _fill_window_cumsum_quad!(Vb::Vector{Float64}, hi::Vector{Float64}, lo::Vector{Float64},
                                            r::Vector{Float64}, o::Int, L::Int,
                                            p1::Vector{Float64}, p2::Vector{Float64},
@@ -362,6 +384,10 @@ end
     return Vb
 end
 
+"""
+Unbiased-free Modified Hadamard Total Deviation kernel `MHTOTDEV(m*τ₀)` (`x (N,) -> devs (K,)` [dimensionless]).
+Returns `NaN` for `m < 1` or `N < 4m`.
+"""
 function _mhtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     N = length(x)
     devs = Vector{Float64}(undef, length(m_values))
@@ -399,13 +425,23 @@ function _mtie_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
         win = m + 1
         max_h, max_t, min_h, min_t, best = 1, 0, 1, 0, 0.0
         @inbounds for j in 1:N
-            while max_t >= max_h && max_dq[max_h] <= j - win; max_h += 1; end
-            while min_t >= min_h && min_dq[min_h] <= j - win; min_h += 1; end
+            while max_t >= max_h && max_dq[max_h] <= j - win
+                max_h += 1
+            end
+            while min_t >= min_h && min_dq[min_h] <= j - win
+                min_h += 1
+            end
             xj = x[j]
-            while max_t >= max_h && x[max_dq[max_t]] <= xj; max_t -= 1; end
-            max_t += 1; max_dq[max_t] = j
-            while min_t >= min_h && x[min_dq[min_t]] >= xj; min_t -= 1; end
-            min_t += 1; min_dq[min_t] = j
+            while max_t >= max_h && x[max_dq[max_t]] <= xj
+                max_t -= 1
+            end
+            max_t += 1
+            max_dq[max_t] = j
+            while min_t >= min_h && x[min_dq[min_t]] >= xj
+                min_t -= 1
+            end
+            min_t += 1
+            min_dq[min_t] = j
             if j >= win
                 d = x[max_dq[max_h]] - x[min_dq[min_h]]
                 d > best && (best = d)
@@ -432,6 +468,10 @@ function _tierms_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     return devs
 end
 
+"""
+Parabolic deviation kernel `PDEV(m*τ₀)` (`x (N,) -> devs (K,)` [dimensionless]) via rolling Ω-counter sums.
+Equals ADEV at `m == 1`; returns `NaN` when `N - 2m < 2`.
+"""
 function _pdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
     N = length(x)
     devs = Vector{Float64}(undef, length(m_values))
@@ -547,6 +587,9 @@ function _avar_var_at(x::Vector{Float64}, m::Int, tau0::Float64) # allows L >= 1
     return s / (2.0 * L * (m * tau0)^2)
 end
 
+"""
+ThêoBR bias-removal ratio `mean(AVAR(9+3i) / Thêo1²(12+4i))` over `i = 0..n` -> `Float64` (`NaN` if `N < 19`).
+"""
 function _theobr_ratio(x::Vector{Float64}, tau0::Float64; exact::Bool=false, howe::Bool=false)
     N = length(x)
     N < 19 && return NaN
@@ -586,32 +629,45 @@ _theoh_theo_m(m::Int) = 2 * max(1, round(Int, m / 1.5)) # nearest even factor to
 
 _neff_counts(dev_sym::Symbol, N::Int, m_values::Vector{Int}) = Int[_neff_count(dev_sym, N, m) for m in m_values]
 
+"""
+Number of terms summed by estimator `dev_sym` at averaging factor `m` on an `N`-sample phase record (`0` if invalid).
+"""
 function _neff_count(dev_sym::Symbol, N::Int, m::Int)
     if dev_sym === :adev || dev_sym === :pdev
         dev_sym === :pdev && m < 1 && return 0
-        L = N - 2m; return L >= 2 ? L : 0
+        L = N - 2m
+        return L >= 2 ? L : 0
     elseif dev_sym === :mdev
-        L = N - 3m + 1; return L >= 2 ? L : 0
+        L = N - 3m + 1
+        return L >= 2 ? L : 0
     elseif dev_sym === :hdev
-        L = N - 3m; return L >= 2 ? L : 0
+        L = N - 3m
+        return L >= 2 ? L : 0
     elseif dev_sym === :mhdev
-        L = N - 4m + 1; return L >= 2 ? L : 0
+        L = N - 4m + 1
+        return L >= 2 ? L : 0
     elseif dev_sym === :totdev
         return N > 2 && m <= N - 1 ? N - 2 : 0
     elseif dev_sym === :mtotdev
-        L = N - 3m + 1; return L >= 1 ? L : 0
+        L = N - 3m + 1
+        return L >= 1 ? L : 0
     elseif dev_sym === :htotdev
         m == 1 && return max(N - 3, 0)
-        L = (N - 1) - 3m + 1; return L >= 1 ? L : 0
+        L = (N - 1) - 3m + 1
+        return L >= 1 ? L : 0
     elseif dev_sym === :mhtotdev
-        L = N - 4m + 1; return (m >= 1 && L >= 1) ? L : 0
+        L = N - 4m + 1
+        return (m >= 1 && L >= 1) ? L : 0
     elseif dev_sym === :mtie || dev_sym === :tierms
         dev_sym === :tierms && m < 1 && return 0
         return max(N - m, 0)
     elseif dev_sym === :theo1
         return (m < 2 || isodd(m) || m > N - 1) ? 0 : N - m
     elseif dev_sym === :theoh
-        _theoh_is_adev(m, N) && return (L = N - 2m; L >= 2 ? L : 0)
+        if _theoh_is_adev(m, N)
+            L = N - 2m
+            return L >= 2 ? L : 0
+        end
         mt = _theoh_theo_m(m)
         return (2 <= mt <= N - 1) ? N - mt : 0
     end

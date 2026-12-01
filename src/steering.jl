@@ -94,7 +94,7 @@ end
 Replay output of [`steer`](@ref): `steered` `PhaseData`, applied `steers`, cumulative `correction`, and Kalman `phase`/`frequency` estimates.
 """
 struct SteeringResult
-    gains::SteeringGains
+    gains::SteeringGains        # steering loop gains
     steered::PhaseData{Float64} # readings + cumulative steering phase [s]
     steers::Vector{Float64}     # frequency steer at each sample
     correction::Vector{Float64} # cumulative frequency correction
@@ -142,12 +142,12 @@ steer(::FrequencyData, ::ClockModel, ::SteeringGains) = _needs_phase("steer")
 Steady-state steering prediction from `steer(model, g)`: RMS `phase` [s], `frequency`, `steers`, and `adev` at `tau` [s].
 """
 struct SteeringPrediction
-    gains::SteeringGains
-    phase::Float64       # RMS steered phase error [s]
-    frequency::Float64   # RMS steered frequency error (excluding white FM)
-    steers::Float64      # RMS frequency steer
-    tau::Vector{Float64} # averaging times [s]
-    adev::Vector{Float64}# steered clock ADEV at tau
+    gains::SteeringGains  # steering loop gains
+    phase::Float64        # RMS steered phase error [s]
+    frequency::Float64    # RMS steered frequency error (excluding white FM)
+    steers::Float64       # RMS frequency steer
+    tau::Vector{Float64}  # averaging times [s]
+    adev::Vector{Float64} # steered clock ADEV at tau
 end
 
 Base.show(io::IO, p::SteeringPrediction) =
@@ -206,7 +206,7 @@ function _steady_filter(m::ClockModel)
     S = dot(h, P, h) + R
     K = P * h ./ S
     m.q2 == 0 && (K[2] = 0.0)
-    return (Φ=Phi, Q=Q, h=h, R=R, P=P, K=K, S=S)
+    return (Phi=Phi, Q=Q, h=h, R=R, P=P, K=K, S=S)
 end
 
 """
@@ -220,7 +220,7 @@ function steer(m::ClockModel, g::SteeringGains; tau::Union{AbstractVector{<:Real
     poles = steering_poles(g)
     poles.stable || throw(ArgumentError("steer: these gains are unstable; there is no steady state"))
     m.drift && (m = ClockModel(tau0, m.R, m.q1, m.q2, 0.0, false, m.flicker_fm, m.fm_band, m.flicker_pm, m.pm_band))
-    (; Φ, Q, h, R, P, K) = _steady_filter(m)
+    (; Phi, Q, h, R, P, K) = _steady_filter(m)
     n = length(h)
     y, _ = _steering_rows(m, tau0)
     gx = g.frequency .* y
@@ -228,10 +228,10 @@ function steer(m::ClockModel, g::SteeringGains; tau::Union{AbstractVector{<:Real
     o = g.integral == 0 ? 0 : 1 # augmented state ζ = ([Σp̂], x̂, e)
     xs, es = o+1:o+n, o+n+1:o+2n
     M, B = zeros(o + 2n, o + 2n), zeros(o + 2n, n + 1)
-    b = Φ[:, 2]
-    M[xs, xs] = Φ .- b * gx'
-    M[xs, es] = K * (h' * Φ)
-    M[es, es] = (I - K * h') * Φ
+    b = Phi[:, 2]
+    M[xs, xs] = Phi .- b * gx'
+    M[xs, es] = K * (h' * Phi)
+    M[es, es] = (I - K * h') * Phi
     B[xs, 1:n], B[xs, n + 1] = K * h', K
     B[es, 1:n], B[es, n + 1] = I - K * h', -K
     if o == 1

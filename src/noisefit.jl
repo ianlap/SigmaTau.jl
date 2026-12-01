@@ -6,6 +6,7 @@ const _NOISEFIT_RESPONSE = Dict(:adev => :adev, :totdev => :adev, :mdev => :mdev
 
 """
 Interactive power-law model built incrementally via [`noise_fit`](@ref), [`add_component!`](@ref), and [`undo!`](@ref).
+Accepted directly by [`powerlaw_sigma`](@ref), [`powerlaw_psd`](@ref), and [`clock_model`](@ref).
 """
 struct NoiseFit
     result::StabilityResult # measured σ(τ)

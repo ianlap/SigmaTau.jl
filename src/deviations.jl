@@ -101,7 +101,9 @@ function adev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, overlapping
 end
 
 """
-Modified Allan deviation `Mod σ_y(τ)` [dimensionless] -> `StabilityResult` (separates WPM and FPM; skips `NaN` gaps).
+    mdev(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Modified Allan deviation `Mod σ_y(τ)` [dimensionless] (separates WPM and FPM; skips `NaN` gaps).
 """
 function mdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
               confidence::Float64=DEFAULT_CONFIDENCE)
@@ -213,7 +215,9 @@ function totdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_b
 end
 
 """
-Modified total deviation (MTOTDEV) [dimensionless] -> `StabilityResult` (requires gap-free data).
+    mtotdev(data, m=Octave; ci=true, correct_bias=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Modified total deviation (MTOTDEV) [dimensionless] (requires gap-free data; `:stable32` applies no bias correction).
 """
 function mtotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                  noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
@@ -270,7 +274,9 @@ function ttotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_
 end
 
 """
-Modified Hadamard total deviation (MHTOTDEV) [dimensionless] -> `StabilityResult` (drift-insensitive; requires gap-free data).
+    mhtotdev(data, m=Octave; ci=true, correct_bias=true, remove_drift=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Modified Hadamard total deviation (MHTOTDEV) [dimensionless] (drift-insensitive, gap-free; `correct_bias=true` uses the exact table).
 """
 function mhtotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                   remove_drift::Bool=true, noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
@@ -315,7 +321,9 @@ function tierms(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, confidenc
 end
 
 """
-Parabolic deviation (PDEV) [dimensionless] -> `StabilityResult` (Ω-counter variance, equals ADEV at `m = 1`; requires gap-free data).
+    pdev(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Parabolic deviation (PDEV) [dimensionless] (Ω-counter variance, equals ADEV at `m = 1`; requires gap-free data).
 """
 function pdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
               confidence::Float64=DEFAULT_CONFIDENCE)
@@ -357,7 +365,9 @@ function theo1(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bi
 end
 
 """
-ThêoH hybrid deviation: ADEV for `m*τ₀ <= 0.2*T`, ThêoBR above [dimensionless] -> `StabilityResult` (requires gap-free data).
+    theoh(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+ThêoH hybrid deviation: ADEV for `m*τ₀ <= 0.2*T`, ThêoBR above [dimensionless] (requires gap-free data).
 """
 function theoh(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
                confidence::Float64=DEFAULT_CONFIDENCE)
@@ -419,7 +429,7 @@ Requires gap-free data; `m_values` / `TauMode` resolves against `window`.
 """
 dadev(data::PhaseData, m_values::Vector{Int};
       window::Int=_default_window(length(data.x)), step::Int=window ÷ 2) =
-    _dynamic_dev(_adev_core, :dadev, data, m_values; window=window, step=step, min_window=4)
+    _dynamic_dev(_adev_core, :dadev, data, m_values; window=window, step=step, min_window=4) # N_w - 2m >= 2 at m=1
 
 """
 Dynamic Hadamard deviation `Hσ_y(t, τ)` on sliding windows of length `window` (stride `step`) -> `DynamicStabilityResult`.
@@ -427,7 +437,7 @@ Drift-insensitive; requires gap-free data.
 """
 dhdev(data::PhaseData, m_values::Vector{Int};
       window::Int=_default_window(length(data.x)), step::Int=window ÷ 2) =
-    _dynamic_dev(_hdev_core, :dhdev, data, m_values; window=window, step=step, min_window=5)
+    _dynamic_dev(_hdev_core, :dhdev, data, m_values; window=window, step=step, min_window=5) # N_w - 3m >= 2 at m=1
 
 dadev(data::AbstractTimingData, taus::TauMode=Octave; window::Int=_default_window(length(data)), kwargs...) =
     dadev(data, tau_values(taus, window, :adev); window=window, kwargs...)

@@ -21,8 +21,8 @@ function _stability(data, N::Int, kind::Symbol, tau0::Float64;
         ms = m isa TauMode ? _resolve_m(name, m, N) : collect(Int, m)
         push!(results, deviation(name, data, ms; ci, confidence, correct_bias, remove_drift, noise))
     end
-    tmode = m isa TauMode ? Symbol(string(m)) : :explicit
-    return StabilitySuite(results, kind, tau0, N, ci ? Float64(confidence) : NaN, tmode)
+    mode_sym = m isa TauMode ? Symbol(string(m)) : :explicit
+    return StabilitySuite(results, kind, tau0, N, ci ? Float64(confidence) : NaN, mode_sym)
 end
 
 """

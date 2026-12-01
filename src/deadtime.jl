@@ -5,7 +5,6 @@ _dt_term(t::Float64, mu::Float64) = t == 0 ? 0.0 : t^2 * _dt_e(t, mu)
 
 function _dt_g(A::Float64, mu::Float64) # (2 + F(A)) / μ; series in 1/A² for A >= 32 avoids cancellation
     if A >= 32
-        # Expand in 1/A² where subtracting the direct terms would lose precision.
         u = 1 / A^2
         c = (mu + 2) * (mu + 1) * (mu - 1) / 24 * u
         s = c * (1 + (mu - 2) * (mu - 3) / 30 * u * (1 + (mu - 4) * (mu - 5) / 56 * u * (1 + (mu - 6) * (mu - 7) / 90 * u)))

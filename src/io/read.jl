@@ -130,7 +130,9 @@ function _step_tolerance(t::AbstractVector{<:Real}, slots::Vector{Int})
     sxx = sxy = sax = 0.0
     for i in 1:n
         dx = slots[i] - xb
-        sxx += dx^2; sax += abs(dx); sxy += dx * (t[i] - t[1] - tb)
+        sxx += dx^2
+        sax += abs(dx)
+        sxy += dx * (t[i] - t[1] - tb)
     end
     b, r = sxy / sxx, 0.0
     for i in 1:n
@@ -244,7 +246,7 @@ function _ingest(path::AbstractString; tau0::Union{Real,Nothing}, time_col::Int,
                  header::Int, delim::Union{Char,Nothing}, scaling::Real, detrend::Symbol,
                  fillgaps::Bool, hint::Int)
     _check_file(path)
-    nskip, htau0, start = _scan_comment_header(path)
+    nskip, header_tau0, start = _scan_comment_header(path)
     stable32 = nskip > 0 && !startswith(readline(path), '#')
     value_col >= 1 || throw(ArgumentError("read: value_col must be ≥ 1"))
     skip = stable32 ? max(header, nskip) : header + nskip
@@ -261,8 +263,8 @@ function _ingest(path::AbstractString; tau0::Union{Real,Nothing}, time_col::Int,
     scaling == 1 || (v .*= scaling)
     t0 = if tau0 !== nothing
         Float64(tau0)
-    elseif !isnan(htau0)
-        htau0
+    elseif !isnan(header_tau0)
+        header_tau0
     elseif length(t) > 1
         _column_step(t)
     else

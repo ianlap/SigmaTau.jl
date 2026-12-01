@@ -7,11 +7,11 @@ Streaming accumulator for `:adev`, `:mdev`, `:hdev`, or `:mhdev` at `tau0` [s] a
 Feed finite phase samples via `push!`/`append!`; read exact running `StabilityResult` via [`snapshot`](@ref).
 """
 mutable struct StreamingStability
-    const dev::Symbol
-    const tau0::Float64
-    const m_values::Vector{Int}
+    const dev::Symbol            # :adev, :mdev, :hdev, or :mhdev
+    const tau0::Float64          # sample interval [s]
+    const m_values::Vector{Int}  # averaging factors m
     const buf::Vector{Float64}   # ring buffer of length cap; sample t at mod1(t, cap)
-    const cap::Int
+    const cap::Int               # ring buffer capacity
     const sumsq::Vector{Float64} # running Σ d² or Σ S_i(m)² per m
     const inner::Vector{Float64} # sliding inner sum S_i(m) (modified family)
     count::Int                   # samples pushed so far

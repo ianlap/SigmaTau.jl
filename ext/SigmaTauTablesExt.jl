@@ -14,9 +14,17 @@ const HAT_NAMES = (:clock, RESULT_NAMES...)
 const HAT_SCHEMA = Tables.Schema(HAT_NAMES, (String, RESULT_TYPES...))
 const HAT_ROW = NamedTuple{HAT_NAMES, Tuple{String, RESULT_TYPES...}}
 
-struct ResultRows; result::SigmaTau.StabilityResult; end
-struct SuiteRows;  suite::SigmaTau.StabilitySuite;   end
-struct HatRows;    hat::SigmaTau.HatResult;          end
+struct ResultRows
+    result::SigmaTau.StabilityResult
+end
+
+struct SuiteRows
+    suite::SigmaTau.StabilitySuite
+end
+
+struct HatRows
+    hat::SigmaTau.HatResult
+end
 
 Tables.istable(::Type{SigmaTau.StabilityResult}) = true
 Tables.rowaccess(::Type{SigmaTau.StabilityResult}) = true

@@ -187,14 +187,14 @@ function prediction_error(kf::KalmanResult, data::PhaseData, horizons::AbstractV
     z, X, n = data.x, kf.x, size(kf.x, 2)
     return map(horizons) do h
         w = state_transition(kf.model, h * kf.model.tau0)' * _reading_row(kf.model)
-        s, cnt = 0.0, 0
+        s, n_pairs = 0.0, 0
         for k in burnin+1:length(z)-h
             isfinite(z[k + h]) && isfinite(z[k]) || continue
             s += abs2(z[k + h] - sum(X[k, j] * w[j] for j in 1:n))
-            cnt += 1
+            n_pairs += 1
         end
-        cnt > 0 || throw(ArgumentError("prediction_error: no readings $h samples past the burn-in"))
-        sqrt(s / cnt)
+        n_pairs > 0 || throw(ArgumentError("prediction_error: no readings $h samples past the burn-in"))
+        sqrt(s / n_pairs)
     end
 end
 
@@ -241,15 +241,20 @@ function _nelder_mead(f, x0::Vector{Float64}; step=1.0, maxiter=300, ftol=1e-3, 
             break
         end
         c = sum(P[1:n]) / n
-        xr = c + (c - P[end]); fr = f(xr); evals += 1
+        xr = c + (c - P[end])
+        fr = f(xr)
+        evals += 1
         if fr < F[1]
-            xe = c + 2 * (c - P[end]); fe = f(xe); evals += 1
+            xe = c + 2 * (c - P[end])
+            fe = f(xe)
+            evals += 1
             P[end], F[end] = fe < fr ? (xe, fe) : (xr, fr)
         elseif fr < F[n]
             P[end], F[end] = xr, fr
         else
             xc = fr < F[end] ? c + (xr - c) / 2 : c + (P[end] - c) / 2
-            fc = f(xc); evals += 1
+            fc = f(xc)
+            evals += 1
             if fc < min(fr, F[end])
                 P[end], F[end] = xc, fc
             else

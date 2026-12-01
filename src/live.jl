@@ -13,7 +13,7 @@ mutable struct SimulatedSource{R}
     const white_fm::Float64 # white FM std
     const rw_fm::Float64    # random-walk FM step std
     const tau0::Float64     # sample interval [s]
-    const rng::R
+    const rng::R            # RNG or nothing (default RNG)
     x::Float64              # integrated phase [s]
     y_rw::Float64           # random-walk frequency
 end
@@ -39,8 +39,8 @@ end
 Line-oriented instrument reader over any `IO` (optional SCPI `query`); throws on non-numeric tokens or SCPI `9.91E+37`.
 """
 struct InstrumentSource{T<:IO}
-    io::T
-    query::String
+    io::T         # instrument stream (serial, TCP, pipe)
+    query::String # optional SCPI query sent before each read
 end
 InstrumentSource(io::IO; query::AbstractString="") = InstrumentSource(io, String(query))
 
@@ -65,7 +65,7 @@ end
 Multi-estimator live accumulator (`devs` ⊆ `:adev`, `:mdev`, `:hdev`, `:mhdev`) accepting `:phase`, `:frequency`, or `:hz` readings.
 """
 mutable struct LiveStability
-    const accs::Vector{StreamingStability}
+    const accs::Vector{StreamingStability} # per-deviation streaming accumulators
     const quantity::Symbol # :phase, :frequency, or :hz
     const tau0::Float64    # sample interval [s]
     nominal::Float64       # nominal frequency [Hz] for :hz

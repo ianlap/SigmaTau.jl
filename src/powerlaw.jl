@@ -13,7 +13,7 @@ struct PowerLawFit
     tau0::Float64       # sample interval [s], NaN for tabulated spectra
     x::Vector{Float64}  # τ [s] for deviation fits, f [Hz] for PSD fits
     y::Vector{Float64}  # measured σ(τ) or S_y(f)
-    fit::Vector{Float64}# model evaluated at x
+    fit::Vector{Float64} # model evaluated at x
 end
 
 function Base.show(io::IO, ::MIME"text/plain", f::PowerLawFit)

@@ -20,11 +20,11 @@ const _UNITS         = [(Regex("(^|[\\s(\\[_/-])" * u * "([\\s)\\]]|\$)"), f, k)
                                           ("ppb", 1e-9, -1), ("ppm", 1e-6, -1), ("hz", NaN, -1), ("s", 1.0, 1))]
 
 struct _Record
-    v::Vector{Float64}
-    tau0::Float64
-    phase::Bool
-    filled::BitVector
-    start::Float64
+    v::Vector{Float64} # phase [s] or fractional frequency samples
+    tau0::Float64      # sample interval [s]
+    phase::Bool        # true = phase, false = fractional frequency
+    filled::BitVector  # true where fillgaps filled a slot; empty when unfilled
+    start::Float64     # epoch [s] since Unix epoch, or NaN
 end
 _Record(vf::Tuple{Vector{Float64},BitVector}, tau0::Float64, phase::Bool, start::Float64) =
     _Record(vf[1], tau0, phase, vf[2], start)
@@ -90,10 +90,10 @@ function _detect_format(path::AbstractString, delim::Char)
         1 <= length(f) <= 2 && occursin(_SCPI_REAL, f[end]) &&
             (length(f) == 1 || _isnumfield(f[1]) || !isnan(_iso_seconds(f[1])))
     end && return :counter
-    f1 = _split_fields(data[1], d)
-    if length(data) >= 2 && !all(_isnumfield, f1)
-        f2 = _split_fields(data[2], d)
-        length(f2) == length(f1) && any(_isnumfield, f2) && return :table
+    first_fields = _split_fields(data[1], d)
+    if length(data) >= 2 && !all(_isnumfield, first_fields)
+        next_fields = _split_fields(data[2], d)
+        length(next_fields) == length(first_fields) && any(_isnumfield, next_fields) && return :table
     end
     return :columns
 end
@@ -187,16 +187,16 @@ end
 function _read_counter(path::AbstractString, tau0::Float64, nominal::Float64, hint::Int,
                        delim::Char, do_fill::Bool)
     t, v, iso = Float64[], Float64[], Ref(false)
-    d, first_ln, fields = '\0', true, UnitRange{Int}[]
+    d, first_line, fields = '\0', true, UnitRange{Int}[]
     l = _Lines(path)
     try
         while true
             r = _nextline!(l)
             r === nothing && break
             _blank_or_comment(l.buf, r) && continue
-            if first_ln
+            if first_line
                 dd = _delim_for(_field_string(l.buf, _strip(l.buf, r)), delim)
-                d, first_ln = (dd === nothing ? '\0' : dd), false
+                d, first_line = (dd === nothing ? '\0' : dd), false
             end
             _fields!(fields, l.buf, r, d)
             x = _parse_f64(l.buf, fields[end])
@@ -291,11 +291,11 @@ function _read_table(path::AbstractString, tau0::Float64, col::Int, col_name::St
     start = iso[] && !isempty(t) ? t[1] : NaN
     t_start = _time_seconds!(t, time > 0 ? names[time] : "", iso[])
     isnan(t_start) || (start = t_start)
-    scale, ukind = _unit(names[c])
-    phase = hint != 0 ? hint > 0 : ukind != 0 ? ukind > 0 :
+    scale, unit_kind = _unit(names[c])
+    phase = hint != 0 ? hint > 0 : unit_kind != 0 ? unit_kind > 0 :
             !occursin(_FREQ_NAMES, names[c]) || occursin(_PHASE_NAMES, names[c])
-    (hint != 0 && ukind != 0 && hint != ukind) && throw(ArgumentError(
-        "read_data: column \"" * names[c] * "\" is in " * (ukind > 0 ? "time" : "frequency") *
+    (hint != 0 && unit_kind != 0 && hint != unit_kind) && throw(ArgumentError(
+        "read_data: column \"" * names[c] * "\" is in " * (unit_kind > 0 ? "time" : "frequency") *
         " units and cannot be read as " * (hint > 0 ? "phase" : "frequency")))
     if isnan(scale) # Hz -> fractional frequency
         f0 = _nominal(v, nominal)

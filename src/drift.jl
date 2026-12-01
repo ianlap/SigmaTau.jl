@@ -8,16 +8,16 @@ Fitted frequency drift model `y(t)` with parameter standard errors, end-of-recor
 Models: `:linear` (`a + bt`), `:quadratic` (`a + bt + ct²`), `:log` (`a ln(1+bt) + c`), `:diffusion` (`a + b√(t+c)`).
 """
 struct DriftFit
-    model::Symbol         # :linear, :quadratic, :log, or :diffusion
-    method::Symbol        # estimator in DRIFT_METHODS
-    coef::Vector{Float64} # fitted model parameters
+    model::Symbol           # :linear, :quadratic, :log, or :diffusion
+    method::Symbol          # estimator in DRIFT_METHODS
+    coef::Vector{Float64}   # fitted model parameters
     stderr::Vector{Float64} # parameter SEs (NaN if method provides none)
-    rate::Float64         # dy/dt at end of record [1/day]
-    rate_stderr::Float64  # SE of rate [1/day]
-    t::Vector{Float64}    # sample times [s]
-    y::Vector{Float64}    # fractional frequency [dimensionless]
-    fit::Vector{Float64}  # model evaluated at t
-    rms::Float64          # RMS residual over finite samples
+    rate::Float64           # dy/dt at end of record [1/day]
+    rate_stderr::Float64    # SE of rate [1/day]
+    t::Vector{Float64}      # sample times [s]
+    y::Vector{Float64}      # fractional frequency [dimensionless]
+    fit::Vector{Float64}    # model evaluated at t
+    rms::Float64            # RMS residual over finite samples
 end
 
 """

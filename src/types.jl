@@ -143,11 +143,11 @@ end
 
 function _print_table(io::IO, header::Vector{String}, n::Int, shown::Vector{Int}, cells; left::Int=0)
     rows = map(cells, shown)
-    w = map(length, header)
-    for row in rows, j in eachindex(w)
-        w[j] = max(w[j], length(row[j]))
+    widths = map(length, header)
+    for row in rows, j in eachindex(widths)
+        widths[j] = max(widths[j], length(row[j]))
     end
-    pad(s, j) = j == left ? s : lpad(s, w[j])
+    pad(s, j) = j == left ? s : lpad(s, widths[j])
     line(row) = print(io, "\n  ", join((pad(row[j], j) for j in eachindex(header)), "  "))
     line(header)
     for (k, row) in enumerate(rows)
@@ -211,8 +211,8 @@ function Base.show(io::IO, ::MIME"text/plain", s::StabilitySuite)
     taus = sort!(unique!(reduce(vcat, (r.tau for r in s.results); init=Float64[])))
     isempty(taus) && return
     header = vcat("tau", String[string(r.deviation_type) for r in s.results])
-    val(r, t) = (i = findfirst(==(t), r.tau); i === nothing ? "-" : _show4g(r.dev[i]))
-    cells(i) = vcat(_show4g(taus[i]), String[val(r, taus[i]) for r in s.results])
+    value(r, t) = (i = findfirst(==(t), r.tau); i === nothing ? "-" : _show4g(r.dev[i]))
+    cells(i) = vcat(_show4g(taus[i]), String[value(r, taus[i]) for r in s.results])
     _print_table(io, header, length(taus), _table_rows(length(taus)), cells)
 end
 

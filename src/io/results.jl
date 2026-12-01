@@ -7,11 +7,11 @@ function _write_result_table(io::IO, r::StabilityResult)
     println(io, "# calc_ci=", has_ci) # v1/v2 on-disk key; keep unchanged for compat
     println(io, "tau\tdev\tnoise_type\tci_lower\tci_upper\tedf\tneff")
     for k in eachindex(r.tau)
-        ns = has_ci && !isempty(r.noise_type) ? string(r.noise_type[k]) : ""
+        noise_str = has_ci && !isempty(r.noise_type) ? string(r.noise_type[k]) : ""
         lo = has_ci ? string(r.ci[k].lo) : "NaN"
         hi = has_ci ? string(r.ci[k].hi) : "NaN"
-        ef = has_ci ? string(r.edf[k])   : "NaN"
-        println(io, r.tau[k], '\t', r.dev[k], '\t', ns, '\t', lo, '\t', hi, '\t', ef, '\t', r.neff[k])
+        edf_str = has_ci ? string(r.edf[k]) : "NaN"
+        println(io, r.tau[k], '\t', r.dev[k], '\t', noise_str, '\t', lo, '\t', hi, '\t', edf_str, '\t', r.neff[k])
     end
 end
 
@@ -19,7 +19,7 @@ _load_noise(s::AbstractString) = (n = Symbol(s); haskey(_NOISE_ALPHA, n) ? _nois
 
 function _parse_result_rows(dev_type::Symbol, has_ci::Bool,
                             lines::AbstractVector{<:AbstractString},
-                            tau0::Float64=NaN, n::Int=0, conf::Float64=NaN)
+                            tau0::Float64=NaN, n::Int=0, confidence::Float64=NaN)
     N = length(lines)
     tau, dev = Vector{Float64}(undef, N), Vector{Float64}(undef, N)
     noise_s = Vector{String}(undef, N)
@@ -34,7 +34,7 @@ function _parse_result_rows(dev_type::Symbol, has_ci::Bool,
     end
     has_ci || return StabilityResult(dev_type, tau, dev, Symbol[], _CIBound[], Float64[], neff, tau0, n, NaN)
     nt = all(isempty, noise_s) ? Symbol[] : _load_noise.(noise_s)
-    return StabilityResult(dev_type, tau, dev, nt, _zip_ci(lo, hi), edf, neff, tau0, n, conf)
+    return StabilityResult(dev_type, tau, dev, nt, _zip_ci(lo, hi), edf, neff, tau0, n, confidence)
 end
 
 function _save_result(path::AbstractString, r::StabilityResult)
@@ -53,23 +53,23 @@ function _load_result(path::AbstractString)
     lines = readlines(path)
     (!isempty(lines) && occursin("StabilitySuite", lines[1])) && error("load: \"$path\" is a StabilitySuite file")
     dev_type, has_ci = :unknown, true # v1 compat: assume CI if header absent
-    tau0, n, conf = NaN, 0, NaN       # absent in v0.4 files
+    tau0, n, confidence = NaN, 0, NaN # absent in v0.4 files
     for line in lines
         if startswith(line, "# deviation_type=")
-            dev_type = Symbol(line[18:end])
+            dev_type = Symbol(chopprefix(line, "# deviation_type="))
         elseif startswith(line, "# calc_ci=")
-            has_ci = strip(line[11:end]) == "true"
+            has_ci = strip(chopprefix(line, "# calc_ci=")) == "true"
         elseif startswith(line, "# tau0=")
-            tau0 = parse(Float64, strip(line[8:end]))
+            tau0 = parse(Float64, strip(chopprefix(line, "# tau0=")))
         elseif startswith(line, "# n=")
-            n = parse(Int, strip(line[5:end]))
+            n = parse(Int, strip(chopprefix(line, "# n=")))
         elseif startswith(line, "# confidence=")
-            conf = parse(Float64, strip(line[14:end]))
+            confidence = parse(Float64, strip(chopprefix(line, "# confidence=")))
         end
     end
     data = filter(l -> !startswith(l, '#') && !startswith(l, "tau"), lines)
     isempty(data) && error("load: no data rows found in \"$path\"")
-    return _parse_result_rows(dev_type, has_ci, data, tau0, n, conf)
+    return _parse_result_rows(dev_type, has_ci, data, tau0, n, confidence)
 end
 
 function _save_suite(path::AbstractString, suite::StabilitySuite; source_file::AbstractString="")

@@ -2,7 +2,6 @@
 
 module SigmaTau
 
-using DocStringExtensions
 using Statistics
 using Distributions
 using FFTW

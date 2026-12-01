@@ -5,16 +5,16 @@ Two-channel Welch cross-PSD result from `cross_psd_y` or `cross_psd_x`.
 `psd` is `Re(S_ab)` (common noise); `floor = sqrt(S_aa * S_bb / K_ind)` is the uncorrelated residual.
 """
 struct CrossSpectralResult
-    spectral_type::Symbol # :Sy [1/Hz] or :Sx [s^2/Hz]
-    freq::Vector{Float64} # Fourier frequencies [Hz]
-    psd::Vector{Float64}  # real part of cross-PSD
-    floor::Vector{Float64}# uncorrelated residual floor sqrt(Saa*Sbb/K)
-    psd_a::Vector{Float64}# channel a auto-PSD
-    psd_b::Vector{Float64}# channel b auto-PSD
-    nseg::Int             # number of Welch segments
-    nperseg::Int          # segment length [samples]
-    noverlap::Int         # segment overlap [samples]
-    taper::Symbol         # :hann, :hamming, or :rectangular
+    spectral_type::Symbol  # :Sy [1/Hz] or :Sx [s^2/Hz]
+    freq::Vector{Float64}  # Fourier frequencies [Hz]
+    psd::Vector{Float64}   # real part of cross-PSD
+    floor::Vector{Float64} # uncorrelated residual floor sqrt(Saa*Sbb/K)
+    psd_a::Vector{Float64} # channel a auto-PSD
+    psd_b::Vector{Float64} # channel b auto-PSD
+    nseg::Int              # number of Welch segments
+    nperseg::Int           # segment length [samples]
+    noverlap::Int          # segment overlap [samples]
+    taper::Symbol          # :hann, :hamming, or :rectangular
 end
 
 Base.show(io::IO, r::CrossSpectralResult) =

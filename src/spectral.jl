@@ -88,7 +88,7 @@ end
 
 """
 One-sided Welch PSD of fractional frequency `S_y(f)` [1/Hz] -> `SpectralResult`.
-Removes the taper-weighted mean per segment (`taper` ∈ `:hann`, `:hamming`, `:rectangular`); fill `NaN` gaps first.
+Removes the taper-weighted mean per segment (`taper` ∈ `:hann`, `:hamming`, `:rectangular`); any `NaN` gap makes the spectrum `NaN`.
 """
 function psd_y(data::FrequencyData; nperseg=nothing, noverlap=nothing, taper::Symbol=:hann)
     y = _f64(data.y)

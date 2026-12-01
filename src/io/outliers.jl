@@ -13,7 +13,9 @@ function _mad_outliers(v::AbstractVector{<:Real}, nsigma::Real)
 end
 
 """
-Indices of outlying samples where `|y - median(y)| > nsigma * MAD / 0.6745` (`NaN`-safe).
+    find_outliers(data; nsigma=5) -> Vector{Int}
+
+Indices where `|y - median(y)| > nsigma * MAD / 0.6745` (`NaN`-safe; empty when MAD is 0).
 On `PhaseData`, tests first differences and flags sample `i + 1` where the jump lands.
 """
 function find_outliers(data::FrequencyData; nsigma::Real=5)

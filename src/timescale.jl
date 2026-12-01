@@ -72,13 +72,20 @@ function _time_variances(r::AbstractMatrix{Float64}, m::Int) # N-cornered hat on
         n, s = 0, 0.0
         for t in axes(D, 1)
             d = D[t, i] - D[t, j]
-            isfinite(d) && (n += 1; s += d^2)
+            if isfinite(d)
+                n += 1
+                s += d^2
+            end
         end
         n >= 8 && s > 0 || continue
         S[i, j] = S[j, i] = s / 2n
         w = n / S[i, j]^2
-        A[i, i] += w; A[j, j] += w; A[i, j] += w; A[j, i] += w
-        b[i] += w * S[i, j]; b[j] += w * S[i, j]
+        A[i, i] += w
+        A[j, j] += w
+        A[i, j] += w
+        A[j, i] += w
+        b[i] += w * S[i, j]
+        b[j] += w * S[i, j]
     end
     use = [i for i in 1:k+1 if A[i, i] > 0]
     v = fill(NaN, k + 1)

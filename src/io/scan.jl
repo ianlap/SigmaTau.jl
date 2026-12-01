@@ -3,11 +3,11 @@
 const _SCAN_BUF = 1 << 20 # 1 MiB read chunk [bytes]
 
 mutable struct _Lines
-    io::IOStream
+    io::IOStream         # open file handle
     buf::Vector{UInt8}   # buf[lo:hi] unread bytes
     chunk::Vector{UInt8} # read buffer
-    lo::Int
-    hi::Int
+    lo::Int              # start index of unread slice in buf
+    hi::Int              # end index of unread slice in buf
     done::Bool           # EOF reached
 end
 

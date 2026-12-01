@@ -2,6 +2,9 @@
 
 const _KLTS_PRIOR = (1e-5, 1e3) # log-uniform prior bounds relative to [min, max] |estimate|
 
+"""
+Wishart log-likelihood of 3-clock variances `(a, b, c)` given sample covariance `S` (2×2 or 3×3), instrument noise `vN`, and EDF `nu`.
+"""
 function _klts_loglik(a, b, c, vN, S, nu)
     if size(S, 1) == 2 # noiseless 2x2 reduced covariance
         s11, s22, s12 = a + b + vN, b + c + vN, -b
@@ -22,6 +25,9 @@ function _klts_loglik(a, b, c, vN, S, nu)
     return -nu / 2 * (log(d) + tr / d)
 end
 
+"""
+Marginal posterior quantiles at `probs` for the 3 clock variances via 6-pass adaptive grid integration of `_klts_loglik` -> `(3, length(probs))`.
+"""
 function _klts(S::AbstractMatrix{Float64}, vN::Float64, nu::Float64, probs)
     est = size(S, 1) == 3 ? abs.((S[1, 3], S[1, 2], S[2, 3])) :
           abs.((S[1, 1] + S[1, 2], S[1, 2], S[2, 2] + S[1, 2]))

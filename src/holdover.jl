@@ -162,6 +162,11 @@ end
 
 holdover(::FrequencyData; kw...) = _needs_phase("holdover")
 
+"""
+    holdover(data::PhaseData, m::ClockModel; train=nothing, tau=nothing, limit=nothing, confidence=0.95) -> HoldoverResult
+
+Empirical holdover test using a Kalman predictor (`m::ClockModel`), populating `claimed` with the filter's predicted RMS error [s].
+"""
 function holdover(data::PhaseData, m::ClockModel; train::Union{Real,Nothing}=nothing,
                   tau::Union{AbstractVector{<:Real},Nothing}=nothing,
                   limit::Union{Real,Nothing}=nothing, confidence::Real=0.95)
