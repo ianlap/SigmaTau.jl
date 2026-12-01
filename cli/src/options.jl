@@ -1,5 +1,4 @@
-# Options: one table drives the parser, the help text and the shell
-# completions, so the three cannot drift apart.
+# CLI option table, argument parser, validator, and help renderer (trim-safe).
 
 const COMMANDS = ["analyze", "check", "spectrum", "dynamic", "cross", "drift", "holdover", "steer", "timescale", "hat", "model", "phasenoise", "report", "live"]
 const COMMAND_HELP = [
@@ -33,33 +32,39 @@ const STEPS = ["best", "real"]
 const DRIFT_MODELS = [String(m) for m in SigmaTau.DRIFT_MODELS]
 const DRIFT_METHODS = [String(m) for m in SigmaTau.DRIFT_METHODS]
 const TIMESCALES = ["at1", "at2", "ewfa", "greenhall", "jones_tryon", "stein"]
-const NOISE_NAMES = ["WPM", "FPM", "WFM", "FFM", "RWFM", "FWFM", "RRFM"]   # α = 2 … −4
+const NOISE_NAMES = ["WPM", "FPM", "WFM", "FFM", "RWFM", "FWFM", "RRFM"] # alpha = 2..-4
 const NOISES = ["auto"; "fit"; NOISE_NAMES]
 const HAT_DEVS = [String(d) for d in SigmaTau._HAT_DEVIATIONS]
 const MASKS = [[String(m) for m in SigmaTau.TELECOM_MASKS]; "all"]
 const QUANTITIES = ["phase", "frequency"]
 const DENSITIES = ["L", "Sphi", "Sx", "Sy"]
 const PHASENOISE_DEVS = [:adev, :mdev, :tdev, :hdev, :mhdev]
+const RENAMED = [
+    "--value-col" => "--column", "--value-cols" => "--column", "--clock" => "--column",
+    "--time-col" => "--time-column", "--reference-col" => "--reference-column",
+    "--model" => "--drift-model", "--noise-model" => "--clock-model", "--dev" => "--devs",
+    "--detrend" => "--remove-drift", "--no-bias-correction" => "--bias none",
+]
 
 struct Opt
     long::String
-    metavar::String          # "" for a flag
-    choices::Vector{String}  # values offered by completion; empty = free
-    path::Bool               # value is a file path (completion offers files)
+    metavar::String         # "" for a boolean flag
+    choices::Vector{String} # completion choices; empty = free
+    path::Bool              # true if value is a file path
     help::String
-    cmds::Vector{String}     # commands that accept it
-    short::String            # one-letter alias such as "-o", or ""
+    cmds::Vector{String}    # commands accepting this option
+    short::String           # short alias e.g. "-o", or ""
 end
 Opt(long, metavar, choices, path, help, cmds) = Opt(long, metavar, choices, path, help, cmds, "")
 
 const ANY = COMMANDS
-const BATCH = filter(!=("live"), COMMANDS)    # one result per call, to stdout or --out
-const CLOCK = filter(!=("phasenoise"), COMMANDS)   # a record or a clock model, not a spectrum table
-const READS = filter(!=("model"), CLOCK)      # the commands that read a record
-const ALL = filter(!=("live"), READS)         # … from a FILE or --synth
-const TABULAR = filter(!=("report"), ALL)     # CSV or JSON out (report writes HTML; model is always JSON)
+const BATCH = filter(!=("live"), COMMANDS)        # one result per call
+const CLOCK = filter(!=("phasenoise"), COMMANDS)  # record or clock model
+const READS = filter(!=("model"), CLOCK)          # commands reading a record
+const ALL = filter(!=("live"), READS)             # commands reading FILE or --synth
+const TABULAR = filter(!=("report"), ALL)         # CSV/JSON output
+
 const OPTS = [
-    # The record
     Opt("--synth", "N", String[], false, "use a synthetic N-sample record (white + random-walk FM) instead of FILE; for model, the length of the record whose averaging times it takes", filter(!=("live"), CLOCK)),
     Opt("--seed", "S", String[], false, "random seed for --synth and the live simulator (default 42)", READS),
     Opt("--clocks", "K", String[], false, "with --synth: simulate K clocks (2 to 64) against a perfect reference, each noisier than the last by a factor of 2; the analysis reads clock --column, timescale uses all K (default 4)", ALL),
@@ -80,7 +85,6 @@ const OPTS = [
     Opt("--keep-zeros", "", String[], false, "read the zeros of a Stable32 .phd/.frd file as readings, not gaps (quantized data)", ALL),
     Opt("--remove-outliers", "", String[], false, "replace 5σ outliers in frequency and fill them", ALL),
     Opt("--range", "A:B", String[], false, "analyze only seconds A to B from the first sample (either may be empty: 3600: or :86400)", ALL),
-    # Analysis
     Opt("--devs", "LIST", String[], false, "comma list of deviations (default adev,mdev,hdev,mhdev; for hat, adev); see below. For dynamic, one of adev (default) and hdev", ["analyze", "dynamic", "hat", "report", "live", "phasenoise"]),
     Opt("--grid", "GRID", GRIDS, false, "τ grid: octave (default), half-octave, quarter-octave, decade, half-decade, all", ["analyze", "dynamic", "cross", "steer", "hat", "report", "live"]),
     Opt("--m", "LIST", String[], false, "explicit averaging factors m (τ = m·τ₀), e.g. 1,2,4,10; replaces --grid. For check --acf, the one averaging factor of the autocorrelation (default 1)", ["analyze", "check", "cross", "steer", "hat", "report", "live"]),
@@ -131,13 +135,11 @@ const OPTS = [
     Opt("--carrier", "HZ", String[], false, "carrier frequency ν₀ in Hz, which ℒ(f) and S_φ(f) need", ["phasenoise"]),
     Opt("--density", "S", DENSITIES, false, "the spectral density that the table holds: L (default, ℒ(f) in dBc/Hz), Sphi (S_φ(f) in rad²/Hz), Sx (S_x(f) in s²/Hz) or Sy (S_y(f) in 1/Hz)", ["phasenoise"]),
     Opt("--band", "A:B", String[], false, "integrate from A to B hertz only, inside the table (default: the whole table)", ["phasenoise"]),
-    # Live
     Opt("--hz", "", String[], false, "readings are counter frequencies in Hz, against --nominal", ["live"]),
     Opt("--query", "CMD", String[], false, "SCPI query sent before every reading, e.g. READ? (default: READ? for tcp://, none otherwise)", ["live"]),
     Opt("--every", "N", String[], false, "write a line every N readings (default 1)", ["live"]),
     Opt("--count", "N", String[], false, "stop after N readings (default: when the source ends)", ["live"]),
     Opt("--fast", "", String[], false, "run the simulator flat out instead of one reading per τ₀", ["live"]),
-    # Output
     Opt("--series", "N", String[], false, "include up to N record points in the JSON (default 0)", TABULAR),
     Opt("--format", "FMT", FORMATS, false, "table (the default at a terminal: aligned, 4 significant digits), csv (the default in a pipe or with --out) or json; for model, json alone", [TABULAR; "model"; "phasenoise"]),
     Opt("--out", "PATH", String[], true, "write to PATH instead of stdout", BATCH, "-o"),
@@ -151,96 +153,96 @@ mutable struct Options
     synth::Int
     seed::Int
     freq::Bool
-    tau0::Float64          # NaN = from the file
+    tau0::Float64                 # NaN = from file
     time_col::Int
     value_col::Int
-    reference_col::Int     # 0 = none
+    reference_col::Int            # 0 = none
     header::Int
-    delim::Char            # '\0' = from the extension
+    delim::Char                   # '\0' = auto
     scaling::Float64
     fillgaps::Bool
     keep_zeros::Bool
     remove_outliers::Bool
     devs::Vector{Symbol}
     grid::String
-    m::Vector{Int}         # empty = use the grid
+    m::Vector{Int}                # empty = use grid
     ci::Bool
     confidence::Float64
     bias::String
     noise::String
     spectrum::Bool
-    nperseg::Int           # 0 = library default
+    nperseg::Int                  # 0 = default
     dev::String
-    window::Int            # 0 = default
-    step::Int              # 0 = window ÷ 2
+    window::Int                   # 0 = default
+    step::Int                     # 0 = window ÷ 2
     series::Int
     format::String
     out::String
     quiet::Bool
     help::Bool
     remove_drift::String
-    removed_offset::Float64   # fitted and removed by --remove-drift; NaN = none
-    removed_drift::Float64    # per day
+    removed_offset::Float64       # NaN = none
+    removed_drift::Float64        # [1/day]
     input_format::String
-    column::String            # a clock picked by name; "" = by number
-    columns::Vector{String}   # --column as given: numbers or names
-    time_column::String       # --time-column as given; "" = not given
-    reference_column::String  # --reference-column as given; "" = none
-    nominal::Float64          # NaN = from the readings
-    columns_set::Bool         # a time or clock column by number, or --header, given
-    measured::BitVector       # phase samples the format readers did not fill; empty = all
-    with::String              # cross: the second channel's file
-    phase_given::Bool         # --phase given (else instrument readers pick the kind)
+    column::String                # clock by name; "" = by number
+    columns::Vector{String}       # raw --column entries
+    time_column::String
+    reference_column::String
+    nominal::Float64              # NaN = from readings
+    columns_set::Bool
+    measured::BitVector           # un-filled mask from format readers
+    with::String                  # cross: second channel file
+    phase_given::Bool
     model::String
-    method::String            # drift: estimator of the linear model
+    method::String                # drift: linear estimator
     hz::Bool
-    query::String             # "\0" = the default for the source
+    query::String                 # "\0" = source default
     every::Int
-    count::Int                # 0 = until the source ends
+    count::Int                    # 0 = until EOF
     fast::Bool
-    range_start::Float64      # --range, seconds from the first sample; NaN = open
+    range_start::Float64          # [s], NaN = open
     range_end::Float64
-    tau_min::Float64          # NaN = no limit
+    tau_min::Float64              # [s], NaN = open
     tau_max::Float64
-    fit::Bool                 # --fit: power-law model in the JSON
-    value_cols::Vector{Int}   # timescale and hat: one value column per clock
+    fit::Bool
+    value_cols::Vector{Int}       # timescale / hat / cross columns
     algorithm::String
     wmax::Float64
-    components::Vector{Tuple{Int,Float64,Float64}}   # --component: α, τ from, τ to (NaN = open)
-    clocks::Int               # --clocks: simulated clocks; 0 = not given
-    clock::Int                # which simulated clock to read (--column with --synth)
-    models::Vector{NTuple{4,Float64}}   # --clock-model: R, q1, q2, q3 per simulated clock
-    mask::String              # --mask: ITU-T mask checked in the JSON; "" = none
-    pivot::Int                # --pivot: clock the Kalman timescales read at (1-based)
-    steps::String             # --steps: at2 frequency-step detection, "" = off
-    train::Float64            # holdover: training stretch in seconds; NaN = a quarter of the record
-    taus::Vector{Float64}     # holdover: holdover times in seconds; empty = the octave grid
-    fit_drift::Bool           # holdover: parabola instead of a line
-    anchor::Bool              # holdover: start from the last reading
-    limit::Float64            # holdover: NaN = none
-    grow::Int                 # holdover: the stretch as a multiple of each holdover time; 0 = --train
-    kalman::Bool              # holdover: a Kalman filter as the predictor
-    flicker::Bool             # --flicker: flicker states in the Kalman scales' clock models
-    fitted::Bool              # --fitted-models: fit the models of simulated clocks, as for a file
-    time_constant::Float64    # steer: NaN = not given
-    integral::Bool            # steer: an integral gain
-    cost::Vector{Float64}     # steer: --cost weights on phase, frequency and steer; empty = not given
-    interval::Float64         # steer: seconds between steers; NaN = τ₀
-    quantity::String          # check: "phase" or "frequency"; "" = the record's
-    histogram::Bool           # check: --histogram
-    bins::Int                 # check: histogram bins; 0 = Scott's rule
-    acf::Bool                 # check: --acf
-    lags::Int                 # check: largest ACF lag; -1 = the default
-    pairs::Bool               # hat: the columns are the pairwise differences
-    reference::Bool           # hat: the reference counts as a clock
-    covariance::Bool          # hat: the Groslambert covariance in place of the hat
-    klts::Bool                # hat: the covariance with the KLTS interval
-    dead_time::Float64        # --dead-time: seconds unmeasured between frequency readings
-    carrier::Float64          # phasenoise: carrier frequency in Hz; NaN = not given
-    density::String           # phasenoise: the spectral density that the table holds
-    band::Vector{Float64}     # phasenoise: --band limits in Hz; empty = the whole table
-    note::String              # a remark on the result, for stderr once the output is written
-    filled::Int               # samples --fill-gaps put in
+    components::Vector{Tuple{Int,Float64,Float64}} # (alpha, tau_lo, tau_hi)
+    clocks::Int                   # 0 = unset
+    clock::Int                    # 1-based simulated clock index
+    models::Vector{NTuple{4,Float64}} # (R, q1, q2, q3) per clock
+    mask::String
+    pivot::Int                    # 1-based Kalman pivot clock
+    steps::String                 # at2 step detection; "" = off
+    train::Float64                # [s], NaN = N÷4 * tau0
+    taus::Vector{Float64}         # holdover / phasenoise times [s]
+    fit_drift::Bool
+    anchor::Bool
+    limit::Float64                # [s], NaN = none
+    grow::Int                     # 0 = use --train
+    kalman::Bool
+    flicker::Bool
+    fitted::Bool
+    time_constant::Float64        # [s], NaN = unset
+    integral::Bool
+    cost::Vector{Float64}         # [phase, freq, steer] LQG weights
+    interval::Float64             # [s], NaN = tau0
+    quantity::String              # check: "" = record quantity
+    histogram::Bool
+    bins::Int                     # 0 = Scott's rule
+    acf::Bool
+    lags::Int                     # -1 = default
+    pairs::Bool
+    reference::Bool
+    covariance::Bool
+    klts::Bool
+    dead_time::Float64            # [s]
+    carrier::Float64              # [Hz], NaN = unset
+    density::String               # L | Sphi | Sx | Sy
+    band::Vector{Float64}         # [f_lo, f_hi] Hz
+    note::String                  # stderr note printed after output
+    filled::Int                   # samples filled by --fill-gaps
 end
 
 Options() = Options("", "", 0, 42, false, NaN, 1, 2, 0, 0, '\0', 1.0, false, false, false,
@@ -252,138 +254,121 @@ Options() = Options("", "", 0, 42, false, NaN, 1, 2, 0, 0, '\0', 1.0, false, fal
                     NaN, Float64[], false, true, NaN, 0, false, false, false,
                     NaN, false, Float64[], NaN, "", false, 0, false, -1, false, true, false, false, 0.0, NaN, "L", Float64[], "", 0)
 
-quantity(o::Options) = o.freq ? "frequency" : "phase"
-
-# --bias as the library's `correct_bias`.
-correct_bias(o::Options) = o.bias == "exact" ? true : o.bias == "none" ? false : Symbol(o.bias)
+quantity(opts::Options) = opts.freq ? "frequency" : "phase"
+correct_bias(opts::Options) = opts.bias == "exact" ? true : opts.bias == "none" ? false : Symbol(opts.bias)
 
 function find_opt(name::String)
-    for op in OPTS
-        op.long == name && return op
+    for opt in OPTS
+        opt.long == name && return opt
     end
     return nothing
 end
 
-# The short alias of an option as its long name; anything else unchanged.
-function long_form(a::String)
-    for op in OPTS
-        !isempty(op.short) && op.short == a && return op.long
+function long_form(arg::String)
+    for opt in OPTS
+        !isempty(opt.short) && opt.short == arg && return opt.long
     end
-    return a
+    return arg
 end
 
-# Edit distance between two names, by plain loops (no dynamic dispatch, for --trim).
-function edit_distance(a::String, b::String)::Int
-    x = collect(a); y = collect(b)
-    prev = collect(0:length(y)); cur = zeros(Int, length(y) + 1)
-    for i in eachindex(x)
+function edit_distance(a::String, b::String)::Int # plain loops for --trim
+    xs = collect(a)
+    ys = collect(b)
+    prev = collect(0:length(ys))
+    cur = zeros(Int, length(ys) + 1)
+    for i in eachindex(xs)
         cur[1] = i
-        for j in eachindex(y)
-            cur[j+1] = min(prev[j+1] + 1, cur[j] + 1, prev[j] + (x[i] == y[j] ? 0 : 1))
+        for j in eachindex(ys)
+            cur[j + 1] = min(prev[j + 1] + 1, cur[j] + 1, prev[j] + (xs[i] == ys[j] ? 0 : 1))
         end
         prev, cur = cur, prev
     end
-    return prev[length(y)+1]
+    return prev[length(ys) + 1]
 end
 
-# Options renamed in 0.7, gone without aliases: the name now, for the hint.
-const RENAMED = ["--value-col" => "--column", "--value-cols" => "--column", "--clock" => "--column",
-                 "--time-col" => "--time-column", "--reference-col" => "--reference-column",
-                 "--model" => "--drift-model", "--noise-model" => "--clock-model", "--dev" => "--devs",
-                 "--detrend" => "--remove-drift", "--no-bias-correction" => "--bias none"]
-
-# "; did you mean X?" for the nearest of `names` (the first of equals), or "".
-# A renamed option gets its new name instead.
-# Close is 2 edits, 1 for a short name; leading dashes do not count.
 function did_you_mean(name::String, names::Vector{String})::String
     for (old, new) in RENAMED
         old == name && return "; it is now " * new
     end
     bare = String(lstrip(==('-'), name))
     best = ""
-    best_d = length(bare) <= 4 ? 2 : 3
-    for n in names
-        d = edit_distance(bare, String(lstrip(==('-'), n)))
-        if d < best_d
-            best = n; best_d = d
+    best_dist = length(bare) <= 4 ? 2 : 3
+    for candidate in names
+        dist = edit_distance(bare, String(lstrip(==('-'), candidate)))
+        if dist < best_dist
+            best = candidate
+            best_dist = dist
         end
     end
     return isempty(best) ? "" : "; did you mean " * best * "?"
 end
 
 function parse_int(s::String, flag::String)
-    v = tryparse(Int, s)
-    v === nothing && throw(usage_error(flag * " expects an integer, got \"" * s * "\""))
-    return v
+    val = tryparse(Int, s)
+    val === nothing && throw(usage_error(flag * " expects an integer, got \"" * s * "\""))
+    return val
 end
 
 function parse_float(s::String, flag::String)
-    v = tryparse(Float64, s)
-    (v === nothing || !isfinite(v)) && throw(usage_error(flag * " expects a finite number, got \"" * s * "\""))
-    return v
+    val = tryparse(Float64, s)
+    (val === nothing || !isfinite(val)) && throw(usage_error(flag * " expects a finite number, got \"" * s * "\""))
+    return val
 end
 
-# "R:Q1:Q2:Q3", all finite and not negative.
-function parse_noise_model!(o::Options, s::String)
+function parse_noise_model!(opts::Options, s::String)
     parts = split(s, ':')
     length(parts) == 4 || throw(usage_error("--clock-model expects R:Q1:Q2:Q3, got \"" * s * "\""))
-    v = Float64[parse_float(String(p), "--clock-model") for p in parts]
-    all(>=(0), v) || throw(usage_error("--clock-model levels must not be negative"))
-    push!(o.models, (v[1], v[2], v[3], v[4]))
+    vals = Float64[parse_float(String(p), "--clock-model") for p in parts]
+    all(>=(0), vals) || throw(usage_error("--clock-model levels must not be negative"))
+    push!(opts.models, (vals[1], vals[2], vals[3], vals[4]))
 end
 
-# "P:F:U": weights on phase, frequency and steer.
 function parse_cost(s::String)
     parts = split(s, ':')
     length(parts) == 3 || throw(usage_error("--cost expects P:F:U, got \"" * s * "\""))
-    v = Float64[parse_float(String(p), "--cost") for p in parts]
-    v[1] > 0 && v[2] >= 0 && v[3] > 0 || throw(usage_error("--cost: the phase and steer weights must be positive and the frequency weight not negative"))
-    return v
+    vals = Float64[parse_float(String(p), "--cost") for p in parts]
+    vals[1] > 0 && vals[2] >= 0 && vals[3] > 0 ||
+        throw(usage_error("--cost: the phase and steer weights must be positive and the frequency weight not negative"))
+    return vals
 end
 
-# "NOISE:A:B", A and B in seconds; an empty side is open.
-function parse_component!(o::Options, s::String)
+function parse_component!(opts::Options, s::String)
     parts = split(s, ':')
     length(parts) == 3 || throw(usage_error("--component expects NOISE:A:B, got \"" * s * "\""))
     name = String(parts[1])
-    α = tryparse(Int, name)
-    α === nothing && (α = noise_alpha(uppercase(name)))
-    α === nothing && throw(usage_error("--component: unknown noise \"" * name * "\"; use " * join(NOISE_NAMES, ", ") * " or an α"))
-    a = isempty(parts[2]) ? NaN : parse_float(String(parts[2]), "--component")
-    b = isempty(parts[3]) ? NaN : parse_float(String(parts[3]), "--component")
-    push!(o.components, (α, a, b))
-    o.fit = true
+    alpha = tryparse(Int, name)
+    alpha === nothing && (alpha = noise_alpha(uppercase(name)))
+    alpha === nothing && throw(usage_error("--component: unknown noise \"" * name * "\"; use " * join(NOISE_NAMES, ", ") * " or an α"))
+    lo = isempty(parts[2]) ? NaN : parse_float(String(parts[2]), "--component")
+    hi = isempty(parts[3]) ? NaN : parse_float(String(parts[3]), "--component")
+    push!(opts.components, (alpha, lo, hi))
+    opts.fit = true
 end
 
-# "A:B" in hertz, both given.
 function parse_band(s::String)
     parts = split(s, ':')
     length(parts) == 2 || throw(usage_error("--band expects A:B in hertz, got \"" * s * "\""))
-    v = Float64[parse_float(String(p), "--band") for p in parts]
-    0 < v[1] < v[2] || throw(usage_error("--band expects two rising frequencies above 0 Hz"))
-    return v
+    vals = Float64[parse_float(String(p), "--band") for p in parts]
+    0 < vals[1] < vals[2] || throw(usage_error("--band expects two rising frequencies above 0 Hz"))
+    return vals
 end
 
-# "A:B" in seconds; an empty side is open.
-function parse_range!(o::Options, s::String)
-    k = findfirst(==(':'), s)
-    k === nothing && throw(usage_error("--range expects START:END in seconds, got \"" * s * "\""))
-    a, b = s[1:prevind(s, k)], s[nextind(s, k):end]
-    o.range_start = isempty(a) ? NaN : parse_float(String(a), "--range")
-    o.range_end = isempty(b) ? NaN : parse_float(String(b), "--range")
-    !isnan(o.range_start) && !isnan(o.range_end) && o.range_end <= o.range_start &&
+function parse_range!(opts::Options, s::String)
+    colon = findfirst(==(':'), s)
+    colon === nothing && throw(usage_error("--range expects START:END in seconds, got \"" * s * "\""))
+    a, b = s[1:prevind(s, colon)], s[nextind(s, colon):end]
+    opts.range_start = isempty(a) ? NaN : parse_float(String(a), "--range")
+    opts.range_end = isempty(b) ? NaN : parse_float(String(b), "--range")
+    !isnan(opts.range_start) && !isnan(opts.range_end) && opts.range_end <= opts.range_start &&
         throw(usage_error("--range end must be after its start"))
-    return o
+    return opts
 end
 
-# α of a noise type by name, `nothing` for any other string. The older names,
-# such as WHFM for WFM, are accepted.
 noise_alpha(s::String) = get(SigmaTau._NOISE_ALPHA, Symbol(s), nothing)
 
-# --noise: auto, fit or a noise type; an older name is stored as the new one.
 function noise_choice(s::String)
-    α = noise_alpha(s)
-    return α === nothing ? check_choice(s, "--noise", NOISES) : NOISE_NAMES[3 - α]
+    alpha = noise_alpha(s)
+    return alpha === nothing ? check_choice(s, "--noise", NOISES) : NOISE_NAMES[3 - alpha]
 end
 
 function check_choice(s::String, flag::String, choices::Vector{String})
@@ -391,28 +376,23 @@ function check_choice(s::String, flag::String, choices::Vector{String})
     return s
 end
 
-function estimator_names()
-    return String[String(e.name) for e in estimators()]
-end
+estimator_names() = String[String(e.name) for e in estimators()]
 
 function parse_devs(s::String)
     names = estimator_names()
     devs = Symbol[]
     for tok in split(s, ',')
-        t = String(strip(tok))
-        isempty(t) && continue
-        if t in DYNAMIC_DEVS
-            throw(usage_error(t * " is a dynamic deviation; use `sigmatau dynamic --devs " * t[2:end] * "`"))
-        end
-        t in names || throw(usage_error("unknown deviation \"" * t * "\"; valid: " * join(names, ", ")))
-        push!(devs, Symbol(t))
+        item = String(strip(tok))
+        isempty(item) && continue
+        item in DYNAMIC_DEVS &&
+            throw(usage_error(item * " is a dynamic deviation; use `sigmatau dynamic --devs " * item[2:end] * "`"))
+        item in names || throw(usage_error("unknown deviation \"" * item * "\"; valid: " * join(names, ", ")))
+        push!(devs, Symbol(item))
     end
     isempty(devs) && throw(usage_error("--devs: no deviations given"))
     return devs
 end
 
-# "2,3,5": value columns in the order given.
-# dynamic --devs: the one deviation its windows take, as dadev or dhdev.
 function dynamic_dev(s::String)
     s in ("adev", "dadev") && return "dadev"
     s in ("hdev", "dhdev") && return "dhdev"
@@ -422,23 +402,22 @@ end
 function parse_m(s::String)
     ms = Int[]
     for tok in split(s, ',')
-        t = String(strip(tok))
-        isempty(t) && continue
-        v = tryparse(Int, t)
-        (v === nothing || v < 1) && throw(usage_error("--m expects positive integers, got \"" * t * "\""))
-        push!(ms, v)
+        item = String(strip(tok))
+        isempty(item) && continue
+        val = tryparse(Int, item)
+        (val === nothing || val < 1) && throw(usage_error("--m expects positive integers, got \"" * item * "\""))
+        push!(ms, val)
     end
     isempty(ms) && throw(usage_error("--m: no averaging factors given"))
     return sort!(unique!(ms))
 end
 
-# "60,3600,14400": holdover times in seconds, rising.
 function parse_taus(s::String, flag::String)
     taus = Float64[]
     for tok in split(s, ',')
-        v = parse_float(String(strip(tok)), flag)
-        v > 0 || throw(usage_error(flag * " expects positive times in seconds"))
-        push!(taus, v)
+        val = parse_float(String(strip(tok)), flag)
+        val > 0 || throw(usage_error(flag * " expects positive times in seconds"))
+        push!(taus, val)
     end
     return sort!(unique!(taus))
 end
@@ -449,219 +428,298 @@ function parse_delim(s::String)
     return s[1]
 end
 
-function set_option!(o::Options, name::String, v::String)
-    if name == "--synth";              o.synth = parse_int(v, name)
-    elseif name == "--seed";           o.seed = parse_int(v, name)
-    elseif name == "--clocks";         o.clocks = parse_int(v, name)
-    elseif name == "--clock-model";    parse_noise_model!(o, v)
-    elseif name == "--tau0";           o.tau0 = parse_float(v, name)
-    elseif name == "--input-format";   o.input_format = check_choice(v, name, INPUT_LAYOUTS)
-    elseif name == "--column";         o.columns = String[strip(c) for c in split(v, ',')]
-    elseif name == "--nominal";        o.nominal = parse_float(v, name)
-    elseif name == "--time-column";    o.time_column = v
-    elseif name == "--reference-column"; o.reference_column = v
-    elseif name == "--header";         o.header = parse_int(v, name); o.columns_set = true
-    elseif name == "--delim";          o.delim = parse_delim(v)
-    elseif name == "--scaling";        o.scaling = parse_float(v, name)
-    elseif name == "--remove-drift";   o.remove_drift = check_choice(v, name, DRIFTS)
-    elseif name == "--bias";           o.bias = check_choice(v, name, BIASES)
-    elseif name == "--noise";          o.noise = noise_choice(v)
-    elseif name == "--devs";           o.command == "dynamic" ? (o.dev = dynamic_dev(v)) : (o.devs = parse_devs(v))
-    elseif name == "--grid";           tau_mode(v); o.grid = v
-    elseif name == "--m";              o.m = parse_m(v)
-    elseif name == "--confidence";     o.confidence = parse_float(v, name)
-    elseif name == "--range";          parse_range!(o, v)
-    elseif name == "--component";      parse_component!(o, v)
-    elseif name == "--tau-min";        o.tau_min = parse_float(v, name)
-    elseif name == "--tau-max";        o.tau_max = parse_float(v, name)
-    elseif name == "--nperseg";        o.nperseg = parse_int(v, name)
-    elseif name == "--window";         o.window = parse_int(v, name)
-    elseif name == "--step";           o.step = parse_int(v, name)
-    elseif name == "--drift-model";    o.model = check_choice(v, name, DRIFT_MODELS)
-    elseif name == "--quantity";       o.quantity = check_choice(v, name, QUANTITIES)
-    elseif name == "--bins";           o.bins = parse_int(v, name); o.bins >= 1 || throw(usage_error("--bins must be 1 or more"))
-    elseif name == "--lags";           o.lags = parse_int(v, name); o.lags >= 0 || throw(usage_error("--lags must be 0 or more"))
-    elseif name == "--method";         o.method = check_choice(v, name, DRIFT_METHODS)
-    elseif name == "--train";          o.train = parse_float(v, name)
-    elseif name == "--grow";           o.grow = parse_int(v, name)
-    elseif name == "--times" || name == "--tau"; o.taus = parse_taus(v, name)
-    elseif name == "--limit";          o.limit = parse_float(v, name)
-    elseif name == "--time-constant";  o.time_constant = parse_float(v, name)
-    elseif name == "--cost";           o.cost = parse_cost(v)
-    elseif name == "--interval";       o.interval = parse_float(v, name)
-    elseif name == "--carrier";        o.carrier = parse_float(v, name)
-    elseif name == "--density";        o.density = check_choice(v, name, DENSITIES)
-    elseif name == "--band";           o.band = parse_band(v)
-    elseif name == "--algorithm";      o.algorithm = check_choice(v, name, TIMESCALES)
-    elseif name == "--wmax";           o.wmax = parse_float(v, name)
-    elseif name == "--pivot";          o.pivot = parse_int(v, name)
-    elseif name == "--steps";          o.steps = check_choice(v, name, STEPS)
-    elseif name == "--series";         o.series = parse_int(v, name)
-    elseif name == "--query";          o.query = v
-    elseif name == "--every";          o.every = parse_int(v, name)
-    elseif name == "--count";          o.count = parse_int(v, name)
+function set_option!(opts::Options, name::String, val::String)
+    if name == "--synth"
+        opts.synth = parse_int(val, name)
+    elseif name == "--seed"
+        opts.seed = parse_int(val, name)
+    elseif name == "--clocks"
+        opts.clocks = parse_int(val, name)
+    elseif name == "--clock-model"
+        parse_noise_model!(opts, val)
+    elseif name == "--tau0"
+        opts.tau0 = parse_float(val, name)
+    elseif name == "--input-format"
+        opts.input_format = check_choice(val, name, INPUT_LAYOUTS)
+    elseif name == "--column"
+        opts.columns = String[strip(c) for c in split(val, ',')]
+    elseif name == "--nominal"
+        opts.nominal = parse_float(val, name)
+    elseif name == "--time-column"
+        opts.time_column = val
+    elseif name == "--reference-column"
+        opts.reference_column = val
+    elseif name == "--header"
+        opts.header = parse_int(val, name)
+        opts.columns_set = true
+    elseif name == "--delim"
+        opts.delim = parse_delim(val)
+    elseif name == "--scaling"
+        opts.scaling = parse_float(val, name)
+    elseif name == "--remove-drift"
+        opts.remove_drift = check_choice(val, name, DRIFTS)
+    elseif name == "--bias"
+        opts.bias = check_choice(val, name, BIASES)
+    elseif name == "--noise"
+        opts.noise = noise_choice(val)
+    elseif name == "--devs"
+        opts.command == "dynamic" ? (opts.dev = dynamic_dev(val)) : (opts.devs = parse_devs(val))
+    elseif name == "--grid"
+        tau_mode(val)
+        opts.grid = val
+    elseif name == "--m"
+        opts.m = parse_m(val)
+    elseif name == "--confidence"
+        opts.confidence = parse_float(val, name)
+    elseif name == "--range"
+        parse_range!(opts, val)
+    elseif name == "--component"
+        parse_component!(opts, val)
+    elseif name == "--tau-min"
+        opts.tau_min = parse_float(val, name)
+    elseif name == "--tau-max"
+        opts.tau_max = parse_float(val, name)
+    elseif name == "--nperseg"
+        opts.nperseg = parse_int(val, name)
+    elseif name == "--window"
+        opts.window = parse_int(val, name)
+    elseif name == "--step"
+        opts.step = parse_int(val, name)
+    elseif name == "--drift-model"
+        opts.model = check_choice(val, name, DRIFT_MODELS)
+    elseif name == "--quantity"
+        opts.quantity = check_choice(val, name, QUANTITIES)
+    elseif name == "--bins"
+        opts.bins = parse_int(val, name)
+        opts.bins >= 1 || throw(usage_error("--bins must be 1 or more"))
+    elseif name == "--lags"
+        opts.lags = parse_int(val, name)
+        opts.lags >= 0 || throw(usage_error("--lags must be 0 or more"))
+    elseif name == "--method"
+        opts.method = check_choice(val, name, DRIFT_METHODS)
+    elseif name == "--train"
+        opts.train = parse_float(val, name)
+    elseif name == "--grow"
+        opts.grow = parse_int(val, name)
+    elseif name == "--times" || name == "--tau"
+        opts.taus = parse_taus(val, name)
+    elseif name == "--limit"
+        opts.limit = parse_float(val, name)
+    elseif name == "--time-constant"
+        opts.time_constant = parse_float(val, name)
+    elseif name == "--cost"
+        opts.cost = parse_cost(val)
+    elseif name == "--interval"
+        opts.interval = parse_float(val, name)
+    elseif name == "--carrier"
+        opts.carrier = parse_float(val, name)
+    elseif name == "--density"
+        opts.density = check_choice(val, name, DENSITIES)
+    elseif name == "--band"
+        opts.band = parse_band(val)
+    elseif name == "--algorithm"
+        opts.algorithm = check_choice(val, name, TIMESCALES)
+    elseif name == "--wmax"
+        opts.wmax = parse_float(val, name)
+    elseif name == "--pivot"
+        opts.pivot = parse_int(val, name)
+    elseif name == "--steps"
+        opts.steps = check_choice(val, name, STEPS)
+    elseif name == "--series"
+        opts.series = parse_int(val, name)
+    elseif name == "--query"
+        opts.query = val
+    elseif name == "--every"
+        opts.every = parse_int(val, name)
+    elseif name == "--count"
+        opts.count = parse_int(val, name)
     elseif name == "--format"
-        # Refused here, so that a later error on the line is still answered in JSON.
-        o.command == "model" && v != "json" && throw(usage_error("model writes JSON only"))
-        o.format = check_choice(v, name, FORMATS)
-    elseif name == "--out";            o.out = v
-    elseif name == "--with";           o.with = v
-    elseif name == "--mask";           o.mask = check_choice(v, name, MASKS)
-    elseif name == "--dead-time";      o.dead_time = parse_float(v, name)
-    else throw(usage_error("option " * name * " takes no value"))
+        opts.command == "model" && val != "json" && throw(usage_error("model writes JSON only"))
+        opts.format = check_choice(val, name, FORMATS)
+    elseif name == "--out"
+        opts.out = val
+    elseif name == "--with"
+        opts.with = val
+    elseif name == "--mask"
+        opts.mask = check_choice(val, name, MASKS)
+    elseif name == "--dead-time"
+        opts.dead_time = parse_float(val, name)
+    else
+        throw(usage_error("option " * name * " takes no value"))
     end
-    return o
+    return opts
 end
 
-function set_flag!(o::Options, name::String)
-    if name == "--phase";                  o.freq = false; o.phase_given = true
-    elseif name == "--freq";               o.freq = true
-    elseif name == "--fill-gaps";          o.fillgaps = true
-    elseif name == "--keep-zeros";         o.keep_zeros = true
-    elseif name == "--remove-outliers";    o.remove_outliers = true
-    elseif name == "--no-ci";              o.ci = false
-    elseif name == "--spectrum";           o.spectrum = true
-    elseif name == "--hz";                 o.hz = true
-    elseif name == "--fast";               o.fast = true
-    elseif name == "--fit";                o.fit = true
-    elseif name == "--histogram";          o.histogram = true
-    elseif name == "--acf";                o.acf = true
-    elseif name == "--fit-drift";          o.fit_drift = true
-    elseif name == "--no-anchor";          o.anchor = false
-    elseif name == "--kalman";             o.kalman = true
-    elseif name == "--integral";           o.integral = true
-    elseif name == "--flicker";            o.flicker = true
-    elseif name == "--fitted-models";      o.fitted = true
-    elseif name == "--pairs";              o.pairs = true
-    elseif name == "--no-reference";       o.reference = false
-    elseif name == "--covariance";         o.covariance = true
-    elseif name == "--klts";               o.klts = true
-    elseif name == "--quiet";              o.quiet = true
-    elseif name == "--help";               o.help = true
+function set_flag!(opts::Options, name::String)
+    if name == "--phase"
+        opts.freq = false
+        opts.phase_given = true
+    elseif name == "--freq"
+        opts.freq = true
+    elseif name == "--fill-gaps"
+        opts.fillgaps = true
+    elseif name == "--keep-zeros"
+        opts.keep_zeros = true
+    elseif name == "--remove-outliers"
+        opts.remove_outliers = true
+    elseif name == "--no-ci"
+        opts.ci = false
+    elseif name == "--spectrum"
+        opts.spectrum = true
+    elseif name == "--hz"
+        opts.hz = true
+    elseif name == "--fast"
+        opts.fast = true
+    elseif name == "--fit"
+        opts.fit = true
+    elseif name == "--histogram"
+        opts.histogram = true
+    elseif name == "--acf"
+        opts.acf = true
+    elseif name == "--fit-drift"
+        opts.fit_drift = true
+    elseif name == "--no-anchor"
+        opts.anchor = false
+    elseif name == "--kalman"
+        opts.kalman = true
+    elseif name == "--integral"
+        opts.integral = true
+    elseif name == "--flicker"
+        opts.flicker = true
+    elseif name == "--fitted-models"
+        opts.fitted = true
+    elseif name == "--pairs"
+        opts.pairs = true
+    elseif name == "--no-reference"
+        opts.reference = false
+    elseif name == "--covariance"
+        opts.covariance = true
+    elseif name == "--klts"
+        opts.klts = true
+    elseif name == "--quiet"
+        opts.quiet = true
+    elseif name == "--help"
+        opts.help = true
     end
-    return o
+    return opts
 end
 
-function parse_args!(o::Options, args::Vector{String})
+function parse_args!(opts::Options, args::Vector{String})
     i = 2
     n = length(args)
     while i <= n
-        a = long_form(args[i])
-        if a == "-h"
-            o.help = true
-        elseif startswith(a, "--")
-            eq = findfirst(==('='), a)
-            name = eq === nothing ? a : a[1:prevind(a, eq)]
-            op = find_opt(name)
-            op === nothing && throw(usage_error("unknown option " * name * did_you_mean(name, String[op.long for op in OPTS if o.command in op.cmds])))
-            o.command in op.cmds || throw(usage_error(name * " does not apply to `" * o.command * "`"))
-            if isempty(op.metavar)
+        arg = long_form(args[i])
+        if arg == "-h"
+            opts.help = true
+        elseif startswith(arg, "--")
+            eq = findfirst(==('='), arg)
+            name = eq === nothing ? arg : arg[1:prevind(arg, eq)]
+            opt = find_opt(name)
+            opt === nothing && throw(usage_error("unknown option " * name * did_you_mean(name, String[o.long for o in OPTS if opts.command in o.cmds])))
+            opts.command in opt.cmds || throw(usage_error(name * " does not apply to `" * opts.command * "`"))
+            if isempty(opt.metavar)
                 eq === nothing || throw(usage_error("option " * name * " takes no value"))
-                set_flag!(o, name)
+                set_flag!(opts, name)
             elseif eq !== nothing
-                set_option!(o, name, a[nextind(a, eq):end])
+                set_option!(opts, name, arg[nextind(arg, eq):end])
             else
                 i < n || throw(usage_error("option " * name * " needs a value"))
-                set_option!(o, name, args[i + 1])
+                set_option!(opts, name, args[i + 1])
                 i += 1
             end
-        elseif startswith(a, "-") && a != "-"
-            throw(usage_error("unknown option " * a))
+        elseif startswith(arg, "-") && arg != "-"
+            throw(usage_error("unknown option " * arg))
         else
-            isempty(o.input) || throw(usage_error("unexpected argument \"" * a * "\" (one FILE per call)"))
-            o.input = a
+            isempty(opts.input) || throw(usage_error("unexpected argument \"" * arg * "\" (one FILE per call)"))
+            opts.input = arg
         end
         i += 1
     end
-    o.help && return o
-    set_columns!(o)
+    opts.help && return opts
+    set_columns!(opts)
     ("--phase" in args && "--freq" in args) && throw(usage_error("give only one of --phase and --freq"))
-    if o.command == "live"
-        isempty(o.input) && throw(usage_error("live: give a SOURCE: sim, tcp://HOST:PORT or a device path"))
-        o.hz && o.freq && throw(usage_error("give only one of --freq and --hz"))
-        o.every >= 1 || throw(usage_error("--every must be 1 or more"))
-        o.count >= 0 || throw(usage_error("--count must be 0 or more"))
-    elseif o.command == "model"
-        isempty(o.input) && o.synth > 0 && !isempty(o.models) ||
+    if opts.command == "live"
+        isempty(opts.input) && throw(usage_error("live: give a SOURCE: sim, tcp://HOST:PORT or a device path"))
+        opts.hz && opts.freq && throw(usage_error("give only one of --freq and --hz"))
+        opts.every >= 1 || throw(usage_error("--every must be 1 or more"))
+        opts.count >= 0 || throw(usage_error("--count must be 0 or more"))
+    elseif opts.command == "model"
+        isempty(opts.input) && opts.synth > 0 && !isempty(opts.models) ||
             throw(usage_error("model: give --synth N and a clock with --clock-model R:Q1:Q2:Q3, and no FILE"))
-    elseif o.command == "phasenoise"
-        isempty(o.input) && throw(usage_error("phasenoise: give the TABLE of the spectrum (see `sigmatau help phasenoise`)"))
-        o.density in ("L", "Sphi") && isnan(o.carrier) && throw(usage_error("phasenoise: ℒ(f) and S_φ(f) need the carrier frequency, --carrier HZ"))
-        isnan(o.carrier) || o.carrier > 0 || throw(usage_error("--carrier must be positive"))
-        all(in(PHASENOISE_DEVS), o.devs) || throw(usage_error("phasenoise converts to " * join(String[String(d) for d in PHASENOISE_DEVS], ", ")))
-    elseif isempty(o.input) && o.synth <= 0
-        throw(usage_error(o.command * ": give a FILE or --synth N (see `sigmatau help " * o.command * "`)"))
+    elseif opts.command == "phasenoise"
+        isempty(opts.input) && throw(usage_error("phasenoise: give the TABLE of the spectrum (see `sigmatau help phasenoise`)"))
+        opts.density in ("L", "Sphi") && isnan(opts.carrier) && throw(usage_error("phasenoise: ℒ(f) and S_φ(f) need the carrier frequency, --carrier HZ"))
+        isnan(opts.carrier) || opts.carrier > 0 || throw(usage_error("--carrier must be positive"))
+        all(in(PHASENOISE_DEVS), opts.devs) || throw(usage_error("phasenoise converts to " * join(String[String(d) for d in PHASENOISE_DEVS], ", ")))
+    elseif isempty(opts.input) && opts.synth <= 0
+        throw(usage_error(opts.command * ": give a FILE or --synth N (see `sigmatau help " * opts.command * "`)"))
     end
-    !isempty(o.input) && o.synth > 0 && throw(usage_error("give either a FILE or --synth, not both"))
-    if o.synth <= 0
-        (o.clocks != 0 || !isempty(o.models)) && throw(usage_error("--clocks and --clock-model go with --synth"))
+    !isempty(opts.input) && opts.synth > 0 && throw(usage_error("give either a FILE or --synth, not both"))
+    if opts.synth <= 0
+        (opts.clocks != 0 || !isempty(opts.models)) && throw(usage_error("--clocks and --clock-model go with --synth"))
     else
-        nm = length(o.models)
-        nm <= 64 || throw(usage_error("--clock-model: at most 64 clocks"))
-        nm > 0 && o.clocks != 0 && o.clocks != nm && throw(usage_error("--clocks is " * string(o.clocks) * " but " * string(nm) * " --clock-model were given"))
-        nm == 0 && o.clocks != 0 && !(2 <= o.clocks <= 64) && throw(usage_error("--clocks must be between 2 and 64"))
-        1 <= o.clock <= max(o.clocks, nm, 1) || throw(usage_error("--column must be between 1 and the number of simulated clocks"))
-        o.clocks == 0 && nm == 0 && o.clock != 1 && throw(usage_error("--column with --synth picks one of several clocks: add --clocks"))
+        nmodels = length(opts.models)
+        nmodels <= 64 || throw(usage_error("--clock-model: at most 64 clocks"))
+        nmodels > 0 && opts.clocks != 0 && opts.clocks != nmodels && throw(usage_error("--clocks is " * string(opts.clocks) * " but " * string(nmodels) * " --clock-model were given"))
+        nmodels == 0 && opts.clocks != 0 && !(2 <= opts.clocks <= 64) && throw(usage_error("--clocks must be between 2 and 64"))
+        1 <= opts.clock <= max(opts.clocks, nmodels, 1) || throw(usage_error("--column must be between 1 and the number of simulated clocks"))
+        opts.clocks == 0 && nmodels == 0 && opts.clock != 1 && throw(usage_error("--column with --synth picks one of several clocks: add --clocks"))
     end
-    o.command == "cross" && (isempty(o.with) == isempty(o.value_cols) || o.synth > 0) &&
+    opts.command == "cross" && (isempty(opts.with) == isempty(opts.value_cols) || opts.synth > 0) &&
         throw(usage_error("cross: give FILE and the second channel with --with FILE2, or both channels as --column A,B"))
-    0 < o.confidence < 1 || throw(usage_error("--confidence must be between 0 and 1"))
-    o.method == "frequency_fit" || o.model == "linear" ||
-        throw(usage_error("--method " * o.method * " estimates a linear drift and goes with --drift-model linear"))
-    (isnan(o.train) || o.train > 0) && (isnan(o.limit) || o.limit > 0) ||
+    0 < opts.confidence < 1 || throw(usage_error("--confidence must be between 0 and 1"))
+    opts.method == "frequency_fit" || opts.model == "linear" ||
+        throw(usage_error("--method " * opts.method * " estimates a linear drift and goes with --drift-model linear"))
+    (isnan(opts.train) || opts.train > 0) && (isnan(opts.limit) || opts.limit > 0) ||
         throw(usage_error("--train and --limit must be positive"))
-    o.grow == 0 || isnan(o.train) && o.grow > 1 + o.fit_drift ||
+    opts.grow == 0 || isnan(opts.train) && opts.grow > 1 + opts.fit_drift ||
         throw(usage_error("--grow goes without --train and is 2 or more, 3 or more with --fit-drift"))
-    o.kalman && (o.fit || !o.anchor || o.grow > 0) &&
+    opts.kalman && (opts.fit || !opts.anchor || opts.grow > 0) &&
         throw(usage_error("--kalman goes with none of --fit, --no-anchor and --grow"))
-    if o.command == "steer"
-        isnan(o.time_constant) == isempty(o.cost) && throw(usage_error("steer: give one of --time-constant SECONDS and --cost P:F:U"))
-        (isnan(o.time_constant) || o.time_constant > 0) && (isnan(o.interval) || o.interval > 0) ||
+    if opts.command == "steer"
+        isnan(opts.time_constant) == isempty(opts.cost) && throw(usage_error("steer: give one of --time-constant SECONDS and --cost P:F:U"))
+        (isnan(opts.time_constant) || opts.time_constant > 0) && (isnan(opts.interval) || opts.interval > 0) ||
             throw(usage_error("--time-constant and --interval must be positive"))
-        o.integral && isnan(o.time_constant) && throw(usage_error("--integral goes with --time-constant"))
+        opts.integral && isnan(opts.time_constant) && throw(usage_error("--integral goes with --time-constant"))
     end
-    if o.command == "timescale"
-        0 < o.wmax <= 1 || throw(usage_error("--wmax must be above 0 and at most 1"))
-        isempty(o.steps) || o.algorithm == "at2" || throw(usage_error("--steps needs --algorithm at2"))
-        kalman = o.algorithm in ("greenhall", "jones_tryon", "stein")
-        o.fitted && !(kalman && o.synth > 0) &&
+    if opts.command == "timescale"
+        0 < opts.wmax <= 1 || throw(usage_error("--wmax must be above 0 and at most 1"))
+        isempty(opts.steps) || opts.algorithm == "at2" || throw(usage_error("--steps needs --algorithm at2"))
+        kalman = opts.algorithm in ("greenhall", "jones_tryon", "stein")
+        opts.fitted && !(kalman && opts.synth > 0) &&
             throw(usage_error("--fitted-models goes with --synth and --algorithm greenhall, jones_tryon or stein: the models of a file's clocks are always fitted"))
-        o.flicker && o.synth > 0 && !o.fitted &&
+        opts.flicker && opts.synth > 0 && !opts.fitted &&
             throw(usage_error("--flicker fits flicker states: with --synth, add --fitted-models"))
     end
-    o.nperseg >= 0 || throw(usage_error("--nperseg must be positive"))
-    o.window >= 0 && o.step >= 0 || throw(usage_error("--window and --step must be positive"))
-    o.series >= 0 || throw(usage_error("--series must be 0 or more"))
-    o.header >= 0 || throw(usage_error("--header must be 0 or more"))
-    isnan(o.tau0) || o.tau0 > 0 || throw(usage_error("--tau0 must be positive"))
-    isnan(o.nominal) || o.nominal > 0 || throw(usage_error("--nominal must be positive"))
-    o.scaling != 0 || throw(usage_error("--scaling must not be 0"))
-    o.spectrum && o.format != "json" &&
+    opts.nperseg >= 0 || throw(usage_error("--nperseg must be positive"))
+    opts.window >= 0 && opts.step >= 0 || throw(usage_error("--window and --step must be positive"))
+    opts.series >= 0 || throw(usage_error("--series must be 0 or more"))
+    opts.header >= 0 || throw(usage_error("--header must be 0 or more"))
+    isnan(opts.tau0) || opts.tau0 > 0 || throw(usage_error("--tau0 must be positive"))
+    isnan(opts.nominal) || opts.nominal > 0 || throw(usage_error("--nominal must be positive"))
+    opts.scaling != 0 || throw(usage_error("--scaling must not be 0"))
+    opts.spectrum && opts.format != "json" &&
         throw(usage_error("--spectrum adds to the JSON output; use --format json, or `sigmatau spectrum`"))
-    if o.command == "check"
-        o.bins == 0 || o.histogram || throw(usage_error("--bins goes with --histogram"))
-        (o.lags < 0 && isempty(o.m)) || o.acf || throw(usage_error("--lags and --m go with --acf"))
-        length(o.m) > 1 && throw(usage_error("check --acf takes one averaging factor --m"))
-        o.histogram && o.acf && o.format != "json" &&
+    if opts.command == "check"
+        opts.bins == 0 || opts.histogram || throw(usage_error("--bins goes with --histogram"))
+        (opts.lags < 0 && isempty(opts.m)) || opts.acf || throw(usage_error("--lags and --m go with --acf"))
+        length(opts.m) > 1 && throw(usage_error("check --acf takes one averaging factor --m"))
+        opts.histogram && opts.acf && opts.format != "json" &&
             throw(usage_error("--histogram and --acf each print a table; ask for one, or use --format json"))
     end
-    o.fit && o.format != "json" && throw(usage_error("--fit and --component add to the JSON output; use --format json"))
-    if o.dead_time != 0
-        o.devs == [:adev] || throw(usage_error("--dead-time corrects the Allan deviation alone; give --devs adev"))
-        o.noise in ("WPM", "FPM", "WFM", "FFM", "RWFM") ||
+    opts.fit && opts.format != "json" && throw(usage_error("--fit and --component add to the JSON output; use --format json"))
+    if opts.dead_time != 0
+        opts.devs == [:adev] || throw(usage_error("--dead-time corrects the Allan deviation alone; give --devs adev"))
+        opts.noise in ("WPM", "FPM", "WFM", "FFM", "RWFM") ||
             throw(usage_error("--dead-time needs the noise type: --noise WPM, FPM, WFM, FFM or RWFM"))
-        isnan(o.tau0) && throw(usage_error("--dead-time needs --tau0, the averaging time of one reading; a time column holds the period between readings"))
-        isfinite(o.dead_time) && o.dead_time > -o.tau0 || throw(usage_error("--dead-time must be above −τ₀"))
-        o.fillgaps && throw(usage_error("--dead-time needs a record without gaps, so it goes without --fill-gaps"))
+        isnan(opts.tau0) && throw(usage_error("--dead-time needs --tau0, the averaging time of one reading; a time column holds the period between readings"))
+        isfinite(opts.dead_time) && opts.dead_time > -opts.tau0 || throw(usage_error("--dead-time must be above −τ₀"))
+        opts.fillgaps && throw(usage_error("--dead-time needs a record without gaps, so it goes without --fill-gaps"))
     end
-    return o
+    return opts
 end
 
-# ── Help ──────────────────────────────────────────────────────────────────
-
-# `s` then spaces up to `width` columns. Base.rpad goes through repeat(::Char),
-# which trimming cannot resolve.
-function padded(io::IO, s::String, width::Int)
+function padded(io::IO, s::String, width::Int) # replaces Base.rpad (repeat(::Char) is not trim-safe)
     print(io, s)
     for _ in 1:(width - length(s))
         print(io, ' ')
@@ -671,12 +729,16 @@ end
 function print_help(io::IO)
     print(io, "sigmatau ", SIGMATAU_VERSION, ": frequency stability analysis with SigmaTau.jl\n\n")
     print(io, "Usage: sigmatau COMMAND [FILE] [options]\n\nCommands:\n")
-    for (c, arg, h) in COMMAND_HELP
-        sig = isempty(arg) ? c : c * " " * arg
+    for (cmd, arg, desc) in COMMAND_HELP
+        sig = isempty(arg) ? cmd : cmd * " " * arg
         print(io, "  ")
-        # A signature that leaves no gap before the description takes a line of its own.
-        length(sig) <= 20 ? padded(io, sig, 22) : (print(io, sig, "\n  "); padded(io, "", 22))
-        print(io, h, "\n")
+        if length(sig) <= 20
+            padded(io, sig, 22)
+        else
+            print(io, sig, "\n  ")
+            padded(io, "", 22)
+        end
+        print(io, desc, "\n")
     end
     print(io, "\nRun `sigmatau help COMMAND` for a command's options.\n")
     print(io, "Output is a table at a terminal and CSV in a pipe or with --out; --format json gives\n")
@@ -703,8 +765,8 @@ function print_command_help(io::IO, cmd::String)
         print(io, "Usage: sigmatau completion SHELL\n\nShells: ", join(SHELLS, ", "), "\n")
         return
     end
-    for (c, arg, h) in COMMAND_HELP
-        c == cmd && print(io, "Usage: sigmatau ", c, " ", arg, " [options]\n\n", uppercasefirst(h), ".\n")
+    for (name, arg, desc) in COMMAND_HELP
+        name == cmd && print(io, "Usage: sigmatau ", name, " ", arg, " [options]\n\n", uppercasefirst(desc), ".\n")
     end
     if cmd == "live"
         print(io, "SOURCE is sim (a simulated clock), tcp://HOST:PORT (an LXI instrument's SCPI socket,\n",
@@ -724,15 +786,17 @@ function print_command_help(io::IO, cmd::String)
         print(io, "FILE is a whitespace, comma or tab separated table (time, value by default).\n\nOptions:\n")
     end
     sigs = String[]
-    for op in OPTS
-        cmd in op.cmds && push!(sigs, (isempty(op.short) ? "" : op.short * ", ") * (isempty(op.metavar) ? op.long : op.long * " " * op.metavar))
+    for opt in OPTS
+        cmd in opt.cmds && push!(sigs, (isempty(opt.short) ? "" : opt.short * ", ") * (isempty(opt.metavar) ? opt.long : opt.long * " " * opt.metavar))
     end
-    w = maximum(length, sigs) + 2
-    k = 0
-    for op in OPTS
-        cmd in op.cmds || continue
-        k += 1
-        print(io, "  "); padded(io, sigs[k], w); print(io, op.help, "\n")
+    col_w = maximum(length, sigs) + 2
+    idx = 0
+    for opt in OPTS
+        cmd in opt.cmds || continue
+        idx += 1
+        print(io, "  ")
+        padded(io, sigs[idx], col_w)
+        print(io, opt.help, "\n")
     end
     if cmd == "live"
         print(io, "\nDeviations: adev, mdev, hdev, mhdev\n")

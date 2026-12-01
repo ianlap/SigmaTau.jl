@@ -1,17 +1,11 @@
-# Shell completion scripts. Static text (no analysis or file reads when the
-# shell completes), generated from the option table: each command completes
-# the options it accepts, and each option with fixed values completes them.
-# FILE and the options that take a path keep the shell's own file completion.
+# Static shell completion scripts (bash, zsh, fish, PowerShell) generated from `OPTS`.
 
-cmd_options(cmd::String) = String[op.long for op in OPTS if cmd in op.cmds]
-subcommands() = String[c for (c, _, _) in COMMAND_HELP]
-
-# Values offered after an option; --devs takes a comma list of them.
-completion_values(op::Opt) = op.long == "--devs" ? estimator_names() : op.choices
-valued_options() = [op for op in OPTS if !isempty(completion_values(op))]
-free_options() = String[n for op in OPTS if !isempty(op.metavar) && isempty(completion_values(op)) for n in (op.long, op.short) if !isempty(n)]
-
-spaced(v::Vector{String}) = join(v, " ")
+cmd_options(cmd::String) = String[opt.long for opt in OPTS if cmd in opt.cmds]
+subcommands() = String[cmd for (cmd, _, _) in COMMAND_HELP]
+completion_values(opt::Opt) = opt.long == "--devs" ? estimator_names() : opt.choices
+valued_options() = [opt for opt in OPTS if !isempty(completion_values(opt))]
+free_options() = String[name for opt in OPTS if !isempty(opt.metavar) && isempty(completion_values(opt)) for name in (opt.long, opt.short) if !isempty(name)]
+spaced(items::Vector{String}) = join(items, " ")
 
 function bash_script()
     io = IOBuffer()
@@ -23,12 +17,12 @@ function bash_script()
         local cur="\${COMP_WORDS[COMP_CWORD]}" prev="\${COMP_WORDS[COMP_CWORD-1]}" item
         case "\$prev" in
     """)
-    for op in valued_options()
-        if op.long == "--devs"
+    for opt in valued_options()
+        if opt.long == "--devs"
             print(io, "        --devs) item=\"\${cur##*,}\"; COMPREPLY=( \$(compgen -P \"\${cur%\"\$item\"}\" -W \"",
-                  spaced(completion_values(op)), "\" -- \"\$item\") ); return ;;\n")
+                  spaced(completion_values(opt)), "\" -- \"\$item\") ); return ;;\n")
         else
-            print(io, "        ", op.long, ") COMPREPLY=( \$(compgen -W \"", spaced(op.choices), "\" -- \"\$cur\") ); return ;;\n")
+            print(io, "        ", opt.long, ") COMPREPLY=( \$(compgen -W \"", spaced(opt.choices), "\" -- \"\$cur\") ); return ;;\n")
         end
     end
     print(io, "        ", join(free_options(), "|"), ") COMPREPLY=(); return ;;\n")
@@ -42,8 +36,8 @@ function bash_script()
             completion) [[ \$COMP_CWORD -eq 2 ]] && COMPREPLY=( \$(compgen -W "$(spaced(SHELLS))" -- "\$cur") ); return ;;
             help) [[ \$COMP_CWORD -eq 2 ]] && COMPREPLY=( \$(compgen -W "$(spaced(subcommands()))" -- "\$cur") ); return ;;
     """)
-    for c in COMMANDS
-        print(io, "        ", c, ") opts=\"", spaced(cmd_options(c)), "\" ;;\n")
+    for cmd in COMMANDS
+        print(io, "        ", cmd, ") opts=\"", spaced(cmd_options(cmd)), "\" ;;\n")
     end
     print(io, """
         esac
@@ -77,9 +71,9 @@ function zsh_script()
             *)
               case \$words[CURRENT-1] in
     """)
-    for op in valued_options()
-        sep = op.long == "--devs" ? "-s , " : ""
-        print(io, "            ", op.long, ") _values ", sep, "'", op.metavar, "' ", spaced(completion_values(op)), " ;;\n")
+    for opt in valued_options()
+        sep = opt.long == "--devs" ? "-s , " : ""
+        print(io, "            ", opt.long, ") _values ", sep, "'", opt.metavar, "' ", spaced(completion_values(opt)), " ;;\n")
     end
     print(io, "            ", join(free_options(), "|"), ") _files ;;\n")
     print(io, """
@@ -88,8 +82,8 @@ function zsh_script()
                     local -a opts
                     case \$words[1] in
     """)
-    for c in COMMANDS
-        print(io, "                  ", c, ") opts=(", spaced(cmd_options(c)), ") ;;\n")
+    for cmd in COMMANDS
+        print(io, "                  ", cmd, ") opts=(", spaced(cmd_options(cmd)), ") ;;\n")
     end
     print(io, """
                     esac
@@ -120,19 +114,19 @@ function fish_script()
     complete -c sigmatau -f -n '__fish_seen_subcommand_from completion' -a '$(spaced(SHELLS))'
     complete -c sigmatau -f -n '__fish_seen_subcommand_from help' -a '$(spaced(subcommands()))'
     """)
-    for op in OPTS
-        print(io, "complete -c sigmatau -n '__fish_seen_subcommand_from ", spaced(op.cmds), "' -l ", op.long[3:end])
-        isempty(op.short) || print(io, " -s ", op.short[2:end])
-        if op.long == "--devs"
+    for opt in OPTS
+        print(io, "complete -c sigmatau -n '__fish_seen_subcommand_from ", spaced(opt.cmds), "' -l ", opt.long[3:end])
+        isempty(opt.short) || print(io, " -s ", opt.short[2:end])
+        if opt.long == "--devs"
             print(io, " -x -a '(__fish_complete_list , __sigmatau_devs)'")
-        elseif !isempty(op.choices)
-            print(io, " -x -a '", spaced(op.choices), "'")
-        elseif op.path
+        elseif !isempty(opt.choices)
+            print(io, " -x -a '", spaced(opt.choices), "'")
+        elseif opt.path
             print(io, " -r -F")
-        elseif !isempty(op.metavar)
+        elseif !isempty(opt.metavar)
             print(io, " -x")
         end
-        print(io, " -d ", fish_quote(op.help), "\n")
+        print(io, " -d ", fish_quote(opt.help), "\n")
     end
     return String(take!(io))
 end
@@ -140,9 +134,9 @@ end
 ps_table(pairs) = join(("        '" * k * "' = '" * v * "'" for (k, v) in pairs), "\n")
 
 function powershell_script()
-    values = [(op.long, spaced(completion_values(op))) for op in valued_options()]
-    opts = [(c, spaced(cmd_options(c))) for c in COMMANDS]
-    free = join(("'" * f * "'" for f in free_options()), ", ")
+    values = [(opt.long, spaced(completion_values(opt))) for opt in valued_options()]
+    opts = [(cmd, spaced(cmd_options(cmd))) for cmd in COMMANDS]
+    free = join(("'" * flag * "'" for flag in free_options()), ", ")
     return """
     # sigmatau PowerShell completion.
     # Install (add to \$PROFILE):  sigmatau completion powershell | Out-String | Invoke-Expression
@@ -176,11 +170,11 @@ function powershell_script()
     """
 end
 
-function completion_script(sh::String)
-    sh == "bash" && return bash_script()
-    sh == "zsh" && return zsh_script()
-    sh == "fish" && return fish_script()
-    (sh == "powershell" || sh == "pwsh") && return powershell_script()
+function completion_script(shell::String)
+    shell == "bash" && return bash_script()
+    shell == "zsh" && return zsh_script()
+    shell == "fish" && return fish_script()
+    (shell == "powershell" || shell == "pwsh") && return powershell_script()
     return ""
 end
 
@@ -189,12 +183,12 @@ function run_completion(args::Vector{String}, out::IO, err::IO)
         print(err, "sigmatau: completion needs a shell: ", join(SHELLS, ", "), "\n")
         return EXIT_USAGE
     end
-    sh = lowercase(args[2])
-    if sh == "-h" || sh == "--help"
+    shell = lowercase(args[2])
+    if shell == "-h" || shell == "--help"
         print(out, "Usage: sigmatau completion SHELL\n\nShells: ", join(SHELLS, ", "), "\n")
         return EXIT_OK
     end
-    script = completion_script(sh)
+    script = completion_script(shell)
     if isempty(script)
         print(err, "sigmatau: unknown shell \"", args[2], "\"; valid: ", join(SHELLS, ", "), "\n")
         return EXIT_USAGE

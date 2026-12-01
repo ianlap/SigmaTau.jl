@@ -1,15 +1,26 @@
-# JSON and CSV, written by hand (no JSON package: it would not trim).
+# Hand-written JSON, CSV, and terminal table serializers (trim-safe, zero deps).
+
+const SPEC_TAUS = [1.0, 10.0, 100.0, 1000.0, 1.0e4, 86400.0] # round taus [s] for model ADEV summary
+const MASK_TAUS = [10.0^(k / 20) for k in -20:120] # log grid [s] for ITU-T wander masks
+const CSV_ANALYZE = "source,quantity,deviation,tau,dev,ci_lower,ci_upper,edf,neff,noise_type"
 
 function json_string(io::IO, s::AbstractString)
     print(io, '"')
     for c in s
-        if c == '"';      print(io, "\\\"")
-        elseif c == '\\'; print(io, "\\\\")
-        elseif c == '\n'; print(io, "\\n")
-        elseif c == '\r'; print(io, "\\r")
-        elseif c == '\t'; print(io, "\\t")
-        elseif c < ' ';   print(io, "\\u00"); print(io, string(UInt8(c); base=16, pad=2))
-        else              print(io, c)
+        if c == '"'
+            print(io, "\\\"")
+        elseif c == '\\'
+            print(io, "\\\\")
+        elseif c == '\n'
+            print(io, "\\n")
+        elseif c == '\r'
+            print(io, "\\r")
+        elseif c == '\t'
+            print(io, "\\t")
+        elseif c < ' '
+            print(io, "\\u00", string(UInt8(c); base=16, pad=2))
+        else
+            print(io, c)
         end
     end
     print(io, '"')
@@ -46,41 +57,48 @@ function json_array(io::IO, v::AbstractVector{String})
     print(io, ']')
 end
 
-# `"key":` with a leading comma unless it is the first member.
-function json_key(io::IO, k::String, first::Bool=false)
+function json_key(io::IO, key::String, first::Bool=false)
     first || print(io, ',')
-    json_string(io, k)
+    json_string(io, key)
     print(io, ':')
 end
 
-function json_head(io::IO, o::Options, source::String)
+json_kv(io::IO, key::String, val::AbstractString, first::Bool=false) = (json_key(io, key, first); json_string(io, val))
+json_kv(io::IO, key::String, val::Float64, first::Bool=false) = (json_key(io, key, first); json_number(io, val))
+json_kv(io::IO, key::String, val::Int, first::Bool=false) = (json_key(io, key, first); print(io, val))
+json_kv(io::IO, key::String, val::Bool, first::Bool=false) = (json_key(io, key, first); json_bool(io, val))
+json_kv(io::IO, key::String, val::AbstractVector{Float64}, first::Bool=false) = (json_key(io, key, first); json_array(io, val))
+json_kv(io::IO, key::String, val::AbstractVector{Int}, first::Bool=false) = (json_key(io, key, first); json_array(io, val))
+json_kv(io::IO, key::String, val::AbstractVector{String}, first::Bool=false) = (json_key(io, key, first); json_array(io, val))
+json_null(io::IO, key::String, first::Bool=false) = (json_key(io, key, first); print(io, "null"))
+
+function json_head(io::IO, opts::Options, source::String)
     print(io, '{')
-    json_key(io, "schema_version", true); print(io, SCHEMA_VERSION)
-    json_key(io, "sigmatau"); json_string(io, SIGMATAU_VERSION)
-    json_key(io, "command"); json_string(io, o.command)
-    json_key(io, "source"); json_string(io, source)
+    json_kv(io, "schema_version", SCHEMA_VERSION, true)
+    json_kv(io, "sigmatau", SIGMATAU_VERSION)
+    json_kv(io, "command", opts.command)
+    json_kv(io, "source", source)
 end
 
-# The source is the one a result of the command names, as far as it is known without the record.
-function write_error_json(io::IO, o::Options, code::Int, msg::String)
-    json_head(io, o, o.command == "model" ? "model" : !isempty(o.input) ? o.input : o.synth > 0 ? "synthetic" : "")
-    json_key(io, "error"); json_string(io, msg)
-    json_key(io, "exit_code"); print(io, code)
+function write_error_json(io::IO, opts::Options, code::Int, msg::String)
+    source = opts.command == "model" ? "model" : !isempty(opts.input) ? opts.input : opts.synth > 0 ? "synthetic" : ""
+    json_head(io, opts, source)
+    json_kv(io, "error", msg)
+    json_kv(io, "exit_code", code)
     print(io, "}\n")
 end
 
-# Samples of x to plot with at most n points: x itself when short enough,
-# otherwise its first and last sample and, in each of (n - 2) ÷ 3 equal
-# stretches, the lowest and highest sample and the first gap, in time order, so
-# the plot spans the record and no outlier or gap falls between drawn points.
+"""
+Min/max/gap-preserving thinning of `x` to at most `n` indices for plotting.
+"""
 function series_index(x::AbstractVector, n::Int)
     N = length(x)
     N <= n && return collect(1:N)
-    nb = max(1, (n - 2) ÷ 3)
+    nbins = max(1, (n - 2) ÷ 3)
     idx = [1]
-    for b in 1:nb
+    for bin in 1:nbins
         imin = imax = inan = 0
-        for i in ((b - 1) * N ÷ nb + 1):(b * N ÷ nb)
+        for i in ((bin - 1) * N ÷ nbins + 1):(bin * N ÷ nbins)
             v = x[i]
             if isnan(v)
                 inan == 0 && (inan = i)
@@ -97,240 +115,235 @@ function series_index(x::AbstractVector, n::Int)
     return idx
 end
 
-# The record and its summary; `series` adds the phase thinned for plotting
-# (`series_index`).
-function json_record(io::IO, o::Options, data::PhaseData)
-    s = summarize(data)
+function json_record(io::IO, opts::Options, data::PhaseData)
+    summary = summarize(data)
     tau0 = Float64(data.tau0)
     print(io, '{')
-    json_key(io, "quantity", true); json_string(io, quantity(o))
-    json_key(io, "n"); print(io, s.n)
-    json_key(io, "tau0"); json_number(io, tau0)
-    json_key(io, "span_s"); json_number(io, Float64(s.span))
-    json_key(io, "start"); json_string(io, isnan(data.start) ? "" : SigmaTau._iso_text(data.start))
-    json_key(io, "gaps"); print(io, s.gaps)
-    json_key(io, "filled"); print(io, o.filled)
-    json_key(io, "outliers"); print(io, length(s.outliers))
-    keep = s.outliers[1:min(length(s.outliers), 500)]
-    json_key(io, "outlier_t"); json_array(io, Float64[(i - 1) * tau0 for i in keep])
-    json_key(io, "outlier_x"); json_array(io, Float64[Float64(data.x[i]) for i in keep])
-    json_key(io, "drift_per_day"); json_number(io, Float64(s.drift_per_day))
-    json_key(io, "removed_offset"); json_number(io, o.removed_offset)
-    json_key(io, "removed_drift_per_day"); json_number(io, o.removed_drift)
-    if o.series > 0
-        idx = series_index(data.x, o.series)
+    json_kv(io, "quantity", quantity(opts), true)
+    json_kv(io, "n", summary.n)
+    json_kv(io, "tau0", tau0)
+    json_kv(io, "span_s", Float64(summary.span))
+    json_kv(io, "start", isnan(data.start) ? "" : SigmaTau._iso_text(data.start))
+    json_kv(io, "gaps", summary.gaps)
+    json_kv(io, "filled", opts.filled)
+    json_kv(io, "outliers", length(summary.outliers))
+    keep = summary.outliers[1:min(length(summary.outliers), 500)]
+    json_kv(io, "outlier_t", Float64[(i - 1) * tau0 for i in keep])
+    json_kv(io, "outlier_x", Float64[Float64(data.x[i]) for i in keep])
+    json_kv(io, "drift_per_day", Float64(summary.drift_per_day))
+    json_kv(io, "removed_offset", opts.removed_offset)
+    json_kv(io, "removed_drift_per_day", opts.removed_drift)
+    if opts.series > 0
+        idx = series_index(data.x, opts.series)
         json_key(io, "series")
         print(io, '{')
-        json_key(io, "t", true); json_array(io, Float64[(i - 1) * tau0 for i in idx])
-        json_key(io, "x"); json_array(io, Float64[Float64(data.x[i]) for i in idx])
+        json_kv(io, "t", Float64[(i - 1) * tau0 for i in idx], true)
+        json_kv(io, "x", Float64[Float64(data.x[i]) for i in idx])
         print(io, '}')
     end
     print(io, '}')
 end
 
-# The statistics of the samples `check` describes (phase or frequency).
-function json_statistics(io::IO, st, what::String)
+function json_statistics(io::IO, stats, what::String)
     print(io, '{')
-    json_key(io, "quantity", true); json_string(io, what)
-    json_key(io, "n"); print(io, st.n)
-    json_key(io, "gaps"); print(io, st.gaps)
-    json_key(io, "min"); json_number(io, st.min)
-    json_key(io, "max"); json_number(io, st.max)
-    json_key(io, "mean"); json_number(io, st.mean)
-    json_key(io, "median"); json_number(io, st.median)
-    json_key(io, "std"); json_number(io, st.std)
-    json_key(io, "std_y"); json_number(io, st.std_y)
-    json_key(io, "adev"); json_number(io, st.adev)
-    json_key(io, "noise_type"); json_string(io, String(st.noise))
+    json_kv(io, "quantity", what, true)
+    json_kv(io, "n", stats.n)
+    json_kv(io, "gaps", stats.gaps)
+    json_kv(io, "min", stats.min)
+    json_kv(io, "max", stats.max)
+    json_kv(io, "mean", stats.mean)
+    json_kv(io, "median", stats.median)
+    json_kv(io, "std", stats.std)
+    json_kv(io, "std_y", stats.std_y)
+    json_kv(io, "adev", stats.adev)
+    json_kv(io, "noise_type", String(stats.noise))
     print(io, '}')
 end
 
-function json_histogram(io::IO, h)
+function json_histogram(io::IO, hist)
     print(io, '{')
-    json_key(io, "edges", true); json_array(io, h.edges)
-    json_key(io, "counts"); json_array(io, h.counts)
-    json_key(io, "n"); print(io, h.n)
-    json_key(io, "mean"); json_number(io, h.mean)
-    json_key(io, "std"); json_number(io, h.std)
+    json_kv(io, "edges", hist.edges, true)
+    json_kv(io, "counts", hist.counts)
+    json_kv(io, "n", hist.n)
+    json_kv(io, "mean", hist.mean)
+    json_kv(io, "std", hist.std)
     print(io, '}')
 end
 
-function json_acf(io::IO, o::Options, rec)
-    a = acf_of(o, rec)
+function json_acf(io::IO, opts::Options, rec)
+    res = acf_of(opts, rec)
     print(io, '{')
-    json_key(io, "m", true); print(io, a.m)
-    json_key(io, "tau"); json_number(io, a.tau)
-    json_key(io, "n"); print(io, a.n)
-    json_key(io, "lag"); json_array(io, a.lag)
-    json_key(io, "r"); json_array(io, a.r)
-    json_key(io, "alpha"); json_number(io, a.alpha)
-    json_key(io, "noise_type"); json_string(io, String(a.noise))
+    json_kv(io, "m", res.m, true)
+    json_kv(io, "tau", res.tau)
+    json_kv(io, "n", res.n)
+    json_kv(io, "lag", res.lag)
+    json_kv(io, "r", res.r)
+    json_kv(io, "alpha", res.alpha)
+    json_kv(io, "noise_type", String(res.noise))
     print(io, '}')
 end
 
-function json_preprocessing(io::IO, o::Options)
-    json_key(io, "remove_drift"); json_string(io, o.remove_drift)
-    json_key(io, "fillgaps"); json_bool(io, o.fillgaps)
-    json_key(io, "remove_outliers"); json_bool(io, o.remove_outliers)
-    json_key(io, "reference_col"); print(io, o.reference_col)
-    json_key(io, "range"); print(io, '[')
-    json_number(io, o.range_start); print(io, ','); json_number(io, o.range_end); print(io, ']')
+function json_preprocessing(io::IO, opts::Options)
+    json_kv(io, "remove_drift", opts.remove_drift)
+    json_kv(io, "fillgaps", opts.fillgaps)
+    json_kv(io, "remove_outliers", opts.remove_outliers)
+    json_kv(io, "reference_col", opts.reference_col)
+    json_key(io, "range")
+    print(io, '[')
+    json_number(io, opts.range_start)
+    print(io, ',')
+    json_number(io, opts.range_end)
+    print(io, ']')
 end
 
-function json_result(io::IO, r::StabilityResult, label::String, axis::String)
-    has_ci = !isempty(r.ci)
-    has_edf = !isempty(r.edf)
-    has_nt = !isempty(r.noise_type)
+function json_result(io::IO, res::StabilityResult, label::String, axis::String)
+    has_ci = !isempty(res.ci)
+    has_edf = !isempty(res.edf)
+    has_nt = !isempty(res.noise_type)
     print(io, '{')
-    json_key(io, "deviation", true); json_string(io, String(r.deviation_type))
-    json_key(io, "label"); json_string(io, label)
-    json_key(io, "axis"); json_string(io, axis)
-    json_key(io, "points"); print(io, '[')
-    for i in eachindex(r.tau)
+    json_kv(io, "deviation", String(res.deviation_type), true)
+    json_kv(io, "label", label)
+    json_kv(io, "axis", axis)
+    json_key(io, "points")
+    print(io, '[')
+    for i in eachindex(res.tau)
         i > 1 && print(io, ',')
         print(io, '{')
-        json_key(io, "tau", true); json_number(io, r.tau[i])
-        json_key(io, "dev"); json_number(io, r.dev[i])
-        json_key(io, "ci_lower"); has_ci ? json_number(io, r.ci[i].lo) : print(io, "null")
-        json_key(io, "ci_upper"); has_ci ? json_number(io, r.ci[i].hi) : print(io, "null")
-        json_key(io, "edf"); has_edf ? json_number(io, r.edf[i]) : print(io, "null")
-        json_key(io, "neff"); print(io, r.neff[i])
-        json_key(io, "noise_type"); has_nt ? json_string(io, String(r.noise_type[i])) : print(io, "null")
+        json_kv(io, "tau", res.tau[i], true)
+        json_kv(io, "dev", res.dev[i])
+        has_ci ? json_kv(io, "ci_lower", res.ci[i].lo) : json_null(io, "ci_lower")
+        has_ci ? json_kv(io, "ci_upper", res.ci[i].hi) : json_null(io, "ci_upper")
+        has_edf ? json_kv(io, "edf", res.edf[i]) : json_null(io, "edf")
+        json_kv(io, "neff", res.neff[i])
+        has_nt ? json_kv(io, "noise_type", String(res.noise_type[i])) : json_null(io, "noise_type")
         print(io, '}')
     end
     print(io, "]}")
 end
 
-# The power-law model on MHDEV: fitted to every α from 2 to −2, or with
-# --component built by hand one noise type at a time. Written: h_α, the model
-# curve of each result it covers, the model ADEV at round averaging times
-# within half the record, and the clock model it gives. With components, also
-# each component's τ span and the MHDEV left after them. A record or a
-# component the fit cannot take answers {"error": …}.
-const SPEC_TAUS = [1.0, 10.0, 100.0, 1000.0, 1.0e4, 86400.0]
-
-function json_powerlaw(io::IO, o::Options, data::PhaseData, results::Vector{StabilityResult})
-    hand = !isempty(o.components)
-    nf = NoiseFit[]
+function json_powerlaw(io::IO, opts::Options, data::PhaseData, results::Vector{StabilityResult})
+    manual = !isempty(opts.components)
+    fits = NoiseFit[]
     h = try
-        if hand
-            f = noise_fit(mhdev(data, SigmaTau._default_m_values(length(data.x), :mhdev)))
-            for (α, a, b) in o.components
-                k = findall(t -> !(t < a) && !(t > b), f.result.tau)   # NaN bounds are open
-                isempty(k) && throw(ArgumentError("--component: no MHDEV averaging time in that span"))
-                add_component!(f, α, first(k):last(k))
+        if manual
+            fit = noise_fit(mhdev(data, SigmaTau._default_m_values(length(data.x), :mhdev)))
+            for (alpha, lo, hi) in opts.components
+                idx = findall(t -> !(t < lo) && !(t > hi), fit.result.tau) # NaN bounds are open
+                isempty(idx) && throw(ArgumentError("--component: no MHDEV averaging time in that span"))
+                add_component!(fit, alpha, first(idx):last(idx))
             end
-            push!(nf, f)
-            Dict{Int,Float64}(c.alpha => c.h for c in f.components)
+            push!(fits, fit)
+            Dict{Int,Float64}(comp.alpha => comp.h for comp in fit.components)
         else
             pf = powerlaw_fit(data)
             Dict{Int,Float64}(zip(pf.alphas, pf.h))
         end
     catch err
         err isa ArgumentError || rethrow()
-        print(io, '{'); json_key(io, "error", true); json_string(io, error_message(err)); print(io, '}')
+        print(io, '{')
+        json_kv(io, "error", error_message(err), true)
+        print(io, '}')
         return nothing
     end
-    τ₀ = data.tau0
-    αs = reverse!(sort!(collect(keys(h))))   # sort!(…; rev) is not trim-safe
+    tau0 = data.tau0
+    alphas = reverse!(sort!(collect(keys(h)))) # sort!(…; rev) is not trim-safe
     print(io, '{')
-    json_key(io, "deviation", true); json_string(io, "mhdev")
-    json_key(io, "alphas"); json_array(io, αs)
-    json_key(io, "h"); json_array(io, Float64[h[α] for α in αs])
-    json_key(io, "noise_types"); json_array(io, String[String(SigmaTau._noise_symbol(a)) for a in αs])
-    json_key(io, "mode"); json_string(io, hand ? "components" : "fit")
-    if hand
-        f = nf[1]
-        json_key(io, "components"); print(io, '[')
-        for (i, c) in enumerate(f.components)
+    json_kv(io, "deviation", "mhdev", true)
+    json_kv(io, "alphas", alphas)
+    json_kv(io, "h", Float64[h[a] for a in alphas])
+    json_kv(io, "noise_types", String[String(SigmaTau._noise_symbol(a)) for a in alphas])
+    json_kv(io, "mode", manual ? "components" : "fit")
+    if manual
+        fit = fits[1]
+        json_key(io, "components")
+        print(io, '[')
+        for (i, comp) in enumerate(fit.components)
             i > 1 && print(io, ',')
             print(io, '{')
-            json_key(io, "alpha", true); print(io, c.alpha)
-            json_key(io, "h"); json_number(io, c.h)
-            json_key(io, "tau_from"); json_number(io, f.result.tau[first(c.range)])
-            json_key(io, "tau_to"); json_number(io, f.result.tau[last(c.range)])
+            json_kv(io, "alpha", comp.alpha, true)
+            json_kv(io, "h", comp.h)
+            json_kv(io, "tau_from", fit.result.tau[first(comp.range)])
+            json_kv(io, "tau_to", fit.result.tau[last(comp.range)])
             print(io, '}')
         end
         print(io, ']')
-        json_key(io, "residual"); print(io, '{')
-        json_key(io, "tau", true); json_array(io, f.result.tau)
-        json_key(io, "dev"); json_array(io, Float64[v > 0 ? sqrt(v) : 0.0 for v in noise_residual(f)])
+        json_key(io, "residual")
+        print(io, '{')
+        json_kv(io, "tau", fit.result.tau, true)
+        json_kv(io, "dev", Float64[v > 0 ? sqrt(v) : 0.0 for v in noise_residual(fit)])
         print(io, '}')
     end
-    json_key(io, "curves"); print(io, '[')
-    k = 0
-    for r in results
-        d = r.deviation_type
-        base = d === :tdev ? :mdev : d
+    json_key(io, "curves")
+    print(io, '[')
+    emitted = 0
+    for res in results
+        dev = res.deviation_type
+        base = dev === :tdev ? :mdev : dev
         base in SigmaTau.POWERLAW_DEVIATIONS || continue
-        model = powerlaw_sigma(h, r.tau; deviation=base, tau0=τ₀)
-        d === :tdev && (model .*= r.tau ./ sqrt(3.0))
-        (k += 1) > 1 && print(io, ',')
+        curve = powerlaw_sigma(h, res.tau; deviation=base, tau0=tau0)
+        dev === :tdev && (curve .*= res.tau ./ sqrt(3.0))
+        (emitted += 1) > 1 && print(io, ',')
         print(io, '{')
-        json_key(io, "deviation", true); json_string(io, String(d))
-        json_key(io, "tau"); json_array(io, r.tau)
-        json_key(io, "dev"); json_array(io, model)
+        json_kv(io, "deviation", String(dev), true)
+        json_kv(io, "tau", res.tau)
+        json_kv(io, "dev", curve)
         print(io, '}')
     end
     print(io, ']')
-    half = (length(data.x) - 1) * τ₀ / 2
-    taus = unique(Float64[max(1, round(Int, t / τ₀)) * τ₀ for t in SPEC_TAUS])
-    filter!(t -> t <= half, taus)
-    json_key(io, "sigma_at"); print(io, '{')
-    json_key(io, "tau", true); json_array(io, taus)
-    json_key(io, "adev"); json_array(io, powerlaw_sigma(h, taus; deviation=:adev, tau0=τ₀))
+    half_span = (length(data.x) - 1) * tau0 / 2
+    taus = unique(Float64[max(1, round(Int, t / tau0)) * tau0 for t in SPEC_TAUS])
+    filter!(t -> t <= half_span, taus)
+    json_key(io, "sigma_at")
+    print(io, '{')
+    json_kv(io, "tau", taus, true)
+    json_kv(io, "adev", powerlaw_sigma(h, taus; deviation=:adev, tau0=tau0))
     print(io, '}')
-    # The white levels, with flicker PM folded into R. A fit whose only frequency
-    # noise is flicker FM has none: clock_model refuses, and the field is null.
-    m = try
-        clock_model(h; tau0=τ₀, flicker=false)
+    model = try
+        clock_model(h; tau0=tau0, flicker=false)
     catch e
         e isa ArgumentError || rethrow()
         nothing
     end
-    json_key(io, "clock_model")
-    if m === nothing
-        print(io, "null}")
+    if model === nothing
+        json_null(io, "clock_model")
+        print(io, '}')
         return nothing
     end
+    json_key(io, "clock_model")
     print(io, '{')
-    json_key(io, "R", true); json_number(io, m.R)
-    json_key(io, "q1"); json_number(io, m.q1)
-    json_key(io, "q2"); json_number(io, m.q2)
-    json_key(io, "q3"); json_number(io, m.q3)
+    json_kv(io, "R", model.R, true)
+    json_kv(io, "q1", model.q1)
+    json_kv(io, "q2", model.q2)
+    json_kv(io, "q3", model.q3)
     print(io, "}}")
     return nothing
 end
-
-# ITU-T wander masks (one, or every one for "all"): each one's MTIE and TDEV
-# limits on a log τ grid (null where the recommendation does not reach), and
-# its check of each MTIE / TDEV result.
-const MASK_TAUS = [10.0^(k / 20) for k in -20:120]
 
 mask_names(name::String) = name == "all" ? collect(Symbol, SigmaTau.TELECOM_MASKS) : [Symbol(name)]
 
 function json_masks(io::IO, name::String, results::Vector{StabilityResult})
     print(io, '[')
-    for (j, m) in enumerate(mask_names(name))
+    for (j, mask) in enumerate(mask_names(name))
         j > 1 && print(io, ',')
         print(io, '{')
-        json_key(io, "name", true); json_string(io, String(m))
-        json_key(io, "title"); json_string(io, SigmaTau._MASKS[m].title)
-        json_key(io, "source"); json_string(io, SigmaTau._MASKS[m].source)
-        json_key(io, "tau"); json_array(io, MASK_TAUS)
-        json_key(io, "mtie"); json_array(io, telecom_mask(m, :mtie, MASK_TAUS))
-        json_key(io, "tdev"); json_array(io, telecom_mask(m, :tdev, MASK_TAUS))
-        json_key(io, "checks"); print(io, '[')
-        k = 0
-        for r in results
-            r.deviation_type in (:mtie, :tdev) || continue
-            c = mask_check(r, m)
-            (k += 1) > 1 && print(io, ',')
+        json_kv(io, "name", String(mask), true)
+        json_kv(io, "title", SigmaTau._MASKS[mask].title)
+        json_kv(io, "source", SigmaTau._MASKS[mask].source)
+        json_kv(io, "tau", MASK_TAUS)
+        json_kv(io, "mtie", telecom_mask(mask, :mtie, MASK_TAUS))
+        json_kv(io, "tdev", telecom_mask(mask, :tdev, MASK_TAUS))
+        json_key(io, "checks")
+        print(io, '[')
+        emitted = 0
+        for res in results
+            res.deviation_type in (:mtie, :tdev) || continue
+            check = mask_check(res, mask)
+            (emitted += 1) > 1 && print(io, ',')
             print(io, '{')
-            json_key(io, "deviation", true); json_string(io, String(r.deviation_type))
-            json_key(io, "limit"); json_array(io, c.limit)
-            json_key(io, "pass"); json_bool(io, c.pass)
-            json_key(io, "margin"); json_number(io, c.margin)
+            json_kv(io, "deviation", String(res.deviation_type), true)
+            json_kv(io, "limit", check.limit)
+            json_kv(io, "pass", check.pass)
+            json_kv(io, "margin", check.margin)
             print(io, '}')
         end
         print(io, "]}")
@@ -339,22 +352,21 @@ function json_masks(io::IO, name::String, results::Vector{StabilityResult})
     return nothing
 end
 
-# Beside the CSV: the verdict of each mask on each MTIE / TDEV result, one line each.
 function mask_verdicts(err::IO, name::String, results::Vector{StabilityResult})
     checked = false
-    for m in mask_names(name), r in results
-        r.deviation_type in (:mtie, :tdev) || continue
+    for mask in mask_names(name), res in results
+        res.deviation_type in (:mtie, :tdev) || continue
         checked = true
-        c = mask_check(r, m)
-        print(err, "sigmatau: "); print(err, r.deviation_type === :mtie ? "MTIE " : "TDEV ")
-        if isnan(c.margin)
+        check = mask_check(res, mask)
+        print(err, "sigmatau: ", res.deviation_type === :mtie ? "MTIE " : "TDEV ")
+        if isnan(check.margin)
             print(err, "has no τ in the range of ")
-        elseif c.pass
-            print(err, "passes, "); print(err, round(c.margin; sigdigits=3)); print(err, "× under ")
+        elseif check.pass
+            print(err, "passes, ", round(check.margin; sigdigits=3), "× under ")
         else
-            print(err, "fails, "); print(err, round(1 / c.margin; sigdigits=3)); print(err, "× over ")
+            print(err, "fails, ", round(1 / check.margin; sigdigits=3), "× over ")
         end
-        print(err, String(m)); print(err, '\n')
+        print(err, String(mask), '\n')
     end
     checked || print(err, "sigmatau: --mask checks MTIE and TDEV, and --devs names neither\n")
     return nothing
@@ -363,80 +375,74 @@ end
 function json_spectrum(io::IO, sy::SpectralResult, sx::SpectralResult)
     n = min(length(sy.freq), length(sx.freq))
     print(io, '{')
-    json_key(io, "nperseg", true); print(io, sy.nperseg)
-    json_key(io, "noverlap"); print(io, sy.noverlap)
-    json_key(io, "f"); json_array(io, view(sx.freq, 2:n))
-    json_key(io, "sy"); json_array(io, view(sy.psd, 2:n))
-    json_key(io, "sx"); json_array(io, view(sx.psd, 2:n))
+    json_kv(io, "nperseg", sy.nperseg, true)
+    json_kv(io, "noverlap", sy.noverlap)
+    json_kv(io, "f", view(sx.freq, 2:n))
+    json_kv(io, "sy", view(sy.psd, 2:n))
+    json_kv(io, "sx", view(sx.psd, 2:n))
     print(io, '}')
 end
 
-function json_dynamic(io::IO, r::DynamicStabilityResult, step::Int)
+function json_dynamic(io::IO, res::DynamicStabilityResult, step::Int)
     print(io, '{')
-    json_key(io, "deviation", true); json_string(io, String(r.deviation_type))
-    json_key(io, "window"); print(io, r.window)
-    json_key(io, "step"); print(io, step)
-    json_key(io, "t"); json_array(io, r.t)
-    json_key(io, "tau"); json_array(io, r.tau)
-    json_key(io, "dev"); print(io, '[')
-    for i in 1:size(r.dev, 1)
+    json_kv(io, "deviation", String(res.deviation_type), true)
+    json_kv(io, "window", res.window)
+    json_kv(io, "step", step)
+    json_kv(io, "t", res.t)
+    json_kv(io, "tau", res.tau)
+    json_key(io, "dev")
+    print(io, '[')
+    for i in 1:size(res.dev, 1)
         i > 1 && print(io, ',')
-        json_array(io, view(r.dev, i, :))
+        json_array(io, view(res.dev, i, :))
     end
     print(io, "]}")
 end
 
-# ── CSV ───────────────────────────────────────────────────────────────────
-
 function csv_field(io::IO, s::String)
     if any(c -> c == ',' || c == '"' || c == '\n' || c == '\r', s)
-        print(io, '"'); print(io, replace(s, "\"" => "\"\"")); print(io, '"')
+        print(io, '"', replace(s, "\"" => "\"\""), '"')
     else
         print(io, s)
     end
 end
 
-# Blank for NaN or ±Inf, never the text "NaN".
-csv_number(io::IO, x::Float64) = isfinite(x) && print(io, x)
+csv_number(io::IO, x::Float64) = isfinite(x) && print(io, x) # blank for NaN/Inf
 
-const CSV_ANALYZE = "source,quantity,deviation,tau,dev,ci_lower,ci_upper,edf,neff,noise_type"
-
-function csv_result(io::IO, source::String, q::String, r::StabilityResult)
-    has_ci = !isempty(r.ci)
-    has_edf = !isempty(r.edf)
-    has_nt = !isempty(r.noise_type)
-    for i in eachindex(r.tau)
-        csv_field(io, source); print(io, ','); print(io, q); print(io, ',')
-        print(io, String(r.deviation_type)); print(io, ',')
-        csv_number(io, r.tau[i]); print(io, ',')
-        csv_number(io, r.dev[i]); print(io, ',')
-        has_ci && csv_number(io, r.ci[i].lo); print(io, ',')
-        has_ci && csv_number(io, r.ci[i].hi); print(io, ',')
-        has_edf && csv_number(io, r.edf[i]); print(io, ',')
-        print(io, r.neff[i]); print(io, ',')
-        has_nt && print(io, String(r.noise_type[i]))
+function csv_result(io::IO, source::String, qty::String, res::StabilityResult)
+    has_ci = !isempty(res.ci)
+    has_edf = !isempty(res.edf)
+    has_nt = !isempty(res.noise_type)
+    for i in eachindex(res.tau)
+        csv_field(io, source)
+        print(io, ',', qty, ',', String(res.deviation_type), ',')
+        csv_number(io, res.tau[i])
+        print(io, ',')
+        csv_number(io, res.dev[i])
+        print(io, ',')
+        has_ci && csv_number(io, res.ci[i].lo)
+        print(io, ',')
+        has_ci && csv_number(io, res.ci[i].hi)
+        print(io, ',')
+        has_edf && csv_number(io, res.edf[i])
+        print(io, ',', res.neff[i], ',')
+        has_nt && print(io, String(res.noise_type[i]))
         print(io, '\n')
     end
 end
 
-# ── Tables for a person ───────────────────────────────────────────────────
-# `--format table`, the default at a terminal: the CSV a command wrote, laid
-# out for reading. Numbers to 4 significant digits (whole numbers as they
-# are), columns aligned, and each column that holds one value on every row
-# (the source, the quantity) said once above. A text column whose values
-# repeat (the deviation of `analyze`, the clock of `hat`) splits the rows
-# into blocks headed by its value. A single row is a list of names and values.
-
-# The fields of one CSV line, as csv_field quotes them.
 function csv_fields(line::AbstractString)
     fields = String[]
     buf = IOBuffer()
     quoted = false
-    escaped = false        # the quote just read may open a doubled quote
+    escaped = false # previous quote may open a doubled quote
     for c in line
         if escaped
             escaped = false
-            c == '"' && (print(buf, '"'); continue)
+            if c == '"'
+                print(buf, '"')
+                continue
+            end
             quoted = false
         end
         if quoted
@@ -460,9 +466,9 @@ function table_cell(s::String)
     tryparse(Int, s) === nothing || return s
     x = tryparse(Float64, s)
     x === nothing && return s
-    isinteger(x) && abs(x) < 1e7 && return string(Int(x))    # τ = 16384.0 reads 16384
-    t = @sprintf("%#.4g", x)
-    return endswith(t, '.') ? t[1:end-1] : t    # 3204. reads 3204
+    isinteger(x) && abs(x) < 1e7 && return string(Int(x)) # 16384.0 -> "16384"
+    text = @sprintf("%#.4g", x)
+    return endswith(text, '.') ? text[1:end - 1] : text # "3204." -> "3204"
 end
 
 function aligned(io::IO, s::String, width::Int, right::Bool)
@@ -473,9 +479,6 @@ function aligned(io::IO, s::String, width::Int, right::Bool)
     right && print(io, s)
 end
 
-# The column the blocks follow, 0 for none: the first text column that varies
-# and repeats. A function of its own, so that `g` is assigned once and the
-# closures that read it need no box, which trimming cannot see through.
 function block_column(rows::Vector{Vector{String}}, blank::Vector{Bool}, fixed::Vector{Bool}, numeric::Vector{Bool})
     for j in eachindex(blank)
         blank[j] || fixed[j] || numeric[j] || length(unique(r[j] for r in rows)) == length(rows) || return j
@@ -483,49 +486,54 @@ function block_column(rows::Vector{Vector{String}}, blank::Vector{Bool}, fixed::
     return 0
 end
 
+"""
+Format CSV output as an aligned terminal table, hoisting constant columns and grouping repeating text keys.
+"""
 function write_table(io::IO, csv::String)
     lines = filter!(!isempty, split(csv, '\n'))
     isempty(lines) && return nothing
     head = csv_fields(lines[1])
-    rows = [map(table_cell, csv_fields(l)) for l in lines[2:end]]
+    rows = [map(table_cell, csv_fields(line)) for line in lines[2:end]]
     filter!(r -> length(r) == length(head), rows)
     isempty(rows) && return nothing
     if length(rows) == 1
-        w = maximum(textwidth, head) + 2
+        col_w = maximum(textwidth, head) + 2
         for j in eachindex(head)
             rows[1][j] == "-" && continue
-            aligned(io, head[j], w, false); print(io, rows[1][j]); print(io, '\n')
+            aligned(io, head[j], col_w, false)
+            print(io, rows[1][j], '\n')
         end
         return nothing
     end
     blank = [all(r -> r[j] == "-", rows) for j in eachindex(head)]
     fixed = [!blank[j] && all(r -> r[j] == rows[1][j], rows) for j in eachindex(head)]
     numeric = [all(r -> r[j] == "-" || isnumeric_cell(r[j]), rows) for j in eachindex(head)]
-    g = block_column(rows, blank, fixed, numeric)
+    group_col = block_column(rows, blank, fixed, numeric)
     if any(fixed)
-        w = maximum(textwidth(head[j]) for j in eachindex(head) if fixed[j]) + 2
+        col_w = maximum(textwidth(head[j]) for j in eachindex(head) if fixed[j]) + 2
         for j in eachindex(head)
             fixed[j] || continue
-            aligned(io, head[j], w, false); print(io, rows[1][j]); print(io, '\n')
+            aligned(io, head[j], col_w, false)
+            print(io, rows[1][j], '\n')
         end
     end
-    cols = [j for j in eachindex(head) if !blank[j] && !fixed[j] && j != g]
+    cols = [j for j in eachindex(head) if !blank[j] && !fixed[j] && j != group_col]
     isempty(cols) && return nothing
-    width = [max(textwidth(head[j]), maximum(r -> textwidth(r[j]), rows)) for j in cols]
-    numeric[cols[end]] || (width[end] = 0)    # no trailing blanks
-    for (i, r) in enumerate(rows)
-        if i == 1 || (g > 0 && r[g] != rows[i - 1][g])
+    widths = [max(textwidth(head[j]), maximum(r -> textwidth(r[j]), rows)) for j in cols]
+    numeric[cols[end]] || (widths[end] = 0) # no trailing padding
+    for (i, row) in enumerate(rows)
+        if i == 1 || (group_col > 0 && row[group_col] != rows[i - 1][group_col])
             (i > 1 || any(fixed)) && print(io, '\n')
-            g > 0 && (print(io, r[g]); print(io, '\n'))
+            group_col > 0 && print(io, row[group_col], '\n')
             for (k, j) in enumerate(cols)
                 k > 1 && print(io, "  ")
-                aligned(io, head[j], width[k], numeric[j])
+                aligned(io, head[j], widths[k], numeric[j])
             end
             print(io, '\n')
         end
         for (k, j) in enumerate(cols)
             k > 1 && print(io, "  ")
-            aligned(io, r[j], width[k], numeric[j])
+            aligned(io, row[j], widths[k], numeric[j])
         end
         print(io, '\n')
     end
