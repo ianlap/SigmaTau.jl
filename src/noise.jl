@@ -48,6 +48,41 @@ identify_noise(data::PhaseData, m_values::AbstractVector{<:Integer}; kwargs...) 
 identify_noise(data::FrequencyData, m_values::AbstractVector{<:Integer}; kwargs...) =
     identify_noise(_freq_to_phase(data), m_values; kwargs...)
 
+function _adev_at(x::Vector{Float64}, m::Int)
+    N = length(x)
+    M = N - 2m
+    (m < 1 || M < 1) && return NaN
+    s = 0.0
+    @inbounds @simd for i in 1:M
+        d = x[i + 2m] - 2.0 * x[i + m] + x[i]
+        s += d * d
+    end
+    return sqrt(s / (2.0 * Float64(m)^2 * M))
+end
+
+function _mdev_at(cs::Vector{Float64}, m::Int)
+    N = length(cs) - 1
+    M = N - 3m + 1
+    (m < 1 || M < 1) && return NaN
+    s = 0.0
+    @inbounds @simd for j in 1:M
+        d = cs[j + 3m] - 3.0 * cs[j + 2m] + 3.0 * cs[j + m] - cs[j]
+        s += d * d
+    end
+    return sqrt(s / (2.0 * Float64(m)^4 * M))
+end
+
+_rn_adev_mdev_at(x_rn::Vector{Float64}, cs_rn::Vector{Float64}, m_eval::Int) =
+    (_mdev_at(cs_rn, m_eval), _adev_at(x_rn, m_eval))
+
+function _rn_cached!(cache::Dict{Int,Tuple{Float64,Float64}},
+                     x_rn::Vector{Float64}, cs_rn::Vector{Float64}, m_eval::Int)
+    haskey(cache, m_eval) && return cache[m_eval]
+    val = _rn_adev_mdev_at(x_rn, cs_rn, m_eval)
+    cache[m_eval] = val
+    return val
+end
+
 """
 Per-`m` integer noise slopes `(alphas, ok)`: lag-1 ACF for `N ÷ m >= 30`, anchored `B1`/`R(n)` below
 (`few` anchors at `N ÷ 30` and uses `R(n)` to retain PM).
@@ -56,58 +91,61 @@ function _noise_alphas(x_clean::Vector{Float64}, m_values::Vector{Int}, dmin::In
                        remove_drift::Bool, b1_length::Symbol, b1::Bool)
     N = length(x_clean)
     alphas, ok = Vector{Int}(undef, length(m_values)), falses(length(m_values))
-    x_rn = rn_adev = rn_mdev = anchor = nothing
+    x_rn = Float64[]
+    cs_rn = Float64[]
+    rn_cache = Dict{Int,Tuple{Float64,Float64}}()
+    anchor_set = false
+    anchor = 0
+    last_mr, last_b1_alpha = 0, NaN
     for (k, m) in enumerate(m_values)
         N_eff = N ÷ m
         alpha = NaN
         lag1 = N_eff >= NEFF_RELIABLE
         few = !lag1 && b1_length === :averaged && N >= NEFF_RELIABLE
-        try
-            mr = lag1 || b1_length !== :averaged ? m : clamp(N ÷ B1_MIN_POINTS, 1, m)
-            if lag1 && m == 1
-                x_rn === nothing && (x_rn = remove_drift ? _noise_detrend(x_clean) : x_clean)
-                alpha = _noise_id_lag1acf(x_rn, 1, dmin, dmax; detrend=false)[1]
-            elseif lag1
-                alpha = _noise_id_lag1acf(x_clean, m, dmin, dmax; detrend=remove_drift)[1]
-            elseif b1 || !few
-                alpha = _noise_id_b1rn(x_clean, mr; detrend=remove_drift, b1_length=b1_length)[1]
+        mr = lag1 || b1_length !== :averaged ? m : clamp(N ÷ B1_MIN_POINTS, 1, m)
+        if lag1 && m == 1
+            isempty(x_rn) && (x_rn = remove_drift ? _noise_detrend(x_clean) : x_clean)
+            alpha = _noise_id_lag1acf(x_rn, 1, dmin, dmax; detrend=false)[1]
+        elseif lag1
+            alpha = _noise_id_lag1acf(x_clean, m, dmin, dmax; detrend=remove_drift)[1]
+        elseif b1 || !few
+            if mr == last_mr
+                alpha = last_b1_alpha
+            else
+                alpha = Float64(_noise_id_b1rn(x_clean, mr; detrend=remove_drift, b1_length=b1_length)[1])
+                last_mr, last_b1_alpha = mr, alpha
             end
-            if (few || alpha >= 0.5) && mr >= 4
-                x_rn === nothing && (x_rn = remove_drift ? _noise_detrend(x_clean) : x_clean)
-                if rn_mdev === nothing
-                    rn_adev, rn_mdev = _adev_core(x_rn, m_values, 1.0), _mdev_core(x_rn, m_values, 1.0)
-                end
+        end
+        if few
+            if !anchor_set
+                a, o = _noise_alphas(x_clean, [N ÷ NEFF_RELIABLE], dmin, dmax, remove_drift, b1_length, b1)
+                anchor = o[1] ? a[1] : 2
+                anchor_set = true
             end
-            if few
-                if anchor === nothing
-                    a, o = _noise_alphas(x_clean, [N ÷ NEFF_RELIABLE], dmin, dmax, remove_drift, b1_length, b1)
-                    anchor = o[1] ? a[1] : 2
+            b1 || (alpha = Float64(anchor))
+            pm = NaN
+            if anchor >= 1 && m >= 16
+                mw = N_eff >= B1_MIN_POINTS ? m : min(m, N ÷ 4)
+                isempty(x_rn) && (x_rn = remove_drift ? _noise_detrend(x_clean) : x_clean)
+                isempty(cs_rn) && (cs_rn = _prefix_sums_detrended(x_rn))
+                md, ad = _rn_cached!(rn_cache, x_rn, cs_rn, mw)
+                if !isnan(md)
+                    white = !_rn_flicker(md, ad, mw)
+                    (N_eff >= B1_MIN_POINTS ? _rn_pm(md, ad, mw) : white) && (pm = white ? 2.0 : 1.0)
                 end
-                b1 || (alpha = Float64(anchor))
-                pm = NaN
-                if anchor >= 1 && m >= 16
-                    mw = N_eff >= B1_MIN_POINTS ? m : min(m, N ÷ 4)
-                    md, ad = mw == m ? (rn_mdev[k], rn_adev[k]) :
-                                       (_mdev_core(x_rn, [mw], 1.0)[1], _adev_core(x_rn, [mw], 1.0)[1])
-                    if !isnan(md)
-                        white = !_rn_flicker(md, ad, mw)
-                        (N_eff >= B1_MIN_POINTS ? _rn_pm(md, ad, mw) : white) && (pm = white ? 2.0 : 1.0)
-                    end
-                elseif anchor >= 1 && alpha >= 0.5
-                    pm = alpha
-                end
-                alpha = isnan(pm) ? min(alpha, 0.0) : pm
-            elseif alpha >= 0.5 && mr >= 4
-                md, ad = mr == m ? (rn_mdev[k], rn_adev[k]) :
-                                   (_mdev_core(x_rn, [mr], 1.0)[1], _adev_core(x_rn, [mr], 1.0)[1])
-                if mr >= 16 && _rn_fm(md, ad, mr)
-                    alpha = 0.0
-                elseif lag1 && alpha >= 1.5 && _rn_flicker(md, ad, mr)
-                    alpha = 1.0
-                end
+            elseif anchor >= 1 && alpha >= 0.5
+                pm = alpha
             end
-        catch
-            alpha = NaN
+            alpha = isnan(pm) ? min(alpha, 0.0) : pm
+        elseif alpha >= 0.5 && mr >= 4
+            isempty(x_rn) && (x_rn = remove_drift ? _noise_detrend(x_clean) : x_clean)
+            isempty(cs_rn) && (cs_rn = _prefix_sums_detrended(x_rn))
+            md, ad = _rn_cached!(rn_cache, x_rn, cs_rn, mr)
+            if mr >= 16 && _rn_fm(md, ad, mr)
+                alpha = 0.0
+            elseif lag1 && alpha >= 1.5 && _rn_flicker(md, ad, mr)
+                alpha = 1.0
+            end
         end
         isnan(alpha) && continue
         alphas[k] = few ? Int(alpha) : _lag1_label(alpha, m, dmax >= 3 ? -4 : -2)
@@ -147,9 +185,10 @@ function _fill_noise_symbols(alphas::Vector{Int}, ok::AbstractVector{Bool}, m_va
 end
 
 function _preprocess(x::Vector{Float64})
-    s = std(x)
+    mu = mean(x)
+    s = std(x; mean=mu)
     s < eps() && return x
-    mu, thr, nkeep = mean(x), 5.0 * s, 0
+    thr, nkeep = 5.0 * s, 0
     @inbounds for v in x
         nkeep += abs(v - mu) < thr ? 1 : 0
     end
@@ -164,16 +203,14 @@ function _preprocess(x::Vector{Float64})
     return out
 end
 
-function _noise_detrend(x::Vector{Float64}) # closed-form centered quadratic detrend with 1 refinement pass
-    N = length(x)
-    (N < 3 || !_allfinite(x)) && return _remove_quadratic(x)
-    mu, S2, S4 = (N - 1) / 2, 0.0, 0.0
-    @inbounds @simd for i in 1:N
-        t2 = ((i - 1) - mu)^2
-        S2 += t2
-        S4 += t2 * t2
-    end
-    det, r = N * S4 - S2^2, copy(x)
+function _noise_detrend!(r::Vector{Float64}) # in-place closed-form centered quadratic detrend with 1 refinement pass
+    N = length(r)
+    (N < 3 || !_allfinite(r)) && return _remove_quadratic(r)
+    n = Float64(N)
+    mu = (N - 1) / 2
+    S2 = n * (n^2 - 1) / 12
+    S4 = n * (n^2 - 1) * (3n^2 - 7) / 240
+    det = N * S4 - S2^2
     for _ in 1:2
         a = b = c = 0.0
         @inbounds @simd for i in 1:N
@@ -191,9 +228,15 @@ function _noise_detrend(x::Vector{Float64}) # closed-form centered quadratic det
     return r
 end
 
+function _noise_detrend(x::Vector{Float64}) # closed-form centered quadratic detrend with 1 refinement pass
+    (length(x) < 3 || !_allfinite(x)) && return _remove_quadratic(x)
+    return _noise_detrend!(copy(x))
+end
+
 function _noise_id_lag1acf(x::Vector{Float64}, m::Int, dmin::Int=0, dmax::Int=2; detrend::Bool=true)
-    xd = m > 1 ? x[1:m:end] : x
-    xd = detrend ? _noise_detrend(xd) : copy(xd)
+    xd = m > 1 ? (detrend ? _noise_detrend!(x[1:m:end]) : x[1:m:end]) :
+                 (detrend ? _noise_detrend(x) : x)
+    length(xd) < 5 && return (NaN, 0, 0, NaN)
     d = 0
     while true
         r1 = _lag1_acf(xd)
@@ -204,45 +247,46 @@ function _noise_id_lag1acf(x::Vector{Float64}, m::Int, dmin::Int=0, dmax::Int=2;
         end
         xd = diff(xd)
         d += 1
-        length(xd) >= 5 || throw(ArgumentError("Data too short after differencing"))
+        length(xd) < 5 && return (NaN, 0, d, NaN)
     end
 end
 
 function _lag1_acf(x::Vector{Float64})
     N = length(x)
     N < 2 && return NaN
-    s = 0.0
+    s = raw = 0.0
     @inbounds @simd for v in x
         s += v
-    end
-    mu = s / N
-    ssx = raw = 0.0
-    @inbounds @simd for v in x
-        d = v - mu
-        ssx += d * d
         raw += v * v
     end
-    (ssx == 0.0 || (raw > 0 && ssx <= eps(Float64) * raw)) && return NaN
-    num = 0.0
+    mu = s / N
+    ssx = num = 0.0
     @inbounds @simd for i in 1:N-1
-        num += (x[i] - mu) * (x[i + 1] - mu)
+        di = x[i] - mu
+        ssx += di * di
+        num += di * (x[i + 1] - mu)
     end
+    d_last = x[N] - mu
+    ssx += d_last * d_last
+    (ssx == 0.0 || (raw > 0 && ssx <= eps(Float64) * raw)) && return NaN
     return num / ssx
 end
 
 function _noise_id_b1rn(x::Vector{Float64}, m::Int; detrend::Bool=true, b1_length::Symbol=:averaged)
     xd = x[1:m:end]
-    detrend && (xd = _noise_detrend(xd))
-    avar = _adev_core(xd, [1], 1.0)[1]^2 / Float64(m)^2
-    dx = diff(x)
-    Nd = (length(dx) ÷ m) * m
-    Nd < m && return (NaN, -2, NaN)
-    y_avg = vec(mean(reshape(dx[1:Nd], m, :); dims=1))
-    Nav = b1_length === :averaged ? length(y_avg) : length(x) - 1
+    detrend && (xd = _noise_detrend!(xd))
+    avar = _adev_at(xd, 1)^2 / Float64(m)^2
+    n_avg = (length(x) - 1) ÷ m
+    n_avg < 1 && return (NaN, -2, NaN)
+    Nav = b1_length === :averaged ? n_avg : length(x) - 1
     (Nav < 2 || isnan(avar) || avar <= 0) && return (NaN, -2, NaN)
-    B1 = var(y_avg) / avar
+    y_bar = Vector{Float64}(undef, n_avg)
+    @inbounds for j in 1:n_avg
+        y_bar[j] = (x[j * m + 1] - x[(j - 1) * m + 1]) / m
+    end
+    B1 = var(y_bar) / avar
     mus, alphas = (1, 0, -1, -2), (-2, -1, 0, 2)
-    b1s = [_b1_theory(Nav, mu) for mu in mus]
+    b1s = (_b1_theory(Nav, 1), _b1_theory(Nav, 0), _b1_theory(Nav, -1), _b1_theory(Nav, -2))
     mu_best, alpha_int = mus[end], alphas[end]
     for i in 1:(length(mus) - 1)
         if B1 > sqrt(b1s[i] * b1s[i + 1])
@@ -251,7 +295,7 @@ function _noise_id_b1rn(x::Vector{Float64}, m::Int; detrend::Bool=true, b1_lengt
             break
         end
     end
-    mu_best == -2 && (alpha_int = _rn_flicker(_mdev_core(x, [m], 1.0)[1], sqrt(avar), m) ? 1 : 2)
+    mu_best == -2 && (alpha_int = _rn_flicker(_mdev_at(_prefix_sums_detrended(x), m), sqrt(avar), m) ? 1 : 2)
     return (alpha_int, mu_best, B1)
 end
 
@@ -406,11 +450,20 @@ function _nnls_edf_weights(dev::Symbol, K::Matrix{Float64}, v::Vector{Float64},
                            αs::Vector{Int}, ms::Vector{Int}, taus::Vector{Float64},
                            Ns::Vector{Int}, t0::Float64)
     a0, _ = _nnls_weighted(K, v, 1.0 ./ v .^ 2)
-    map(eachindex(v)) do k
-        sym = _nnls_edf_symbol(αs[argmax(vec(K[k, :]) .* a0)])
-        ν = only(calculate_edf(dev, [sqrt(v[k])], [sym], [ms[k]], [taus[k]], Ns[k], (Ns[k] - 1) * t0))
-        (isfinite(ν) && ν > 0 ? ν / 2 : 1.0) / v[k]^2
+    w = Vector{Float64}(undef, length(v))
+    for k in eachindex(v)
+        best_j, best_val = 1, K[k, 1] * a0[1]
+        for j in 2:length(a0)
+            val = K[k, j] * a0[j]
+            if val > best_val
+                best_j, best_val = j, val
+            end
+        end
+        alpha_edf = _alpha_from_noise(_nnls_edf_symbol(αs[best_j]))
+        ν = _calc_edf_at(dev, alpha_edf, ms[k], taus[k], Ns[k], (Ns[k] - 1) * t0)
+        w[k] = (isfinite(ν) && ν > 0 ? ν / 2 : 1.0) / v[k]^2
     end
+    return w
 end
 
 """

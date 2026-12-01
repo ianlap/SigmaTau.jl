@@ -68,10 +68,25 @@ function _fit_level(f::NoiseFit, alpha::Int, range::UnitRange{Int}, skip::Int)
 end
 
 function _refit!(f::NoiseFit)
+    isempty(f.components) && return f
+    r = f.result
+    U = [_noisefit_unit(f, c.alpha, k) for k in eachindex(r.tau), c in f.components]
     for _ in 1:200
         change = 0.0
         for (j, c) in enumerate(f.components)
-            h = _fit_level(f, c.alpha, c.range, j)
+            num = den = 0.0
+            for k in c.range
+                res = r.dev[k]^2
+                for i in eachindex(f.components)
+                    i == j || (res -= f.components[i].h * U[k, i])
+                end
+                res > 0 && isfinite(res) || continue
+                w = isempty(r.ci) ? 1.0 : 1 / log(r.ci[k].hi / r.ci[k].lo)^2
+                isfinite(w) || continue
+                num += w * log(res / U[k, j])
+                den += w
+            end
+            h = den > 0 ? exp(num / den) : NaN
             isnan(h) && continue
             change = max(change, abs(log(h / c.h)))
             f.components[j] = (alpha=c.alpha, h=h, range=c.range)

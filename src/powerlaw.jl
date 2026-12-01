@@ -52,12 +52,33 @@ function _gauss_legendre(n::Int)
 end
 const _GL_X, _GL_W = _gauss_legendre(16)
 
-function _gl(f, a::Float64, b::Float64)
+function _gl(f::F, a::Float64, b::Float64) where {F}
     c, r, s = (a + b) / 2, (b - a) / 2, 0.0
     @inbounds for k in eachindex(_GL_X)
         s += _GL_W[k] * f(c + r * _GL_X[k])
     end
     return s * r
+end
+
+@inline function _pow_int(x::Float64, n::Int)
+    if n < 0
+        n < -8 && return x^n
+        x = 1.0 / x
+        n = -n
+    elseif n > 8
+        return x^n
+    end
+    n == 0 && return 1.0
+    n == 1 && return x
+    x2 = x * x
+    n == 2 && return x2
+    n == 3 && return x2 * x
+    x4 = x2 * x2
+    n == 4 && return x4
+    n == 5 && return x4 * x
+    n == 6 && return x4 * x2
+    n == 7 && return x4 * x2 * x
+    return x4 * x4
 end
 
 _powerlaw_response(dev::Symbol) =
@@ -66,9 +87,9 @@ _powerlaw_response(dev::Symbol) =
 
 function _powerlaw_var(dev::Symbol, alpha::Int, m::Int, tau0::Float64)
     c, p, q = _powerlaw_response(dev)
-    scale = c / (Float64(m)^q * (π * tau0)^(alpha + 1))
-    env(theta) = sin(theta)^(alpha - q)
-    full(theta) = sin(m * theta)^p * env(theta)
+    scale = c / (_pow_int(Float64(m), q) * _pow_int(π * tau0, alpha + 1))
+    env(theta) = _pow_int(sin(theta), alpha - q)
+    full(theta) = _pow_int(sin(m * theta), p) * env(theta)
     lobe = π / m
     nl = min(_PL_LOBES, floor(Int, (π / 2) / lobe))
     total = 0.0
@@ -80,12 +101,77 @@ function _powerlaw_var(dev::Symbol, alpha::Int, m::Int, tau0::Float64)
         theta_c < π / 2 && (total += _gl(full, theta_c, π / 2))
     else
         mean_p = p == 4 ? 3 / 8 : p == 6 ? 5 / 16 : 35 / 128
-        edges = exp.(range(log(theta_c), log(π / 2); length=65))
+        ratio = exp((log(π / 2) - log(theta_c)) / 64)
+        a = theta_c
         for j in 1:64
-            total += mean_p * _gl(env, edges[j], edges[j + 1])
+            b = j == 64 ? π / 2 : a * ratio
+            total += mean_p * _gl(env, a, b)
+            a = b
         end
     end
     return scale * total
+end
+
+function _gl_powerlaw_full!(totals::Vector{Float64}, exps::Vector{Int}, a::Float64, b::Float64, m::Int, p::Int)
+    c, r = (a + b) / 2, (b - a) / 2
+    na = length(exps)
+    @inbounds for k in eachindex(_GL_X)
+        theta = c + r * _GL_X[k]
+        w_sm = r * _GL_W[k] * _pow_int(sin(m * theta), p)
+        s_t = sin(theta)
+        for i in 1:na
+            totals[i] += w_sm * _pow_int(s_t, exps[i])
+        end
+    end
+end
+
+function _gl_powerlaw_env!(totals::Vector{Float64}, exps::Vector{Int}, a::Float64, b::Float64, mean_p::Float64)
+    c, r = (a + b) / 2, (b - a) / 2
+    na = length(exps)
+    @inbounds for k in eachindex(_GL_X)
+        theta = c + r * _GL_X[k]
+        w_mp = r * mean_p * _GL_W[k]
+        s_t = sin(theta)
+        for i in 1:na
+            totals[i] += w_mp * _pow_int(s_t, exps[i])
+        end
+    end
+end
+
+function _powerlaw_var_matrix(dev::Symbol, alpha_vec::Vector{Int}, mk::Vector{Int}, tau0::Float64)
+    c, p, q = _powerlaw_response(dev)
+    na, nm = length(alpha_vec), length(mk)
+    exps = [alpha - q for alpha in alpha_vec]
+    scales = [c / _pow_int(π * tau0, alpha + 1) for alpha in alpha_vec]
+    K = Matrix{Float64}(undef, nm, na)
+    totals = Vector{Float64}(undef, na)
+    mean_p = p == 4 ? 3 / 8 : p == 6 ? 5 / 16 : 35 / 128
+    for row in 1:nm
+        m = mk[row]
+        fill!(totals, 0.0)
+        lobe = π / m
+        nl = min(_PL_LOBES, floor(Int, (π / 2) / lobe))
+        for j in 0:nl-1
+            _gl_powerlaw_full!(totals, exps, j * lobe, (j + 1) * lobe, m, p)
+        end
+        theta_c = nl * lobe
+        if nl < _PL_LOBES
+            theta_c < π / 2 && _gl_powerlaw_full!(totals, exps, theta_c, π / 2, m, p)
+        else
+            ratio = exp((log(π / 2) - log(theta_c)) / 64)
+            a = theta_c
+            for j in 1:64
+                b = j == 64 ? π / 2 : a * ratio
+                _gl_powerlaw_env!(totals, exps, a, b, mean_p)
+                a = b
+            end
+        end
+        mq = _pow_int(Float64(m), q)
+        @inbounds for i in 1:na
+            K[row, i] = (scales[i] / mq) * totals[i]
+        end
+    end
+    return K
 end
 
 function _powerlaw_alphas(alphas, deviation::Symbol)
@@ -145,16 +231,17 @@ function _powerlaw_fit_curve(res::StabilityResult, deviation::Symbol, alpha_vec:
     length(keep) >= length(alpha_vec) || throw(ArgumentError(
         "powerlaw_fit: $(length(keep)) usable τ points for $(length(alpha_vec)) components; " *
         "pass fewer `alphas` or a longer record"))
+    t0 = Float64(tau0)
     mk, tau, v = ms[keep], res.tau[keep], res.dev[keep] .^ 2
-    K = [_powerlaw_var(deviation, alpha, m, tau0) for m in mk, alpha in alpha_vec]
+    K = _powerlaw_var_matrix(deviation, alpha_vec, mk, t0)
     Ns = [_gap_equivalent_n(deviation, mk[k], res.neff[keep[k]]) for k in eachindex(keep)]
-    half_nu = _nnls_edf_weights(deviation, K, v, alpha_vec, mk, tau, Ns, tau0) .* v .^ 2
+    half_nu = _nnls_edf_weights(deviation, K, v, alpha_vec, mk, tau, Ns, t0) .* v .^ 2
     h, _ = _nnls_weighted(K, v, half_nu ./ v .^ 2)
     for _ in 1:3 # IRLS: evaluate χ² weights at model variance to avoid low-point bias
         model = max.(K * h, 1e-3 .* v)
         h, _ = _nnls_weighted(K, v, half_nu ./ model .^ 2)
     end
-    return PowerLawFit(alpha_vec, h, deviation, tau0, tau, sqrt.(v), sqrt.(K * h))
+    return PowerLawFit(alpha_vec, h, deviation, t0, tau, sqrt.(v), sqrt.(K * h))
 end
 
 function powerlaw_fit(s::SpectralResult; alphas=2:-1:-2, f_carrier=nothing)
@@ -188,7 +275,7 @@ function _powerlaw_fit_psd(f::Vector{Float64}, S::Vector{Float64}, quantity::Sym
         "powerlaw_fit: $(length(keep)) usable points for $(length(alpha_vec)) components"))
     fk, v = f[keep], Sy[keep]
     g = isnan(tau0) ? fk : sin.(π .* fk .* tau0) ./ (π * tau0)
-    K = [g[k]^alpha for k in eachindex(fk), alpha in alpha_vec]
+    K = [_pow_int(g[k], alpha) for k in eachindex(fk), alpha in alpha_vec]
     h, _ = _nnls_weighted(K, v, 1.0 ./ v .^ 2)
     model = max.(K * h, 1e-3 .* v)
     h, _ = _nnls_weighted(K, v, 1.0 ./ model .^ 2)
@@ -204,22 +291,36 @@ Exact sampled-record deviation `σ(τ)` of power-law model `h` (`PowerLawFit`, `
 - `deviation=:adev`: stability measure (`:adev`, `:mdev`, `:hdev`, or `:mhdev`).
 - `tau0`: sample interval in s (inferred from `h` when available).
 """
-function powerlaw_sigma(h, tau::AbstractVector{<:Real}; deviation::Symbol=:adev, tau0::Real=_powerlaw_tau0(h))
+function _powerlaw_sigma_setup(h, deviation::Symbol, tau0::Real)
     deviation in POWERLAW_DEVIATIONS || throw(ArgumentError(
         "powerlaw_sigma: deviation must be one of $(join(POWERLAW_DEVIATIONS, ", ")), got :$deviation"))
     t0 = Float64(tau0)
     isfinite(t0) && t0 > 0 || throw(ArgumentError("powerlaw_sigma: pass `tau0`, the sample interval in seconds"))
     hd = _powerlaw_h(h)
     _powerlaw_alphas(keys(hd), deviation)
-    return map(tau) do t
-        m = round(Int, t / t0)
-        m >= 1 && isapprox(m * t0, t; rtol=1e-9) || throw(ArgumentError(
-            "powerlaw_sigma: τ = $t is not a whole multiple of tau0 = $t0"))
-        sqrt(sum(h_alpha * _powerlaw_var(deviation, alpha, m, t0) for (alpha, h_alpha) in hd))
-    end
+    return hd, t0
 end
 
-powerlaw_sigma(h, tau::Real; kw...) = only(powerlaw_sigma(h, [tau]; kw...))
+function _powerlaw_sigma_at(hd::Dict{Int,Float64}, deviation::Symbol, t::Real, t0::Float64)
+    m = round(Int, t / t0)
+    m >= 1 && isapprox(m * t0, t; rtol=1e-9) || throw(ArgumentError(
+        "powerlaw_sigma: τ = $t is not a whole multiple of tau0 = $t0"))
+    s = 0.0
+    for (alpha, h_alpha) in hd
+        s += h_alpha * _powerlaw_var(deviation, alpha, m, t0)
+    end
+    return sqrt(s)
+end
+
+function powerlaw_sigma(h, tau::AbstractVector{<:Real}; deviation::Symbol=:adev, tau0::Real=_powerlaw_tau0(h))
+    hd, t0 = _powerlaw_sigma_setup(h, deviation, tau0)
+    return Float64[_powerlaw_sigma_at(hd, deviation, t, t0) for t in tau]
+end
+
+function powerlaw_sigma(h, tau::Real; deviation::Symbol=:adev, tau0::Real=_powerlaw_tau0(h))
+    hd, t0 = _powerlaw_sigma_setup(h, deviation, tau0)
+    return _powerlaw_sigma_at(hd, deviation, tau, t0)
+end
 
 """
     powerlaw_psd(h, f; quantity=:Sy, f_carrier=nothing) -> Vector{Float64}
@@ -231,7 +332,7 @@ Evaluate power-law model `h` as a one-sided spectrum at frequencies `f` in Hz.
 """
 function powerlaw_psd(h, f::AbstractVector{<:Real}; quantity::Symbol=:Sy, f_carrier=nothing)
     hd = _powerlaw_h(h)
-    Sy = [sum(h_alpha * Float64(fk)^alpha for (alpha, h_alpha) in hd) for fk in f]
+    Sy = [sum(h_alpha * _pow_int(Float64(fk), alpha) for (alpha, h_alpha) in hd) for fk in f]
     quantity === :Sy && return Sy
     Sx = Sy ./ (2π .* f) .^ 2
     quantity === :Sx && return Sx

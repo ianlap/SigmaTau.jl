@@ -77,60 +77,48 @@ function calculate_edf(method::Symbol, devs::Vector{Float64}, noises::Vector{Sym
     end
     edfs = Vector{Float64}(undef, length(devs))
     for k in eachindex(devs)
-        m, alpha, tau = m_values[k], _alpha_from_noise(noises[k]), taus[k]
-        edfs[k] = if method === :adev
-            _calc_edf_core(alpha, 2, m, m, m, N)
-        elseif method === :mdev
-            _calc_edf_core(alpha, 2, m, 1, m, N)
-        elseif method === :hdev
-            _calc_edf_core(alpha, 3, m, m, m, N)
-        elseif method === :mhdev
-            _calc_edf_core(alpha, 3, m, 1, m, N)
-        elseif method === :totdev
-            if m == 1
-                _calc_edf_core(alpha, 2, 1, 1, 1, N)
-            elseif alpha >= 1
-                _totvar_pm_edf(alpha, m, N)
-            else
-                b, c = _coeff_totvar(alpha)
-                b * (T / tau) - c
-            end
-        elseif method === :mtotdev
-            if m < 16 # below m=16 MTOTDEV reduces to MDEV (Howe & Peppler 2001)
-                _calc_edf_core(alpha, 2, m, 1, m, N)
-            else
-                b0, b1 = _coeff_htot(alpha - 2)
-                (T / tau) / (b0 + b1 * (tau / T))
-            end
-        elseif method === :htotdev
-            if m == 1
-                _calc_edf_core(alpha, 3, 1, 1, 1, N)
-            elseif alpha >= 1
-                _htot_pm_edf(alpha, m, N)
-            else
-                b0, b1 = _coeff_htot(alpha)
-                (T / tau) / (b0 + b1 * (tau / T))
-            end
-        elseif method === :mhtotdev
-            if m == 1
-                _calc_edf_core(alpha, 3, 1, 1, 1, N)
-            else
-                b, c, d, e = _coeff_mhtot(alpha)
-                s = tau / T
-                v = b / s - c + d * s + e * s^3
-                alpha == 2 && m < 16 ? v * _MHTOT_WPM_EDF_SMALL[m - 1] : v
-            end
-        elseif method === :theo1
-            _theo1_edf(alpha, m, N)
-        elseif method === :theobr
-            _theobr_edf(alpha, m, N)
-        elseif method === :pdev
-            _pvar_edf(alpha, m, N)
-        else
-            NaN
-        end
+        edfs[k] = _calc_edf_at(method, _alpha_from_noise(noises[k]), m_values[k], taus[k], N, T)
     end
     return edfs
+end
+
+function _calc_edf_at(method::Symbol, alpha::Int, m::Int, tau::Float64, N::Int, T::Float64)
+    if method === :adev
+        return _calc_edf_core(alpha, 2, m, m, m, N)
+    elseif method === :mdev
+        return _calc_edf_core(alpha, 2, m, 1, m, N)
+    elseif method === :hdev
+        return _calc_edf_core(alpha, 3, m, m, m, N)
+    elseif method === :mhdev
+        return _calc_edf_core(alpha, 3, m, 1, m, N)
+    elseif method === :totdev
+        m == 1 && return _calc_edf_core(alpha, 2, 1, 1, 1, N)
+        alpha >= 1 && return _totvar_pm_edf(alpha, m, N)
+        b, c = _coeff_totvar(alpha)
+        return b * (T / tau) - c
+    elseif method === :mtotdev
+        m < 16 && return _calc_edf_core(alpha, 2, m, 1, m, N) # below m=16 MTOTDEV reduces to MDEV (Howe & Peppler 2001)
+        b0, b1 = _coeff_htot(alpha - 2)
+        return (T / tau) / (b0 + b1 * (tau / T))
+    elseif method === :htotdev
+        m == 1 && return _calc_edf_core(alpha, 3, 1, 1, 1, N)
+        alpha >= 1 && return _htot_pm_edf(alpha, m, N)
+        b0, b1 = _coeff_htot(alpha)
+        return (T / tau) / (b0 + b1 * (tau / T))
+    elseif method === :mhtotdev
+        m == 1 && return _calc_edf_core(alpha, 3, 1, 1, 1, N)
+        b, c, d, e = _coeff_mhtot(alpha)
+        s = tau / T
+        v = b / s - c + d * s + e * s^3
+        return alpha == 2 && m < 16 ? v * _MHTOT_WPM_EDF_SMALL[m - 1] : v
+    elseif method === :theo1
+        return _theo1_edf(alpha, m, N)
+    elseif method === :theobr
+        return _theobr_edf(alpha, m, N)
+    elseif method === :pdev
+        return _pvar_edf(alpha, m, N)
+    end
+    return NaN
 end
 
 function _calc_edf_core(alpha::Int, d::Int, m::Int, F::Int, S::Int, N::Int)
@@ -174,11 +162,11 @@ end
 
 function _gr_inv_edf(alpha::Int, d::Int, J::Int, M::Int, S::Float64, F::Float64)
     sz0 = _compute_sz(0.0, F, alpha, d)
-    return _gr_basic_sum(alpha, d, J, M, S, F) / (sz0 * sz0 * M)
+    return _gr_basic_sum(alpha, d, J, M, S, F, sz0) / (sz0 * sz0 * M)
 end
 
-function _gr_basic_sum(alpha::Int, d::Int, J::Int, M::Int, S::Float64, F::Float64)
-    sz0 = _compute_sz(0.0, F, alpha, d)
+function _gr_basic_sum(alpha::Int, d::Int, J::Int, M::Int, S::Float64, F::Float64,
+                       sz0::Float64=_compute_sz(0.0, F, alpha, d))
     bsum, inv_M = sz0 * sz0, 1.0 / M
     for j in 1:(J - 1)
         szj = _compute_sz(j / S, F, alpha, d)
@@ -382,8 +370,9 @@ function confidence_intervals(devs::Vector{Float64}, edfs::Vector{Float64}, conf
     for k in eachindex(devs)
         d, ν = devs[k], edfs[k]
         isfinite(d) && isfinite(ν) && ν > 0 || continue
-        lo[k] = d * sqrt(ν / quantile(Chisq(ν), 1 - a))
-        hi[k] = d * sqrt(ν / quantile(Chisq(ν), a))
+        dist = Chisq(ν)
+        lo[k] = d * sqrt(ν / quantile(dist, 1 - a))
+        hi[k] = d * sqrt(ν / quantile(dist, a))
     end
     return lo, hi
 end
