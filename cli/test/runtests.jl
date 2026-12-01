@@ -24,7 +24,8 @@ const X = cumsum(sinpi.((1:256) ./ 7.3)) ./ 1e9
 
 struct BrokenPipeIO <: IO end
 Base.write(::BrokenPipeIO, ::UInt8) = throw(Base.IOError("write: broken pipe (EPIPE)", Base.UV_EPIPE))
-Base.unsafe_write(::BrokenPipeIO, ::Ptr{UInt8}, ::UInt) = throw(Base.IOError("write: broken pipe (EPIPE)", Base.UV_EPIPE))
+Base.unsafe_write(::BrokenPipeIO, ::Ptr{UInt8}, ::UInt) =
+    throw(Base.IOError("write: broken pipe (EPIPE)", Base.UV_EPIPE))
 
 function write_table(path, x; tau0=1.0)
     open(path, "w") do io
@@ -36,22 +37,52 @@ function write_table(path, x; tau0=1.0)
 end
 
 csv_rows(s) = [split(l, ',') for l in split(strip(s), '\n')[2:end]]
+csv_col(rows::AbstractVector, k::Int) = parse.(Float64, getindex.(rows, k))
+csv_col(s::AbstractString, k::Int) = csv_col(csv_rows(s), k)
+json_float(s::AbstractString, pat::Regex) = parse(Float64, match(pat, s)[1])
 
 # Each shell loads its completion script and prints, one line per command
 # line (current word last), the words it offers. zsh completes only at a
 # terminal, so its completion builtins are stubbed.
 quoted(w) = join(repr.(w), ' ')
 const SHELL_DRIVERS = Dict(
-    "bash" => (`bash`, (s, q) -> "source $s\n" * join(("COMP_WORDS=($(quoted(w))); COMP_CWORD=$(length(w) - 1); COMPREPLY=(); _sigmatau; echo \"\${COMPREPLY[*]}\"" for w in q), "\n")),
-    "zsh" => (`zsh`, (s, q) -> """
+    "bash" => (
+        `bash`,
+        (s, q) -> "source $s\n" * join(
+            ("COMP_WORDS=($(quoted(w))); COMP_CWORD=$(length(w) - 1); " *
+             "COMPREPLY=(); _sigmatau; echo \"\${COMPREPLY[*]}\"" for w in q),
+            "\n",
+        ),
+    ),
+    "zsh" => (
+        `zsh`,
+        (s, q) -> """
         _arguments() { if (( CURRENT == 2 )); then state=cmd; else state=args; shift words; (( CURRENT-- )); fi }
         _values() { [[ \$1 == -s ]] && shift 2; shift; print -rn -- "\$* " }
         compadd() { print -rn -- "\${(P)2} " }
         _files() { print -rn -- "FILES " }
         words=(sigmatau ''); CURRENT=2; source $s >/dev/null
-        """ * join(("words=($(quoted(w))); CURRENT=$(length(w)); PREFIX=$(repr(w[end])); _sigmatau; print" for w in q), "\n")),
-    "fish" => (`fish`, (s, q) -> "source $s\n" * join(("echo (complete -C $(repr(join(w, ' '))) | string replace -r '\\t.*' '')" for w in q), "\n")),
-    "powershell" => (`pwsh -NoProfile`, (s, q) -> ". $s\n" * join(("\$q = '$(join(w, ' '))'; (TabExpansion2 -inputScript \$q -cursorColumn \$q.Length).CompletionMatches.CompletionText -join ' '" for w in q), "\n")),
+        """ * join(
+            ("words=($(quoted(w))); CURRENT=$(length(w)); " *
+             "PREFIX=$(repr(w[end])); _sigmatau; print" for w in q),
+            "\n",
+        ),
+    ),
+    "fish" => (
+        `fish`,
+        (s, q) -> "source $s\n" * join(
+            ("echo (complete -C $(repr(join(w, ' '))) | string replace -r '\\t.*' '')" for w in q),
+            "\n",
+        ),
+    ),
+    "powershell" => (
+        `pwsh -NoProfile`,
+        (s, q) -> ". $s\n" * join(
+            ("\$q = '$(join(w, ' '))'; (TabExpansion2 -inputScript \$q " *
+             "-cursorColumn \$q.Length).CompletionMatches.CompletionText -join ' '" for w in q),
+            "\n",
+        ),
+    ),
 )
 
 function shell_completions(sh, queries)
@@ -63,7 +94,8 @@ function shell_completions(sh, queries)
         write(drv, driver(script, queries))
         # A `sigmatau` on the PATH for PowerShell to find, run in a folder with no files to offer.
         stub = joinpath(mkdir(joinpath(dir, "bin")), "sigmatau")
-        write(stub, "#!/bin/sh\n"); chmod(stub, 0o755)
+        write(stub, "#!/bin/sh\n")
+        chmod(stub, 0o755)
         cmd = addenv(`$exe $drv`, "PATH" => dirname(stub) * ":" * ENV["PATH"])
         out = cd(() -> read(cmd, String), mkdir(joinpath(dir, "empty")))
         return [Set(split(l)) for l in split(chomp(out), '\n')]
@@ -93,7 +125,8 @@ end
         @test run_cli("help", c).out == r.out
     end
     @test occursin("--devs", run_cli("analyze", "--help").out)
-    @test occursin("-o, --out PATH", run_cli("analyze", "--help").out) && occursin("-q, --quiet", run_cli("analyze", "--help").out)
+    @test occursin("-o, --out PATH", run_cli("analyze", "--help").out) &&
+          occursin("-q, --quiet", run_cli("analyze", "--help").out)
     @test !occursin("--devs", run_cli("spectrum", "--help").out)
     @test occursin("--window", run_cli("dynamic", "--help").out)
     # A signature is set apart from its description, and σ keeps its case.
@@ -136,7 +169,8 @@ end
     @test !occursin("did you mean", run_cli("analyze", "--synth", "64", "--oxx").err)
     @test occursin("unknown option --windw\n", run_cli("check", "--synth", "64", "--windw", "9").err)
     r = run_cli("help", "analize")
-    @test r.code == 1 && occursin("no help for \"analize\"; commands: ", r.err) && endswith(r.err, "; did you mean analyze?\n")
+    @test r.code == 1 && occursin("no help for \"analize\"; commands: ", r.err) &&
+          endswith(r.err, "; did you mean analyze?\n")
     r = run_cli("check", "--synth", "64", "--devs", "adev")
     @test r.code == 1
     @test occursin("does not apply", r.err)
@@ -164,10 +198,12 @@ end
     queries = [["sigmatau", ""], ["sigmatau", "completion", ""]]
     want = [Set(SigmaTauCLI.subcommands()), Set(SigmaTauCLI.SHELLS)]
     for c in SigmaTauCLI.COMMANDS
-        push!(queries, ["sigmatau", c, "--"]); push!(want, Set(SigmaTauCLI.cmd_options(c)))
+        push!(queries, ["sigmatau", c, "--"])
+        push!(want, Set(SigmaTauCLI.cmd_options(c)))
     end
     for op in SigmaTauCLI.valued_options()
-        push!(queries, ["sigmatau", op.cmds[1], op.long, ""]); push!(want, Set(SigmaTauCLI.completion_values(op)))
+        push!(queries, ["sigmatau", op.cmds[1], op.long, ""])
+        push!(want, Set(SigmaTauCLI.completion_values(op)))
     end
     shells = filter(sh -> Sys.which(SHELL_DRIVERS[sh][1].exec[1]) !== nothing, SigmaTauCLI.SHELLS)
     haskey(ENV, "GITHUB_ACTIONS") && @test length(shells) == length(SigmaTauCLI.SHELLS)
@@ -202,24 +238,24 @@ mktempdir() do dir
         pd = PhaseData(X, 1.0)
         ref = adev(pd, tau_values(Octave, length(X), :adev))
         rows = csv_rows(run_cli("analyze", pf, "--tau0", "1", "--devs", "adev").out)
-        @test parse.(Float64, getindex.(rows, 4)) == ref.tau
-        @test parse.(Float64, getindex.(rows, 5)) == ref.dev
-        @test parse.(Float64, getindex.(rows, 6)) == [c.lo for c in ref.ci]
+        @test csv_col(rows, 4) == ref.tau
+        @test csv_col(rows, 5) == ref.dev
+        @test csv_col(rows, 6) == [c.lo for c in ref.ci]
         @test getindex.(rows, 10) == String.(ref.noise_type)
         ref = totdev(pd, [1, 3, 9]; correct_bias=false)
         rows = csv_rows(run_cli("analyze", pf, "--devs", "totdev", "--m", "9,1,3", "--bias", "none").out)
-        @test parse.(Float64, getindex.(rows, 5)) == ref.dev
+        @test csv_col(rows, 5) == ref.dev
         for mode in (:published, :stable32)
             ref = htotdev(pd, [3, 9]; correct_bias=mode)
             rows = csv_rows(run_cli("analyze", pf, "--devs", "htotdev", "--m", "3,9", "--bias", String(mode)).out)
-            @test parse.(Float64, getindex.(rows, 5)) == ref.dev
+            @test csv_col(rows, 5) == ref.dev
         end
         @test run_cli("analyze", pf, "--bias", "sp1065").code == 1
         for (word, noise) in (("FFM", :FFM), ("fit", powerlaw_fit(pd)))
             ref = mtotdev(pd, [3, 9]; noise=noise)
             rows = csv_rows(run_cli("analyze", pf, "--devs", "mtotdev", "--m", "3,9", "--noise", word).out)
-            @test parse.(Float64, getindex.(rows, 5)) == ref.dev
-            @test parse.(Float64, getindex.(rows, 8)) == ref.edf
+            @test csv_col(rows, 5) == ref.dev
+            @test csv_col(rows, 8) == ref.edf
         end
         @test run_cli("analyze", pf, "--noise", "pink").code == 1
         # An older name reads as the new one.
@@ -235,18 +271,19 @@ mktempdir() do dir
         # Every frequency sample is used, as in the library's FrequencyData methods.
         r = run_cli("analyze", ff, "--freq", "--tau0", "1", "--devs", "adev", "--m", "1,2,4")
         ref = adev(FrequencyData(diff(X), 1.0), [1, 2, 4]; ci=false)
-        @test parse.(Float64, getindex.(csv_rows(r.out), 5)) ≈ ref.dev rtol=1e-12
+        @test csv_col(r.out, 5) ≈ ref.dev rtol=1e-12
         # --dead-time is the dead_time keyword of adev.
         dead = ("--freq", "--tau0", "1", "--devs", "adev", "--m", "1,2,4", "--dead-time", "3")
         r = run_cli("analyze", ff, dead..., "--noise", "FFM")
         ref = adev(FrequencyData(diff(X), 1.0), [1, 2, 4]; dead_time=3, noise=:FFM)
-        @test parse.(Float64, getindex.(csv_rows(r.out), 5)) ≈ ref.dev rtol=1e-12
-        @test parse.(Float64, getindex.(csv_rows(r.out), 7)) ≈ [c.hi for c in ref.ci] rtol=1e-12
+        @test csv_col(r.out, 5) ≈ ref.dev rtol=1e-12
+        @test csv_col(r.out, 7) ≈ [c.hi for c in ref.ci] rtol=1e-12
         @test occursin("\"dead_time\":3", run_cli("analyze", ff, dead..., "--noise", "FFM", "--format", "json").out)
         @test run_cli("analyze", ff, dead...).code == 1                                   # noise not stated
         @test run_cli("analyze", ff, dead[1:end-2]..., "--dead-time", "-1", "--noise", "FFM").code == 1
-        @test run_cli("analyze", ff, "--freq", "--tau0", "1", "--dead-time", "3", "--noise", "FFM").code == 1    # not adev alone
-        @test run_cli("analyze", ff, dead[1:1]..., dead[4:end]..., "--noise", "FFM").code == 1                    # no --tau0
+        # not adev alone / no --tau0
+        @test run_cli("analyze", ff, "--freq", "--tau0", "1", "--dead-time", "3", "--noise", "FFM").code == 1
+        @test run_cli("analyze", ff, dead[1:1]..., dead[4:end]..., "--noise", "FFM").code == 1
         @test run_cli("analyze", pf, dead[2:end]..., "--noise", "FFM").code == 1          # phase record
     end
 
@@ -267,7 +304,9 @@ mktempdir() do dir
         @test occursin("\"spectrum\":{\"nperseg\":64", r.out)
         @test occursin("\"series\":{\"t\":[", r.out)
         # thinned by stretch: an outlier and a gap between strided samples stay
-        x = zeros(1000); x[437] = 1.0; x[800] = NaN
+        x = zeros(1000)
+        x[437] = 1.0
+        x[800] = NaN
         idx = SigmaTauCLI.series_index(x, 30)
         @test 437 in idx && 800 in idx && issorted(idx) && length(idx) <= 30
         @test idx[1] == 1 && idx[end] == 1000
@@ -286,13 +325,15 @@ mktempdir() do dir
         r = run_cli("analyze", ff, "--format=json", "--devs", "mhdev", "--fit")
         @test r.code == 0 && occursin("\"curves\":[{\"deviation\":\"mhdev\"", r.out)
         @test occursin("\"clock_model\":null}", r.out)
-        r = run_cli("analyze", "--synth", "4096", "--format=json", "--devs", "mhdev", "--component", "WFM::64", "--component", "-2:256:")
+        r = run_cli("analyze", "--synth", "4096", "--format=json", "--devs", "mhdev",
+                    "--component", "WFM::64", "--component", "-2:256:")
         @test r.code == 0
         @test occursin("\"alphas\":[0,-2],\"h\":[", r.out) && occursin("\"mode\":\"components\"", r.out)
         @test occursin("\"components\":[{\"alpha\":0,", r.out) && occursin("\"residual\":{\"tau\":[", r.out)
         @test occursin("\"clock_model\":{\"R\":0.0,\"q1\":", r.out) && occursin("\"q2\":", r.out)
         @test occursin("\"error\":", run_cli("analyze", pf, "--format=json", "--component", "WFM:1e9:").out)
-        @test occursin("\"components\":[{\"alpha\":-1,", run_cli("analyze", pf, "--format=json", "--component", "FLFM::").out)
+        @test occursin("\"components\":[{\"alpha\":-1,",
+                       run_cli("analyze", pf, "--format=json", "--component", "FLFM::").out)
         @test run_cli("analyze", pf, "--format=json", "--component", "PINK:1:2").code == 1
         r = run_cli("analyze", pf, "--format=json", "--devs", "adev,tdev,mtie", "--mask", "G8262_opt1")
         @test r.code == 0 && occursin("\"masks\":[{\"name\":\"G8262_opt1\"", r.out)
@@ -302,7 +343,8 @@ mktempdir() do dir
         @test count("\"title\":", run_cli("analyze", pf, "--format=json", "--mask", "all").out) == 16
         # With CSV the verdict goes to stderr: X swings 4.7 ns, under the 25 ns of PRTC-B.
         r = run_cli("analyze", pf, "--devs", "adev,mtie", "--mask", "G8272_PRTC_B")
-        @test r.code == 0 && startswith(r.out, "source,quantity,deviation") && occursin(r"^sigmatau: MTIE passes, [\d.]+× under G8272_PRTC_B\n$", r.err)
+        @test r.code == 0 && startswith(r.out, "source,quantity,deviation") &&
+              occursin(r"^sigmatau: MTIE passes, [\d.]+× under G8272_PRTC_B\n$", r.err)
         @test occursin("--devs names neither", run_cli("analyze", pf, "--devs", "adev", "--mask", "G811").err)
         @test isempty(run_cli("analyze", pf, "--devs", "mtie", "--mask", "G8272_PRTC_B", "--quiet").err)
     end
@@ -365,7 +407,7 @@ mktempdir() do dir
         tim = fx("timelab.tim")
         a = csv_rows(run_cli("analyze", tim, "--devs", "adev", "--no-ci").out)
         b = adev(read_data(tim); ci=false)
-        @test parse.(Float64, getindex.(a, 5)) ≈ b.dev
+        @test csv_col(a, 5) ≈ b.dev
         @test parse(Float64, a[1][4]) == 0.1                     # τ₀ from the header
         @test occursin("frequency", run_cli("analyze", fx("counter_53230a_freq.csv"), "--tau0", "1",
                                             "--devs", "adev", "--no-ci", "--fill-gaps").out)
@@ -393,7 +435,8 @@ mktempdir() do dir
         t = run_cli("timescale", rx, "--column", "g01,ABCD00XXX,E02")
         @test t.code == 0 && t.out == run_cli("timescale", rx, "--column", "1,2,3").out
         @test getindex.(csv_rows(t.out), 1) == ["G01", "ABCD00XXX", "E02"]
-        @test getindex.(csv_rows(run_cli("hat", rx, "--column", "ABCD00XXX,E02", "--m", "1,2").out), 1) == repeat(["ABCD00XXX", "E02", "reference"]; inner=2)
+        @test getindex.(csv_rows(run_cli("hat", rx, "--column", "ABCD00XXX,E02", "--m", "1,2").out), 1) ==
+              repeat(["ABCD00XXX", "E02", "reference"]; inner=2)
         @test run_cli("cross", rx, "--column", "ABCD00XXX,E02", "--m", "1,2").code == 0
         @test run_cli("timescale", rx, "--column", "G01,G99").code == 1
         @test occursin("not to a timelab file", run_cli("check", tim, "--column", "alpha").err)
@@ -402,7 +445,7 @@ mktempdir() do dir
         write(semi, "time;phase (ns)\n" * join(string.(0:63, ";", X[1:64] .* 1e9), "\n"))
         d = csv_rows(run_cli("analyze", semi, "--input-format", "table", "--delim", ";",
                              "--devs", "adev", "--no-ci").out)
-        @test parse.(Float64, getindex.(d, 5)) ≈ adev(PhaseData(X[1:64], 1.0); ci=false).dev rtol=1e-9
+        @test csv_col(d, 5) ≈ adev(PhaseData(X[1:64], 1.0); ci=false).dev rtol=1e-9
         # The filled second of the GPSDO log stays out of the drift fit.
         o = SigmaTauCLI.Options()
         o.input, o.fillgaps = fx("gpsdo.csv"), true
@@ -417,7 +460,7 @@ mktempdir() do dir
         @test r.code == 0
         rows = csv_rows(r.out)
         lib = cross_adev(PhaseData(X, 1.0), PhaseData(X2, 1.0), [1, 2, 4])
-        @test parse.(Float64, getindex.(rows, 2)) ≈ lib.covar
+        @test csv_col(rows, 2) ≈ lib.covar
         @test occursin("\"cross_spectrum\"", run_cli("cross", pf, "--with", f2, "--format", "json").out)
         # --remove-drift reports the first channel's fit, not the second's.
         j = run_cli("cross", pf, "--with", f2, "--remove-drift", "linear", "--format", "json").out
@@ -430,17 +473,21 @@ mktempdir() do dir
         both = joinpath(dir, "both.csv")
         write(both, join(string.(0:255, ",", X, ",", X2), "\n"))
         rows2 = csv_rows(run_cli("cross", both, "--column", "2,3", "--m", "1,2,4").out)
-        @test parse.(Float64, getindex.(rows2, 2)) ≈ lib.covar
+        @test csv_col(rows2, 2) ≈ lib.covar
         @test occursin("\"value_cols\":[2,3]", run_cli("cross", both, "--column", "2,3", "--format", "json").out)
         # With --fill-gaps each channel's record says what was filled in it.
         holes = joinpath(dir, "holes.csv")
-        write(holes, join((string(i - 1, ",", i in 40:42 ? "NaN" : X[i], ",", i == 90 ? "NaN" : X2[i]) for i in 1:256), "\n"))
+        write(
+            holes,
+            join((string(i - 1, ",", i in 40:42 ? "NaN" : X[i], ",", i == 90 ? "NaN" : X2[i]) for i in 1:256), "\n"),
+        )
         h = run_cli("cross", holes, "--column", "2,3", "--fill-gaps", "--format", "json").out
         filled(key) = parse(Int, match(Regex("\"" * key * "\":\\{[^}]*\"filled\":(\\d+)"), h)[1])
         @test (filled("record"), filled("record_b")) == (3, 1)
         named = joinpath(dir, "named.csv")
         write(named, "t,a,b\n" * join(string.(0:255, ",", X, ",", X2), "\n"))
-        @test run_cli("cross", named, "--column", "a,b", "--m", "1,2,4").out == run_cli("cross", both, "--column", "2,3", "--m", "1,2,4").out
+        @test run_cli("cross", named, "--column", "a,b", "--m", "1,2,4").out ==
+              run_cli("cross", both, "--column", "2,3", "--m", "1,2,4").out
         @test run_cli("cross", both, "--column", "2,3,3").code == 1
         @test run_cli("cross", both, "--column", "2,3", "--with", f2).code == 1
     end
@@ -454,7 +501,7 @@ mktempdir() do dir
         end
         a = csv_rows(run_cli("analyze", rf, "--reference-column", "3", "--devs", "adev", "--no-ci").out)
         b = csv_rows(run_cli("analyze", pf, "--devs", "adev", "--no-ci").out)
-        @test isapprox(parse.(Float64, getindex.(a, 5)), parse.(Float64, getindex.(b, 5)); rtol=1e-6)
+        @test isapprox(csv_col(a, 5), csv_col(b, 5); rtol=1e-6)
         @test run_cli("analyze", rf, "--reference-column", "9").code == 2
         @test run_cli("analyze", rf, "--reference-column", "2").code == 1
     end
@@ -471,7 +518,7 @@ mktempdir() do dir
         end
         rows = csv_rows(run_cli("timescale", tf, "--column", "2,3,4").out)
         @test getindex.(rows, 1) == ["column 2", "column 3", "column 4"]
-        w = parse.(Float64, getindex.(rows, 3))
+        w = csv_col(rows, 3)
         @test sum(w) ≈ 1 && w[3] < w[1] / 2
         # A reading that --fill-gaps puts in is no reading: the clock that
         # joins at sample 1001 has no part in the scale before it.
@@ -489,10 +536,11 @@ mktempdir() do dir
         @test occursin("\"algorithm\":\"ewfa\"", r.out) && occursin("\"weight\":[0.3333333333333333,", r.out)
         @test occursin("\"adev\":{\"tau\":[1.0,", r.out) && occursin("\"series\":{\"t\":[0.0,", r.out)
         # adev.readings: each clock as read, which the scale compares with.
-        @test parse(Float64, match(r"\"readings\":\[\[([^,]+),", r.out)[1]) ≈ adev(cc[1], [1]; ci=false).dev[1]
+        @test json_float(r.out, r"\"readings\":\[\[([^,]+),") ≈ adev(cc[1], [1]; ci=false).dev[1]
         r = run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "at2", "--format=json", "--series", "0")
         @test r.code == 0 && occursin("\"algorithm\":\"at2\"", r.out)
-        r = run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "at2", "--steps", "real", "--format=json", "--series", "0")
+        r = run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "at2",
+                    "--steps", "real", "--format=json", "--series", "0")
         @test r.code == 0 && occursin("\"steps\":\"real\"", r.out)
         for alg in ("at1", "greenhall", "stein")
             @test run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", alg, "--steps", "best").code == 1
@@ -501,21 +549,26 @@ mktempdir() do dir
             @test run_cli("timescale", tf, "--column", "2,3,4", "--wmax", w).code == 1
         end
         # The Kalman scales fit a model per clock; --pivot picks the clock they read at.
-        r = run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "greenhall", "--pivot", "2", "--format=json", "--series", "0")
+        r = run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "greenhall",
+                    "--pivot", "2", "--format=json", "--series", "0")
         @test r.code == 0 && occursin("\"algorithm\":\"greenhall\"", r.out) && occursin("\"pivot\":2", r.out)
-        @test run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "jones_tryon", "--format=json", "--series", "0").code == 0
-        r = run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "stein", "--wmax", "0.5", "--format=json", "--series", "0")
+        @test run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "jones_tryon",
+                      "--format=json", "--series", "0").code == 0
+        r = run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "stein",
+                    "--wmax", "0.5", "--format=json", "--series", "0")
         @test r.code == 0 && occursin("\"algorithm\":\"stein\"", r.out)
         @test run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "greenhall", "--pivot", "4").code != 0
         # --flicker fits flicker states per clock; these clocks have no flicker, so none.
-        r = run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "greenhall", "--flicker", "--format=json", "--series", "0")
+        r = run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "greenhall",
+                    "--flicker", "--format=json", "--series", "0")
         @test r.code == 0 && occursin("\"flicker\":{\"fm\":[0,0,0],\"pm\":[0,0,0]}", r.out)
         @test run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "stein", "--flicker").code != 0
         @test run_cli("timescale", tf, "--column", "2,3", "--algorithm", "greenhall").code != 0
         @test run_cli("timescale", "--synth", "2048", "--format=json").code == 0
         # --clocks sets how many clocks are simulated (four by default).
         r = run_cli("timescale", "--synth", "2048", "--clocks", "6", "--format=json", "--series", "0")
-        @test r.code == 0 && occursin("\"clocks\":[\"clock 1\",\"clock 2\",\"clock 3\",\"clock 4\",\"clock 5\",\"clock 6\"]", r.out)
+        @test r.code == 0 &&
+              occursin("\"clocks\":[\"clock 1\",\"clock 2\",\"clock 3\",\"clock 4\",\"clock 5\",\"clock 6\"]", r.out)
         @test length(csv_rows(run_cli("timescale", "--synth", "2048").out)) == 4
         # A Kalman scale on simulated clocks takes the models they were made
         # from. With --fitted-models it fits them as for a file, and names on
@@ -523,15 +576,20 @@ mktempdir() do dir
         # clock 2 here).
         stein = ("timescale", "--synth", "200", "--algorithm", "stein", "--format=json", "--series", "0")
         r = run_cli(stein...)
-        @test r.code == 0 && occursin("\"fitted\":false,\"models\":[{\"R\":0.0,\"q1\":1.0e-24,", r.out) && isempty(r.err)
+        @test r.code == 0 &&
+              occursin("\"fitted\":false,\"models\":[{\"R\":0.0,\"q1\":1.0e-24,", r.out) &&
+              isempty(r.err)
         r = run_cli(stein..., "--fitted-models")
-        @test r.code == 0 && occursin("\"fitted\":true,\"models\":[{\"R\":", r.out) && occursin("no white FM in clock 2", r.err)
+        @test r.code == 0 &&
+              occursin("\"fitted\":true,\"models\":[{\"R\":", r.out) &&
+              occursin("no white FM in clock 2", r.err)
         @test isempty(run_cli(stein..., "--fitted-models", "--quiet").err)
         # The fit belongs to simulated clocks under a Kalman scale, and --flicker to the fit.
         @test run_cli("timescale", "--synth", "200", "--fitted-models").code == 1
         @test run_cli("timescale", tf, "--column", "2,3,4", "--algorithm", "stein", "--fitted-models").code == 1
         @test run_cli("timescale", "--synth", "200", "--algorithm", "greenhall", "--flicker").code == 1
-        @test run_cli("timescale", "--synth", "2048", "--algorithm", "greenhall", "--flicker", "--fitted-models").code == 0
+        @test run_cli("timescale", "--synth", "2048", "--algorithm", "greenhall",
+                      "--flicker", "--fitted-models").code == 0
         @test !occursin("\"models\"", run_cli("timescale", "--synth", "200", "--format=json").out)
         @test run_cli("timescale", tf).code == 1                       # no --column
         @test run_cli("timescale", tf, "--column", "2,2").code == 1
@@ -550,7 +608,8 @@ mktempdir() do dir
             @test r.code == 0 && occursin("\"tau0\":432000.0,\"n\":64,", r.out)
         end
         # A column by number or by its name, alone or in a list.
-        @test run_cli("timescale", nf, "--column", "a (ns),b (ns),c (ns)").out == run_cli("timescale", nf, "--column", "2,3,4").out
+        @test run_cli("timescale", nf, "--column", "a (ns),b (ns),c (ns)").out ==
+              run_cli("timescale", nf, "--column", "2,3,4").out
         @test run_cli("analyze", nf, "--column", "b (ns)").out == run_cli("analyze", nf, "--column", "3").out
         # In the units the names give, as the rows read in seconds; a time or
         # reference column belongs to plain columns, which --header asks for.
@@ -560,36 +619,46 @@ mktempdir() do dir
             return parse.(Float64, filter(!isempty, getindex.(csv_rows(out), k)))
         end
         plain = ("--header", "1", "--scaling", "1e-9")
-        @test dev("analyze", nf, "--column", "3", "--devs", "adev") ≈ dev("analyze", nf, "--column", "3", plain..., "--devs", "adev") ≈
+        @test dev("analyze", nf, "--column", "3", "--devs", "adev") ≈
+              dev("analyze", nf, "--column", "3", plain..., "--devs", "adev") ≈
               dev("analyze", nf, "--column", "3", "--time-column", "1", plain..., "--devs", "adev")
         @test dev("cross", nf, "--column", "b (ns),c (ns)") ≈ dev("cross", nf, "--column", "3,4", plain...)
-        @test dev("hat", nf, "--column", "2,3,4", "--devs", "adev") ≈ dev("hat", nf, "--column", "2,3,4", "--time-column", "1", plain..., "--devs", "adev")
+        @test dev("hat", nf, "--column", "2,3,4", "--devs", "adev") ≈
+              dev("hat", nf, "--column", "2,3,4", "--time-column", "1", plain..., "--devs", "adev")
         for opt in ("--time-column", "--reference-column")
             @test occursin(opt * " applies to plain columns", run_cli("analyze", nf, "--column", "3", opt, "1").err)
         end
         @test run_cli("timescale", nf, "--column", "2,3,4", "--time-column", "1").code == 1
-        r = run_cli("analyze", nf, "--column", "3", "--reference-column", "a (ns)", plain..., "--devs", "adev", "--m", "1")
-        @test r.code == 0 && r.out == run_cli("analyze", nf, "--column", "3", "--reference-column", "2", plain..., "--devs", "adev", "--m", "1").out
+        r = run_cli("analyze", nf, "--column", "3", "--reference-column", "a (ns)",
+                    plain..., "--devs", "adev", "--m", "1")
+        @test r.code == 0 &&
+              r.out == run_cli("analyze", nf, "--column", "3", "--reference-column", "2",
+                               plain..., "--devs", "adev", "--m", "1").out
         @test occursin("--reference-column z: no column of that name; the columns are 1 MJD, 2 a (ns)",
                        run_cli("analyze", nf, "--column", "3", "--reference-column", "z", plain...).err)
         @test occursin("reads one clock", run_cli("analyze", nf, "--column", "2,3").err)
         @test occursin("unknown option --value-col; it is now --column", run_cli("analyze", nf, "--value-col", "2").err)
-        @test occursin("unknown option --time-col; it is now --time-column", run_cli("analyze", nf, "--time-col", "1").err)
+        @test occursin("unknown option --time-col; it is now --time-column",
+                       run_cli("analyze", nf, "--time-col", "1").err)
         # The clocks of a table go by the names on its first line, and without
         # --column the columns are listed by number.
-        @test getindex.(csv_rows(run_cli("timescale", nf, "--column", "2,3,4").out), 1) == ["a (ns)", "b (ns)", "c (ns)"]
+        @test getindex.(csv_rows(run_cli("timescale", nf, "--column", "2,3,4").out), 1) ==
+              ["a (ns)", "b (ns)", "c (ns)"]
         @test getindex.(csv_rows(run_cli("hat", nf, "--column", "2,3,4", "--devs", "adev", "--m", "1").out), 1) ==
               ["a (ns)", "b (ns)", "c (ns)", "reference"]
         for cmd in ("timescale", "hat")
             r = run_cli(cmd, nf)
-            @test r.code == 1 && occursin("needs --column", r.err) && occursin("the columns of this file are 1 MJD, 2 a (ns), 3 b (ns), 4 c (ns)", r.err)
+            @test r.code == 1 && occursin("needs --column", r.err) &&
+                  occursin("the columns of this file are 1 MJD, 2 a (ns), 3 b (ns), 4 c (ns)", r.err)
         end
         # Errors name the command line's flags, not read_data's keyword.
         r = run_cli("analyze", nf)
         @test r.code == 2 && occursin("pass --column with one of MJD, a (ns)", r.err) && !occursin("column=", r.err)
         # A name picks no column of a file without names: refused, not ignored.
         r = run_cli("analyze", pf, "--column", "alpha")
-        @test r.code == 1 && occursin("--column alpha names a column, and this file has no column names; pick it by number, or give --input-format table", r.err)
+        @test r.code == 1 &&
+              occursin("--column alpha names a column, and this file has no column names; " *
+                       "pick it by number, or give --input-format table", r.err)
         r = run_cli("timescale", nf, "--column", "2,7")
         @test r.code == 2 && occursin("column 7 exceeds 4 columns", r.err)
     end
@@ -597,23 +666,29 @@ mktempdir() do dir
     @testset "hat" begin
         # Clocks A and B in columns 2 and 3, read against clock C; columns 4
         # to 6 hold the same three clocks as the pairs A−B, B−C and C−A.
-        x = [s .* noise_gen(PhaseData, 1024, 1.0; h=Dict(0 => 1e-24), rng=Random.Xoshiro(k)).x for (k, s) in enumerate((1, 2, 3))]
+        x = [
+            s .* noise_gen(PhaseData, 1024, 1.0; h=Dict(0 => 1e-24), rng=Random.Xoshiro(k)).x
+            for (k, s) in enumerate((1, 2, 3))
+        ]
         hf = joinpath(dir, "hat.csv")
         open(hf, "w") do io
             for k in 1:1024
-                println(io, k - 1, ",", join((x[1][k] - x[3][k], x[2][k] - x[3][k], x[1][k] - x[2][k], x[2][k] - x[3][k], x[3][k] - x[1][k]), ","))
+                vals = (x[1][k] - x[3][k], x[2][k] - x[3][k], x[1][k] - x[2][k], x[2][k] - x[3][k], x[3][k] - x[1][k])
+                println(io, k - 1, ",", join(vals, ","))
             end
         end
-        dev(rows) = parse.(Float64, getindex.(rows, 4))
+        dev(rows) = csv_col(rows, 4)
         rows = csv_rows(run_cli("hat", hf, "--column", "2,3", "--devs", "mdev", "--m", "1,4,16").out)
         @test getindex.(rows, 1) == repeat(["column 2", "column 3", "reference"]; inner=3)
         lib = ncornered_hat(ClockComparisons(hcat(x[1] .- x[3], x[2] .- x[3]), 1.0), [1, 4, 16]; deviation=:mdev)
         @test dev(rows) ≈ reduce(vcat, r.dev for r in lib) && parse(Float64, rows[1][7]) ≈ lib[1].edf[1]
-        @test dev(csv_rows(run_cli("hat", hf, "--column", "4,5,6", "--pairs", "--devs", "mdev", "--m", "1,4,16").out)) ≈ dev(rows)
+        @test dev(csv_rows(run_cli("hat", hf, "--column", "4,5,6", "--pairs",
+                                   "--devs", "mdev", "--m", "1,4,16").out)) ≈ dev(rows)
         # The Groslambert covariance of records that close is the hat on ADEV.
         adev_rows = csv_rows(run_cli("hat", hf, "--column", "2,3", "--m", "1,4,16").out)
         @test dev(csv_rows(run_cli("hat", hf, "--column", "2,3", "--m", "1,4,16", "--covariance").out)) ≈ dev(adev_rows)
-        r = run_cli("hat", hf, "--column", "4,5,6", "--pairs", "--klts", "--confidence", "0.95", "--m", "1,4", "--format=json")
+        r = run_cli("hat", hf, "--column", "4,5,6", "--pairs", "--klts",
+                    "--confidence", "0.95", "--m", "1,4", "--format=json")
         @test r.code == 0 && occursin("\"method\":\"groslambert\",\"interval\":\"klts\",\"layout\":\"pairs\"", r.out)
         @test occursin("\"clocks\":[\"A\",\"B\",\"C\"],\"pairs\":[[1,2],[1,3],[2,3]]", r.out)
         # Pairs that do not close: B−C far noisier than the other two leaves
@@ -626,7 +701,8 @@ mktempdir() do dir
         end
         rows = csv_rows(run_cli("hat", nf, "--column", "2,3,4", "--pairs", "--m", "1,4").out)
         @test all(isempty, getindex.(rows[1:2], 4)) && all(!isempty, getindex.(rows[3:6], 4))
-        @test occursin("\"points\":[{\"tau\":1.0,\"dev\":null,", run_cli("hat", nf, "--column", "2,3,4", "--pairs", "--m", "1,4", "--format=json").out)
+        @test occursin("\"points\":[{\"tau\":1.0,\"dev\":null,",
+                       run_cli("hat", nf, "--column", "2,3,4", "--pairs", "--m", "1,4", "--format=json").out)
         # Missing readings: the hat and the covariance leave their terms out, KLTS refuses.
         gf = joinpath(dir, "gapped.csv")
         write(gf, replace(read(hf, String), r"^100,[^,]*,"m => "100,NaN,"))
@@ -636,7 +712,8 @@ mktempdir() do dir
         end
         @test gapped("--klts").code == 3 && occursin("--fill-gaps", gapped("--klts").err)
         # Simulated clocks have a perfect reference, which is no clock.
-        @test unique(getindex.(csv_rows(run_cli("hat", "--synth", "512", "--m", "1").out), 1)) == ["clock 1", "clock 2", "clock 3", "clock 4"]
+        @test unique(getindex.(csv_rows(run_cli("hat", "--synth", "512", "--m", "1").out), 1)) ==
+              ["clock 1", "clock 2", "clock 3", "clock 4"]
         @test run_cli("hat", "--synth", "512", "--clocks", "2").code == 1
         @test run_cli("hat", hf, "--column", "2,3", "--no-reference").code == 1     # two clocks
         @test run_cli("hat", hf, "--column", "2,3", "--pairs").code == 1            # two of three pairs
@@ -658,14 +735,17 @@ mktempdir() do dir
         @test parse(Float64, rows[1][11]) ≈ drift_fit(FrequencyData(y, 60.0); method=:bisection).rate rtol=1e-6
         @test rows[1][4] == "bisection" && isempty(rows[1][12])
         r = run_cli("drift", ff, "--freq", "--method", "four_point", "--format", "json")
-        @test r.code == 0 && occursin("\"method\":\"four_point\"", r.out) && occursin("\"drift_per_day_err\":null", r.out)
+        @test r.code == 0 && occursin("\"method\":\"four_point\"", r.out) &&
+              occursin("\"drift_per_day_err\":null", r.out)
         @test run_cli("drift", ff, "--method", "bisection", "--drift-model", "log").code == 1
         r = run_cli("drift", ff, "--freq", "--drift-model", "log", "--format", "json", "--series", "50")
         @test r.code == 0 && occursin("\"model\":\"log\"", r.out) && occursin("\"fit\":[", r.out)
         @test run_cli("drift", ff, "--drift-model", "cubic").code == 1
-        xg = copy(X); xg[100] = NaN
+        xg = copy(X)
+        xg[100] = NaN
         r = run_cli("drift", write_table(joinpath(dir, "driftgap.csv"), xg), "--method", "four_point")
-        @test r.code == 3 && occursin("drift fit: --method four_point needs a record without gaps; fill them with --fill-gaps", r.err)
+        @test r.code == 3 &&
+              occursin("drift fit: --method four_point needs a record without gaps; fill them with --fill-gaps", r.err)
         # Four phase samples: three frequency steps fit a line but not a log.
         sf = write_table(joinpath(dir, "short.csv"), [0.0, 1.0, 3.0, 6.0] .* 1e-9)
         @test run_cli("drift", sf).code == 0
@@ -677,41 +757,48 @@ mktempdir() do dir
         hf = write_table(joinpath(dir, "free.csv"), p.x)
         q = holdover(p; train=512, tau=[16, 64, 256]).quantile
         ref = holdover(p; train=512, tau=[16, 64, 256], limit=sqrt(q[2] * q[3]))
-        rows = csv_rows(run_cli("holdover", hf, "--train", "512", "--times", "256,16,64", "--limit", string(ref.limit)).out)
-        @test parse.(Float64, getindex.(rows, 3)) == ref.tau && parse.(Float64, getindex.(rows, 4)) ≈ ref.rms
+        rows = csv_rows(run_cli("holdover", hf, "--train", "512", "--times", "256,16,64",
+                                "--limit", string(ref.limit)).out)
+        @test csv_col(rows, 3) == ref.tau && csv_col(rows, 4) ≈ ref.rms
         @test parse(Float64, rows[1][10]) ≈ ref.time_to_limit
         @test isempty(csv_rows(run_cli("holdover", hf).out)[1][9])                 # no limit: blank
-        r = run_cli("holdover", hf, "--train", "512", "--fit-drift", "--no-anchor", "--limit", "1", "--fit", "--format", "json")
+        r = run_cli("holdover", hf, "--train", "512", "--fit-drift", "--no-anchor",
+                    "--limit", "1", "--fit", "--format", "json")
         @test r.code == 0 && occursin("\"drift\":true,\"anchor\":false,\"confidence\":0.95", r.out)
         @test occursin("\"limit\":1.0,\"time_to_limit\":null,\"predicted\":{\"alphas\":[2,1,0,-1,-2]", r.out)
         # A stretch twice each holdover time, beside √6 TDEV at the same τ.
         g = holdover(p; grow=2, tau=[1, 16, 256])
         rows = csv_rows(run_cli("holdover", hf, "--grow", "2", "--times", "1,16,256").out)
-        @test parse.(Float64, getindex.(rows, 2)) == 2 .* g.tau && parse.(Float64, getindex.(rows, 4)) ≈ g.rms
+        @test csv_col(rows, 2) == 2 .* g.tau && csv_col(rows, 4) ≈ g.rms
         r = run_cli("holdover", hf, "--grow", "2", "--times", "1,16,256", "--fit", "--format", "json")
         @test occursin("\"train\":null,\"grow\":2,", r.out) && occursin("\"predicted\":{\"alphas\"", r.out)
-        @test parse.(Float64, split(match(r"\"reference\":\[([^\]]*)\]", r.out)[1], ',')) ≈ sqrt(6) .* tdev(p, [1, 16, 256]; ci=false).dev
+        @test parse.(Float64, split(match(r"\"reference\":\[([^\]]*)\]", r.out)[1], ',')) ≈
+              sqrt(6) .* tdev(p, [1, 16, 256]; ci=false).dev
         @test run_cli("holdover", hf, "--grow", "2", "--train", "512").code == 1
         @test run_cli("holdover", hf, "--grow", "2", "--fit-drift").code == 1
         # A Kalman filter as the predictor, its model learned on the first stretch alone, flicker kept.
         kmodel(x) = clock_model(powerlaw_fit(PhaseData(x[1:512], 1.0)); flicker=true, tau_max=length(x))
         k = holdover(p, kmodel(p.x); train=512, tau=[16, 64, 256])
         rows = csv_rows(run_cli("holdover", hf, "--train", "512", "--times", "16,64,256", "--kalman").out)
-        @test parse.(Float64, getindex.(rows, 4)) ≈ k.rms && parse.(Float64, getindex.(rows, 11)) ≈ k.claimed
+        @test csv_col(rows, 4) ≈ k.rms && csv_col(rows, 11) ≈ k.claimed
         r = run_cli("holdover", hf, "--train", "512", "--kalman", "--format", "json")
         @test r.code == 0 && occursin("\"claimed\":[", r.out) && occursin("\"model\":{\"R\":", r.out)
-        @test parse(Float64, match(r"\"fit_tau_max\":([^,}]*)", r.out)[1]) == maximum(powerlaw_fit(PhaseData(p.x[1:512], 1.0)).x)
+        @test json_float(r.out, r"\"fit_tau_max\":([^,}]*)") ==
+              maximum(powerlaw_fit(PhaseData(p.x[1:512], 1.0)).x)
         ff = noise_gen(PhaseData, 4096, 1.0; h=Dict(-1 => 3e-25), rng=Random.Xoshiro(7))
-        r = run_cli("holdover", write_table(joinpath(dir, "flicker.csv"), ff.x), "--train", "512", "--times", "1,16", "--kalman", "--format", "json")
-        @test parse.(Float64, split(match(r"\"claimed\":\[([^\]]*)\]", r.out)[1], ',')) ≈ holdover(ff, kmodel(ff.x); train=512, tau=[1, 16]).claimed
-        @test parse(Float64, match(r"\"flicker_fm\":([^,}]*)", r.out)[1]) > 1e-26
+        r = run_cli("holdover", write_table(joinpath(dir, "flicker.csv"), ff.x),
+                    "--train", "512", "--times", "1,16", "--kalman", "--format", "json")
+        @test parse.(Float64, split(match(r"\"claimed\":\[([^\]]*)\]", r.out)[1], ',')) ≈
+              holdover(ff, kmodel(ff.x); train=512, tau=[1, 16]).claimed
+        @test json_float(r.out, r"\"flicker_fm\":([^,}]*)") > 1e-26
         # The clock model needs a training stretch of 65 samples.
         fl = joinpath(dir, "flicker.csv")
         r = run_cli("holdover", fl, "--kalman", "--train", "64")
         @test r.code == 3 && occursin("65 samples or more; this one has 64", r.err)
         @test run_cli("holdover", fl, "--kalman", "--train", "65", "--times", "1,4").code == 0
         @test run_cli("holdover", fl, "--kalman", "--times", "1,4").code == 0   # a quarter of 4096
-        @test occursin("this one has 32", run_cli("holdover", write_table(joinpath(dir, "short.csv"), ff.x[1:128]), "--kalman").err)
+        @test occursin("this one has 32",
+                       run_cli("holdover", write_table(joinpath(dir, "short.csv"), ff.x[1:128]), "--kalman").err)
         @test run_cli("holdover", hf, "--kalman", "--no-anchor").code == 1
         @test run_cli("holdover", hf, "--kalman", "--grow", "2").code == 1
         @test run_cli("holdover", hf, "--train", "0.5").code == 3
@@ -727,13 +814,14 @@ mktempdir() do dir
         g = steering_gains(30.0, 1.0)
         s = steer(p, model, g)
         rows = csv_rows(run_cli("steer", sf, "--time-constant", "30", "--m", "1,16,256").out)
-        @test parse.(Float64, getindex.(rows, 3)) ≈ adev(PhaseData(p.x[2049:end], 1.0), [1, 16, 256]; ci=false).dev
-        @test parse.(Float64, getindex.(rows, 4)) ≈ adev(PhaseData(s.steered.x[2049:end], 1.0), [1, 16, 256]; ci=false).dev
-        @test parse.(Float64, getindex.(rows, 5)) ≈ steer(model, g; tau=[1.0, 16.0, 256.0], readings=true).adev
+        @test csv_col(rows, 3) ≈ adev(PhaseData(p.x[2049:end], 1.0), [1, 16, 256]; ci=false).dev
+        @test csv_col(rows, 4) ≈ adev(PhaseData(s.steered.x[2049:end], 1.0), [1, 16, 256]; ci=false).dev
+        @test csv_col(rows, 5) ≈ steer(model, g; tau=[1.0, 16.0, 256.0], readings=true).adev
         # Gains from a cost, a steer every fourth sample: no prediction at that interval.
-        r = run_cli("steer", sf, "--cost", "1:0:1e4", "--interval", "4", "--train", "1024", "--format", "json", "--series", "50")
+        r = run_cli("steer", sf, "--cost", "1:0:1e4", "--interval", "4",
+                    "--train", "1024", "--format", "json", "--series", "50")
         @test r.code == 0 && occursin("\"predicted\":{\"error\":", r.out) && occursin("\"correction\":[", r.out)
-        @test parse(Float64, match(r"\"gains\":\{\"phase\":([^,]*)", r.out)[1]) ≈ lqg_gains(4.0; phase=1, steer=1e4).phase
+        @test json_float(r.out, r"\"gains\":\{\"phase\":([^,]*)") ≈ lqg_gains(4.0; phase=1, steer=1e4).phase
         @test all(isempty, getindex.(csv_rows(run_cli("steer", sf, "--cost", "1:0:1e4", "--interval", "4").out), 5))
         r = run_cli("steer", sf, "--time-constant", "30", "--integral", "--fit-drift", "--format", "json")
         @test r.code == 0 && occursin("\"drift\":true", r.out) && !occursin("\"integral\":0,", r.out)
@@ -759,46 +847,52 @@ mktempdir() do dir
         r = run_cli("check", df, "--remove-drift", "quadratic", "--format", "json")
         @test r.code == 0
         @test occursin("\"remove_drift\":\"quadratic\"", r.out)
-        off = parse(Float64, match(r"\"removed_offset\":([^,}]+)", r.out)[1])
-        dr = parse(Float64, match(r"\"removed_drift_per_day\":([^,}]+)", r.out)[1])
+        off = json_float(r.out, r"\"removed_offset\":([^,}]+)")
+        dr = json_float(r.out, r"\"removed_drift_per_day\":([^,}]+)")
         @test isapprox(off, 3e-11 + 2 * 2e-12 * (length(X) - 1) / 2; rtol=0.02)
         @test isapprox(dr, 2 * 2e-12 * 86400; rtol=0.02)
         # Removing a parabola leaves HDEV, which ignores drift, nearly alone
         # and matches the library's quadratic detrend of the same record.
         q = csv_rows(run_cli("analyze", df, "--remove-drift", "quadratic", "--devs", "adev", "--no-ci").out)
         ref = adev(detrend(read_phase(df); method=:quadratic), [1, 2, 4, 8, 16, 32])
-        @test isapprox(parse.(Float64, getindex.(q, 5))[1:6], ref.dev; rtol=1e-6)
+        @test isapprox(csv_col(q, 5)[1:6], ref.dev; rtol=1e-6)
         r = run_cli("check", df, "--remove-drift", "linear", "--format", "json")
         @test occursin("\"removed_drift_per_day\":null", r.out)
         @test occursin("\"removed_offset\":null", run_cli("check", df, "--format", "json").out)
         @test run_cli("check", df, "--remove-drift", "cubic").code == 1
         # Gaps (NaN) are skipped by the fit, not spread through it.
-        xg = copy(X); xg[100] = NaN
+        xg = copy(X)
+        xg[100] = NaN
         gf = write_table(joinpath(dir, "gap.csv"), xg .+ 3e-11 .* t)
         r = run_cli("check", gf, "--remove-drift", "linear", "--format", "json")
         @test r.code == 0
-        @test isapprox(parse(Float64, match(r"\"removed_offset\":([^,}]+)", r.out)[1]), 3e-11; rtol=0.1)
+        @test isapprox(json_float(r.out, r"\"removed_offset\":([^,}]+)"), 3e-11; rtol=0.1)
         # With --fill-gaps, the slots put back by the gap filler stay out of
         # the fit: it equals a least-squares fit over the measured rows only.
         tg = setdiff(0:length(X)-1, 120:179)
         xr = X[tg .+ 1] .+ 2e-12 .* tg .^ 2
         hf = joinpath(dir, "holes.csv")
         open(hf, "w") do io
-            for (ti, v) in zip(tg, xr); println(io, ti, ",", v); end
+            for (ti, v) in zip(tg, xr)
+                println(io, ti, ",", v)
+            end
         end
         r = run_cli("check", hf, "--fill-gaps", "--remove-drift", "quadratic", "--format", "json")
         @test r.code == 0
         c = (tg .- (length(X) - 1) / 2)
         coef = [ones(length(c)) c c .^ 2] \ xr
-        @test isapprox(parse(Float64, match(r"\"removed_offset\":([^,}]+)", r.out)[1]), coef[2]; rtol=1e-6)
-        @test isapprox(parse(Float64, match(r"\"removed_drift_per_day\":([^,}]+)", r.out)[1]), 2 * coef[3] * 86400; rtol=1e-6)
+        @test isapprox(json_float(r.out, r"\"removed_offset\":([^,}]+)"), coef[2]; rtol=1e-6)
+        @test isapprox(json_float(r.out, r"\"removed_drift_per_day\":([^,}]+)"),
+                       2 * coef[3] * 86400; rtol=1e-6)
         # One column with NaN readings, filled: the filled readings stay out of the fit too.
         nf = joinpath(dir, "nan.txt")
-        xn = X .+ 3e-11 .* (0:length(X)-1); xn[100:139] .= NaN
+        xn = X .+ 3e-11 .* (0:length(X)-1)
+        xn[100:139] .= NaN
         write(nf, join(xn, "\n"))
         r = run_cli("check", nf, "--tau0", "1", "--fill-gaps", "--remove-drift", "linear", "--format", "json")
-        ok = isfinite.(xn); c = (0:length(X)-1)[ok] .- (length(X) - 1) / 2
-        @test isapprox(parse(Float64, match(r"\"removed_offset\":([^,}]+)", r.out)[1]),
+        ok = isfinite.(xn)
+        c = (0:length(X)-1)[ok] .- (length(X) - 1) / 2
+        @test isapprox(json_float(r.out, r"\"removed_offset\":([^,}]+)"),
                        ([ones(length(c)) c] \ xn[ok])[2]; rtol=1e-6)
     end
 
@@ -825,14 +919,16 @@ mktempdir() do dir
         h = sample_histogram(fd; bins=4)
         rows = csv_rows(run_cli("check", pf, "--quantity", "frequency", "--histogram", "--bins", "4").out)
         @test parse.(Int, getindex.(rows, 3)) == h.counts
-        @test parse.(Float64, getindex.(rows, 1)) == h.edges[1:4]
+        @test csv_col(rows, 1) == h.edges[1:4]
         a = acf(PhaseData(X, 1.0); m=2, lags=5)
         rows = csv_rows(run_cli("check", pf, "--acf", "--m", "2", "--lags", "5").out)
-        @test parse.(Float64, getindex.(rows, 3)) == a.r && getindex.(rows, 2) == ["0.0", "2.0", "4.0", "6.0", "8.0", "10.0"]
+        @test csv_col(rows, 3) == a.r &&
+              getindex.(rows, 2) == ["0.0", "2.0", "4.0", "6.0", "8.0", "10.0"]
         @test length(csv_rows(run_cli("check", pf, "--acf").out)) == 129       # half the series
         r = run_cli("check", pf, "--format", "json", "--histogram", "--acf", "--quantity", "frequency")
         @test occursin("\"statistics\":{\"quantity\":\"frequency\",\"n\":255,", r.out)
-        @test occursin("\"histogram\":{\"edges\":[", r.out) && occursin("\"acf\":{\"m\":1,\"tau\":1.0,\"n\":255,\"lag\":[0,1,", r.out)
+        @test occursin("\"histogram\":{\"edges\":[", r.out) &&
+              occursin("\"acf\":{\"m\":1,\"tau\":1.0,\"n\":255,\"lag\":[0,1,", r.out)
         @test run_cli("check", pf, "--histogram", "--acf").code == 1               # two tables
         @test run_cli("check", pf, "--bins", "4").code == 1                        # needs --histogram
         @test run_cli("check", pf, "--acf", "--m", "1,2").code == 1
@@ -853,7 +949,8 @@ mktempdir() do dir
         @test parse(Float64, csv_rows(run_cli("spectrum", pf, "--nperseg", "32").out)[1][2]) == sy.psd[2]
         # A segment as long as the record, or longer, is cut to its 255 frequency samples.
         for np in ("256", "100000")
-            @test occursin("\"spectrum\":{\"nperseg\":255,", run_cli("spectrum", pf, "--nperseg", np, "--format", "json").out)
+            @test occursin("\"spectrum\":{\"nperseg\":255,",
+                           run_cli("spectrum", pf, "--nperseg", np, "--format", "json").out)
         end
         # The shortest record the reference allows, with the default segment.
         sh = write_table(joinpath(dir, "sixteen.csv"), X[1:16])
@@ -873,9 +970,11 @@ mktempdir() do dir
         @test occursin("\"deviation\":\"dhdev\",\"window\":32,", r.out)
         r = run_cli("dynamic", pf, "--devs", "dhdev", "--window", "4")
         @test r.code == 1 && occursin("--window must be 5 or more for dhdev, got 4", r.err)
-        xg = copy(X); xg[100] = NaN
+        xg = copy(X)
+        xg[100] = NaN
         r = run_cli("dynamic", write_table(joinpath(dir, "dyngap.csv"), xg))
-        @test r.code == 3 && occursin("a dynamic deviation needs a record without gaps; fill them with --fill-gaps", r.err)
+        @test r.code == 3 &&
+              occursin("a dynamic deviation needs a record without gaps; fill them with --fill-gaps", r.err)
     end
 
     @testset "live" begin
@@ -905,7 +1004,8 @@ mktempdir() do dir
         instrument = open(`$(Base.julia_cmd()) --startup-file=no -e '
             using Sockets
             server = listen(Sockets.localhost, 0)
-            println(Int(getsockname(server)[2])); flush(stdout)
+            println(Int(getsockname(server)[2]))
+            flush(stdout)
             c = accept(server)
             while readline(c) == "MEAS:FREQ?"
                 println(c, "+1.0000000001E+07")
@@ -936,24 +1036,25 @@ mktempdir() do dir
         # Seconds 10 to 200 of a τ₀ = 1 s record are samples 11 to 201.
         rows = csv_rows(run_cli("analyze", pf, "--range", "10:200", "--devs", "adev", "--no-ci").out)
         ref = adev(PhaseData(X[11:201], 1.0), tau_values(Octave, 191, :adev); ci=false)
-        @test parse.(Float64, getindex.(rows, 5)) == ref.dev
+        @test csv_col(rows, 5) == ref.dev
         r = run_cli("check", pf, "--range", "100:", "--format", "json")
         @test occursin("\"n\":$(length(X) - 100),", r.out) && occursin("\"range\":[100.0,null]", r.out)
         rows = csv_rows(run_cli("analyze", pf, "--devs", "adev", "--tau-min", "2", "--tau-max", "16").out)
-        @test parse.(Float64, getindex.(rows, 4)) == [2.0, 4.0, 8.0, 16.0]
+        @test csv_col(rows, 4) == [2.0, 4.0, 8.0, 16.0]
         @test run_cli("analyze", pf, "--range", "5").code == 1
         @test run_cli("analyze", pf, "--range", "9:3").code == 1
         @test run_cli("analyze", pf, "--range", "1e9:").code == 3
         @test run_cli("analyze", pf, "--tau-min", "16", "--tau-max", "2").code == 1
         @test run_cli("analyze", pf, "--devs", "adev", "--tau-min", "1.5", "--tau-max", "1.9").code == 3
         # The drift is fitted to the range alone.
-        rows = csv_rows(run_cli("analyze", pf, "--range", "10:200", "--remove-drift", "linear", "--devs", "adev", "--no-ci").out)
+        rows = csv_rows(run_cli("analyze", pf, "--range", "10:200", "--remove-drift", "linear",
+                                "--devs", "adev", "--no-ci").out)
         ref = adev(detrend(PhaseData(X[11:201], 1.0); method=:linear), tau_values(Octave, 191, :adev); ci=false)
-        @test parse.(Float64, getindex.(rows, 5)) ≈ ref.dev rtol=1e-12
+        @test csv_col(rows, 5) ≈ ref.dev rtol=1e-12
         # Dynamic window centers stay in the whole record's time.
         whole = run_cli("dynamic", pf, "--window", "64", "--format", "json").out
         part = run_cli("dynamic", pf, "--window", "64", "--range", "64:", "--format", "json").out
-        t(s) = parse(Float64, match(r"\"t\":\[([^,\]]+)", s)[1])
+        t(s) = json_float(s, r"\"t\":\[([^,\]]+)")
         @test t(part) == t(whole) + 64
         r = run_cli("report", pf, "--range", "10:200", "--tau-max", "16").out
         @test occursin("seconds 10 to 200", r) && occursin("up to 16 s", r)
@@ -964,12 +1065,15 @@ mktempdir() do dir
         @test r.code == 0 && startswith(r.out, "<!doctype html>") && endswith(r.out, "</html>\n")
         @test count("<svg", r.out) == 2                       # one plot per axis
         ref = adev(PhaseData(X, 1.0), [1, 2, 4])
-        io = IOBuffer(); SigmaTauCLI.sci(io, ref.dev[2], 4)
+        io = IOBuffer()
+        SigmaTauCLI.sci(io, ref.dev[2], 4)
         @test occursin(String(take!(io)), r.out)
         @test occursin("<pre>sigmatau report " * pf, r.out)
         @test run_cli("report", pf, "--format", "csv").code == 1
-        sp = joinpath(dir, "it's here.csv"); cp(pf, sp; force=true)
-        @test occursin("<pre>sigmatau report '" * replace(dirname(sp), "'" => "") * "/it'\\''s here.csv'", run_cli("report", sp).out)
+        sp = joinpath(dir, "it's here.csv")
+        cp(pf, sp; force=true)
+        @test occursin("<pre>sigmatau report '" * replace(dirname(sp), "'" => "") * "/it'\\''s here.csv'",
+                       run_cli("report", sp).out)
     end
 
     @testset "synthetic record" begin
@@ -985,7 +1089,8 @@ mktempdir() do dir
         cc, _ = simulate_ensemble([ClockModel(; tau0=1.0, q1=1e-24 * 4.0^j, q2=1e-30 * 4.0^j) for j in 0:2], 512;
                                   reference=0, rng=Random.Xoshiro(9))
         for i in 1:3
-            r = run_cli("check", "--synth", "512", "--clocks", "3", "--column", string(i), "--seed", "9", "--series", "512", "--format", "json")
+            r = run_cli("check", "--synth", "512", "--clocks", "3", "--column", string(i),
+                        "--seed", "9", "--series", "512", "--format", "json")
             @test r.code == 0
             m = match(r"\"series\":\{[^}]*?\"x\":\[([^\]]*)\]", r.out)
             @test m !== nothing
@@ -1004,24 +1109,28 @@ mktempdir() do dir
     @testset "noise models" begin
         ms = [ClockModel(; tau0=1.0, R=1e-22, q1=1e-24, q2=1e-30), ClockModel(; tau0=1.0, q1=4e-24)]
         cc, _ = simulate_ensemble(ms, 512; reference=0, rng=Random.Xoshiro(9))
-        r = run_cli("check", "--synth", "512", "--seed", "9", "--clock-model", "1e-22:1e-24:1e-30:0", "--clock-model", "0:4e-24:0:0",
+        r = run_cli("check", "--synth", "512", "--seed", "9",
+                    "--clock-model", "1e-22:1e-24:1e-30:0", "--clock-model", "0:4e-24:0:0",
                     "--column", "2", "--series", "512", "--format", "json")
         @test r.code == 0
         m = match(r"\"series\":\{[^}]*?\"x\":\[([^\]]*)\]", r.out)
         @test parse.(Float64, split(m.captures[1], ','))[end] ≈ cc.x[end, 2] rtol=1e-9
         @test run_cli("check", "--synth", "256", "--clock-model", "1e-22:1e-24:0:0").code == 0       # one clock
         # model: the closed form of the library
-        r = run_cli("model", "--synth", "4096", "--clock-model", "1e-22:1e-24:1e-30:0", "--clock-model", "0:0:0:1e-40", "--format", "json")
+        r = run_cli("model", "--synth", "4096", "--clock-model", "1e-22:1e-24:1e-30:0",
+                    "--clock-model", "0:0:0:1e-40", "--format", "json")
         @test r.code == 0
         tau = [1.0, 2.0, 4.0]
         @test occursin("\"mdev\":[" * join(string.(powerlaw_sigma(ms[1], tau; deviation=:mdev)), ",")[1:12], r.out)
-        @test occursin("\"mdev\":null,\"adev\":null,\"mhdev\":[", r.out)                       # random-run FM: Hadamard only
+        # random-run FM: Hadamard only
+        @test occursin("\"mdev\":null,\"adev\":null,\"mhdev\":[", r.out)
         @test run_cli("model", "--synth", "64").code == 1                                         # needs a model
         @test run_cli("model", pf).code == 1                                                      # and reads no file
         one = ["model", "--synth", "64", "--clock-model", "0:1e-24:0:0"]
         @test occursin("does not apply", run_cli(one..., "--fill-gaps").err)
         # JSON only: csv is refused, and the error names the source as a result does.
-        @test occursin("\"source\":\"model\",\"error\":\"model writes JSON only\",\"exit_code\":1", run_cli(one..., "--format", "csv", "--fill-gaps").out)
+        @test occursin("\"source\":\"model\",\"error\":\"model writes JSON only\",\"exit_code\":1",
+                       run_cli(one..., "--format", "csv", "--fill-gaps").out)
         @test occursin("\"source\":\"model\",\"error\"", run_cli("model", pf).out)
         mp = joinpath(dir, "model.json")
         @test isempty(run_cli(one..., "--out", mp, "--quiet").out)
@@ -1076,11 +1185,14 @@ mktempdir() do dir
         write(bad, "0,abc\n1,def\n")
         @test run_cli("analyze", bad).code == 2
         # In the words of the command line: an empty file, a gzip file, no τ₀.
-        ef = joinpath(dir, "empty.csv"); write(ef, "")
+        ef = joinpath(dir, "empty.csv")
+        write(ef, "")
         @test occursin("sigmatau: $ef holds no samples", run_cli("check", ef).err)
-        zf = joinpath(dir, "clock.txt.gz"); write(zf, UInt8[0x1f, 0x8b, 0x08, 0x00])
+        zf = joinpath(dir, "clock.txt.gz")
+        write(zf, UInt8[0x1f, 0x8b, 0x08, 0x00])
         @test occursin("is compressed with gzip; unpack it first", run_cli("check", zf).err)
-        bf = joinpath(dir, "bare.txt"); write(bf, "1e-9\n2e-9\n3e-9\n")
+        bf = joinpath(dir, "bare.txt")
+        write(bf, "1e-9\n2e-9\n3e-9\n")
         r = run_cli("check", bf)
         @test r.code == 2 && occursin("pass --tau0", r.err) && !occursin("read_phase", r.err)
     end
@@ -1107,7 +1219,8 @@ mktempdir() do dir
         # A one-column frequency file with NaN readings is analyzed once filled.
         yf = joinpath(dir, "y.txt")
         write(yf, join([i == 50 ? NaN : 1e-12 * sinpi(i / 7.3) for i in 1:256], "\n"))
-        @test occursin("missing 1 samples (under 1 % of it); fill them with --fill-gaps", run_cli("analyze", yf, "--freq", "--tau0", "1").err)
+        @test occursin("missing 1 samples (under 1 % of it); fill them with --fill-gaps",
+                       run_cli("analyze", yf, "--freq", "--tau0", "1").err)
         r = run_cli("check", yf, "--freq", "--tau0", "1", "--fill-gaps", "--format", "json")
         @test r.code == 0 && occursin("\"filled\":1,", r.out) && isempty(r.err)
         # Two readings in five: the filler makes 60 % of the record, and stderr says so.
@@ -1209,7 +1322,8 @@ mktempdir() do dir
         @test r.code == 0
         a, m = spectrum_sigma(f, L, tau; f_carrier=10e6), spectrum_sigma(f, L, tau; f_carrier=10e6, deviation=:mdev)
         @test occursin("\"spectrum\":{\"quantity\":\"L\",\"carrier\":1.0e7,\"n\":6,\"band\":[1.0,100000.0]," *
-                       "\"f\":[1.0,10.0,100.0,1000.0,10000.0,100000.0],\"value\":[-100.0,-130.0,-150.0,-160.0,-165.0,-165.0]}", r.out)
+                       "\"f\":[1.0,10.0,100.0,1000.0,10000.0,100000.0]," *
+                       "\"value\":[-100.0,-130.0,-150.0,-160.0,-165.0,-165.0]}", r.out)
         @test occursin("\"deviation\":\"adev\",\"tau\":[0.01,1.0],\"dev\":[" * lead(a.dev), r.out)
         @test occursin("\"above\":[null,null]}", r.out)                      # white PM: ADEV rises with f_h
         @test occursin("\"deviation\":\"tdev\",\"tau\":[0.01,1.0],\"dev\":[" * lead(m.dev .* tau ./ sqrt(3)), r.out)
@@ -1224,7 +1338,8 @@ mktempdir() do dir
         write(joinpath(dir, "sphi.dat"), join(string.(f, " ", L, " ", 2 .* exp10.(L ./ 10)), "\n") * "\n")
         r = run_cli("phasenoise", joinpath(dir, "sphi.dat"), "--density", "Sphi", "--column", "3", "--carrier", "10e6",
                     "--band", "10:1e4", "--devs", "mhdev", "--tau", "0.01,1")
-        @test occursin(",mhdev,1.0," * string(spectrum_sigma(f, L, tau; f_carrier=10e6, deviation=:mhdev, band=(10, 1e4)).dev[2])[1:12], r.out)
+        mh = spectrum_sigma(f, L, tau; f_carrier=10e6, deviation=:mhdev, band=(10, 1e4))
+        @test occursin(",mhdev,1.0," * string(mh.dev[2])[1:12], r.out)
         @test run_cli(pn[1:4]...).code == 1                                   # ℒ(f) needs the carrier
         @test run_cli("phasenoise", "--carrier", "10e6").code == 1
         @test run_cli(pn..., "--devs", "totdev").code == 1
@@ -1278,22 +1393,27 @@ mktempdir() do dir
                          ["check", pf, "--format", "json", "--histogram", "--acf", "--quantity", "frequency"],
                          ["spectrum", pf],
                          ["cross", pf, "--with", pf, "--format", "json"],
-                         ["hat", joinpath(dir, "hat.csv"), "--column", "2,3", "--devs", "adev,mhdev", "--format", "json"],
+                         ["hat", joinpath(dir, "hat.csv"), "--column", "2,3",
+                          "--devs", "adev,mhdev", "--format", "json"],
                          ["hat", joinpath(dir, "hat.csv"), "--column", "4,5,6", "--pairs", "--klts", "--m", "1,8"],
                          ["analyze", joinpath(@__DIR__, "..", "..", "test", "fixtures", "formats", "timelab.tim")],
-                         ["check", joinpath(@__DIR__, "..", "..", "test", "fixtures", "formats", "gpsdo.csv"), "--format", "json"],
+                         ["check", joinpath(@__DIR__, "..", "..", "test", "fixtures", "formats", "gpsdo.csv"),
+                          "--format", "json"],
                          ["dynamic", pf, "--devs", "dhdev"],
                          ["holdover", pf, "--train", "64", "--limit", "1e-9", "--fit", "--format", "json"],
                          ["holdover", pf, "--grow", "3", "--fit-drift", "--fit", "--format", "json"],
                          ["holdover", pf, "--train", "512", "--kalman", "--format", "json"],
                          ["holdover", joinpath(dir, "flicker.csv"), "--kalman", "--format", "json"],
-                         ["steer", joinpath(dir, "steer.csv"), "--time-constant", "30", "--integral", "--format", "json", "--series", "40"],
+                         ["steer", joinpath(dir, "steer.csv"), "--time-constant", "30",
+                          "--integral", "--format", "json", "--series", "40"],
                          ["steer", joinpath(dir, "steer.csv"), "--cost", "1:0:1e4", "--fit-drift"],
                          ["live", "sim", "--fast", "--count", "64", "--every", "32"],
                          ["analyze", pf, "--devs", "bogus", "--format", "json"],
                          ["model", "--synth", "64", "--clock-model", "1e-22:1e-24:1e-30:0"],
-                         ["phasenoise", joinpath(dir, "pn.csv"), "--header", "1", "--carrier", "10e6", "--devs", "adev,tdev,hdev,mhdev"],
-                         ["phasenoise", joinpath(dir, "sphi.dat"), "--density", "Sphi", "--column", "3", "--carrier", "10e6", "--format", "json"],
+                         ["phasenoise", joinpath(dir, "pn.csv"), "--header", "1",
+                          "--carrier", "10e6", "--devs", "adev,tdev,hdev,mhdev"],
+                         ["phasenoise", joinpath(dir, "sphi.dat"), "--density", "Sphi",
+                          "--column", "3", "--carrier", "10e6", "--format", "json"],
                          ["phasenoise", joinpath(dir, "pn.csv"), "--carrier", "10e6", "--format", "json"],
                          ["completion", "bash"],
                          ["help"],
