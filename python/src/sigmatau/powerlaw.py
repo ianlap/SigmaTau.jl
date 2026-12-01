@@ -1,9 +1,4 @@
-"""The power-law noise model S_y(f) = Σ h_α f^α.
-
-``powerlaw_fit`` fits the coefficients h_α to the deviation of a record or to a
-spectrum, and ``powerlaw_sigma`` and ``powerlaw_psd`` turn a model back into a
-deviation or a spectrum.
-"""
+"""Power-law noise model `S_y(f) = sum(h_alpha * f^alpha)` fitting and evaluation."""
 
 from __future__ import annotations
 
@@ -29,15 +24,15 @@ _jl_spectral = jl.seval(
 )
 
 
-def _spectral_to_jl(s: SpectralResult):
+def _spectral_to_jl(spec: SpectralResult):
     return _jl_spectral(
-        s.spectral_type,
-        to_jl_f64(s.freq),
-        to_jl_f64(s.psd),
-        s.units,
-        int(s.nperseg),
-        int(s.noverlap),
-        s.taper,
+        spec.spectral_type,
+        to_jl_f64(spec.freq),
+        to_jl_f64(spec.psd),
+        spec.units,
+        int(spec.nperseg),
+        int(spec.noverlap),
+        spec.taper,
     )
 
 
@@ -51,32 +46,7 @@ def powerlaw_fit(
     alphas: Sequence[int] = (2, 1, 0, -1, -2),
     f_carrier: float | None = None,
 ) -> PowerLawFit:
-    """Coefficients h_α of the power-law model S_y(f) = Σ h_α f^α, fitted by
-    nonnegative least squares to the deviation of a record or to a spectrum.
-
-    Four forms, as in Julia, of which ``data`` is the first positional argument
-    and ``second`` the averaging factors ``m`` or the values ``S``:
-
-    - ``powerlaw_fit(record[, m], deviation="mhdev", alphas=...)`` computes the
-      deviation of the record (``"adev"``, ``"mdev"``, ``"hdev"`` or
-      ``"mhdev"``) on the octave grid, or at the averaging factors ``m``, and
-      fits it. Each component enters with the variance it has in that
-      estimator on a record sampled at τ₀, which is exact from m = 1.
-    - ``powerlaw_fit(result, alphas=...)`` fits an existing ADEV, MDEV, HDEV or
-      MHDEV result, such as the Allan deviation of one clock from
-      :func:`groslambert`.
-    - ``powerlaw_fit(spectral_result, alphas=..., f_carrier=None)`` fits a
-      result of :func:`psd_y`, :func:`psd_x` or :func:`ssb_phase_noise`.
-    - ``powerlaw_fit(f, S, quantity="Sy", alphas=..., f_carrier=None)`` fits
-      spectrum points, such as the phase-noise table of a data sheet
-      (``quantity="L"``, with the carrier frequency in Hz).
-
-    The Allan pair takes α from 2 to −2. The Hadamard pair takes it to −4 and
-    is insensitive to linear frequency drift. A coefficient cannot be
-    negative, so a component that the record does not have comes out small
-    and positive: compare ``fit`` with ``y`` before trusting a small
-    coefficient.
-    """
+    """NNLS fit of `S_y(f) = sum(h_alpha * f^alpha)` to a record, `StabilityResult`, `SpectralResult`, or `(f, S)` points."""
     kwargs = {"alphas": to_jl_ints(alphas)}
     if isinstance(data, (PhaseData, FrequencyData)):
         args = (to_jl_data(data),) if second is None else (to_jl_data(data), resolve_m(second))
@@ -106,21 +76,8 @@ def powerlaw_sigma(
     deviation: str = "adev",
     tau0: float | None = None,
 ) -> np.ndarray | float:
-    """Deviation σ(τ) that the power-law model ``h`` gives in an estimator, for a
-    record sampled at ``tau0``.
-
-    The model is taken as the spectrum of a sampled record,
-    h_α·(sin(πfτ₀)/(πτ₀))^α up to the Nyquist frequency, which is the spectrum
-    that :func:`noise_gen` produces, and it is integrated through the transfer
-    function of the estimator. For ADEV at m ≫ 1 this is the usual conversion
-    (SP1065 §7.1; IEEE Std 1139-2022, Eq. (B.4)).
-
-    ``h`` is a ``PowerLawFit``, a ``NoiseFit``, a ``ClockModel``, or a mapping
-    of h_α keyed by the integer α or by the noise type, as in
-    ``{"WFM": 2e-24}``. ``tau`` holds averaging times in seconds, each a whole
-    multiple of ``tau0``; one τ as a number gives one deviation as a float.
-    ``deviation`` is ``"adev"``, ``"mdev"``, ``"hdev"`` or ``"mhdev"``. A fit
-    or a clock model carries its own ``tau0``; a mapping needs the keyword.
+    """Exact sampled-process `sigma(tau)` for `deviation` ∈ `"adev"`, `"mdev"`, `"hdev"`, `"mhdev"` at `tau` [s].
+    `tau0` is inferred from `PowerLawFit`/`NoiseFit`/`ClockModel` and required for a raw mapping.
     """
     kwargs = {"deviation": jl.Symbol(str(deviation))}
     if tau0 is None and isinstance(h, PowerLawFit):
@@ -142,14 +99,8 @@ def powerlaw_psd(
     quantity: str = "Sy",
     f_carrier: float | None = None,
 ) -> np.ndarray:
-    """The power-law model ``h`` as a spectrum at the Fourier frequencies ``f``, in Hz.
-
-    ``h`` is a ``PowerLawFit``, a ``NoiseFit``, a ``ClockModel``, or a mapping
-    of h_α keyed by α or by noise type. ``quantity`` selects the spectrum
-    (IEEE Std 1139-2022, Eqs. (A.13), (A.15) and (A.16)): ``"Sy"``, S_y(f) in
-    1/Hz; ``"Sx"``, S_y(f)/(2πf)² in s²/Hz; ``"Sphi"``, S_φ(f) in rad²/Hz; or
-    ``"L"``, ℒ(f) in dBc/Hz. The last two need the carrier frequency
-    ``f_carrier``, in Hz.
+    """Evaluate power-law model `h` at frequencies `f` [Hz] as `quantity` (`"Sy"`, `"Sx"`, `"Sphi"`, `"L"`).
+    `"Sphi"` and `"L"` require `f_carrier` [Hz].
     """
     kwargs = {"quantity": jl.Symbol(str(quantity))}
     if f_carrier is not None:

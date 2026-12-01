@@ -1,4 +1,4 @@
-"""Deviations updated as samples arrive."""
+"""O(1)-per-sample streaming stability accumulators (`StreamingStability`)."""
 
 from __future__ import annotations
 
@@ -13,24 +13,8 @@ _append = jl.seval("append!")
 
 
 class StreamingStability:
-    """ADEV, MDEV, HDEV or MHDEV updated as phase samples arrive, without keeping
-    the record.
-
-    ``dev`` is ``"adev"``, ``"mdev"``, ``"hdev"`` or ``"mhdev"``, ``tau0`` the
-    sample interval in seconds and ``m_values`` the averaging factors. ``push``
-    adds one phase sample, in seconds, and ``extend`` a sequence of them.
-    ``snapshot`` gives the deviation of the samples so far, which equals that
-    of the estimator on them, as a ``StabilityResult`` without noise type, EDF
-    or interval.
-
-    The running sums are those of Dobrogowski and Kasznia (2007), who give
-    them for ADEV and TDEV; the same scheme is applied here to the third
-    differences of HDEV and MHDEV. A sample costs a fixed number of operations
-    per averaging factor, and the last k·max(m) + 1 samples are held, with
-    k = 2 for ADEV, 3 for MDEV and HDEV and 4 for MHDEV.
-
-    Every sample must be finite. ``push`` and ``extend`` raise ``ValueError``
-    on one that is not; ``extend`` adds the samples before it.
+    """Online accumulator for `"adev"`, `"mdev"`, `"hdev"`, or `"mhdev"` at `tau0` [s] and `m_values`.
+    Feed finite phase samples [s] with `push`/`extend`; read running `StabilityResult` via `snapshot`.
     """
 
     @_map_errors
@@ -41,19 +25,19 @@ class StreamingStability:
 
     @_map_errors
     def push(self, x: float) -> StreamingStability:
-        """Add one phase sample ``x``, in seconds, and return the accumulator."""
+        """Append one finite phase sample `x` [s] and return `self`."""
         _push(self._jl, float(x))
         return self
 
     @_map_errors
     def extend(self, xs: Sequence[float]) -> StreamingStability:
-        """Add the phase samples ``xs``, a sequence in seconds, and return the accumulator."""
+        """Append finite phase samples `xs` [s] and return `self`."""
         _append(self._jl, to_jl_f64(xs))
         return self
 
     @_map_errors
     def snapshot(self) -> StabilityResult:
-        """The deviation of the samples added so far."""
+        """Current `StabilityResult` (without CI/EDF/noise type) for pushed samples."""
         return result_from_jl(jl.snapshot(self._jl))
 
     def __len__(self) -> int:

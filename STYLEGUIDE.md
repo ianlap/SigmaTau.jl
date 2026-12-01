@@ -48,10 +48,20 @@ Follow the Official Julia Style Guide and [Software Sustainability Institute rea
 - **No `;`-packed statements:** Do not cram unrelated statements onto a single line with `;` just to shrink line count. Short tuple assignments (`a, b = ...`) and single-line short-circuit guards are fine.
 - **Performance & stability:** Preserve type stability, `@views`, `@inbounds`, `@simd` (on unit ranges), `Threads.@threads` where appropriate, and `juliac --trim` compatibility where noted (e.g., avoiding `hvcat` / runtime tuple printing on hot or trimmed paths).
 
-## 5. Verification
+## 5. Python (`python/`)
+
+Python bindings mirror the same compact scientific style on top of PEP 8:
+
+1. **Header & imports:** Start with a 1-line module docstring (`"""..."""`), `from __future__ import annotations`, stdlib → third-party → local imports, then a compact constants block with trailing `# ...` comments.
+2. **Type annotations:** Use PEP 604 unions (`float | None`, `Sequence[int]`) on all public signatures and dataclass fields.
+3. **Docstrings & comments:** Keep public function/class docstrings to 1–4 lines (purpose/formula, input → output types/units, key contracts). Omit `Parameters:` / `Returns:` walls and omit docstrings on trivial 1–3 line helpers. Document dataclass/NamedTuple fields with short trailing `# ...` comments; no section banners or narrative block comments.
+4. **Control flow & naming:** Prefer flat early `return`s and guard clauses. Use standard math symbols in math expressions and clear `snake_case` names for wrapper/IO locals.
+
+## 6. Verification
 
 Before committing or pushing changes:
 
-1. Run the full test suite: `julia --project=. -e 'using Pkg; Pkg.test()'`.
-2. Ensure `Aqua.test_all(SigmaTau)` passes (no ambiguities, stale dependencies, or type piracy).
-3. Keep all exported APIs, error types, and numerical results backward-compatible unless intentionally breaking.
+1. Run the Julia test suite: `julia --project=. -e 'using Pkg; Pkg.test()'` (includes `Aqua.test_all(SigmaTau)`).
+2. Run the CLI test suite when touching `cli/`: `julia --project=cli cli/test/runtests.jl`.
+3. Run the Python test suite when touching `python/`: `pytest python/tests`.
+4. Keep all exported APIs, error types, and numerical results backward-compatible unless intentionally breaking.

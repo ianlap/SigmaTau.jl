@@ -1,9 +1,4 @@
-"""The data records and the result types.
-
-``PhaseData`` and ``FrequencyData`` are the records that the estimators take,
-and the other classes are what they return. All are frozen dataclasses with
-NumPy array fields. Importing this module does not start Julia.
-"""
+"""Frozen dataclasses for clock records and analysis results (pure Python, no Julia import)."""
 
 from __future__ import annotations
 
@@ -13,10 +8,11 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 
+_EPOCH = datetime(2000, 1, 1, tzinfo=UTC)
 
-def _as_samples(v: object, name: str) -> np.ndarray:
-    """The samples as a contiguous one-dimensional array of float64."""
-    arr = np.ascontiguousarray(v, dtype=np.float64)
+
+def _as_samples(values: object, name: str) -> np.ndarray:
+    arr = np.ascontiguousarray(values, dtype=np.float64)
     if arr.ndim != 1:
         raise ValueError(f"{name}: expected a 1-D sample vector, got {arr.ndim}-D")
     return arr
@@ -24,20 +20,12 @@ def _as_samples(v: object, name: str) -> np.ndarray:
 
 @dataclass(frozen=True)
 class PhaseData:
-    """Phase samples x(t) in seconds at the uniform sample interval ``tau0``: the
-    time deviation of a clock from its reference (IEEE Std 1139-2022, 3.1).
+    """Uniformly sampled phase `x(t)` [s] at interval `tau0` [s] (`N >= 2`; `NaN` marks gaps)."""
 
-    ``nan`` marks a missing sample, and a record holds at least two samples.
-    ``source`` is ``"user"`` for a record made from an array and the path of
-    the file for a record that was read. ``start`` is the time of the first
-    sample in seconds since 2000-01-01T00:00Z, or ``None``; read it as a
-    ``datetime`` with :func:`start_time`.
-    """
-
-    x: np.ndarray
-    tau0: float = 1.0
-    source: str = "user"
-    start: float | None = None
+    x: np.ndarray            # phase samples [s]
+    tau0: float = 1.0        # sample interval [s]
+    source: str = "user"     # file path or "user"
+    start: float | None = None # seconds since 2000-01-01T00:00Z, or None
 
     def __post_init__(self) -> None:
         x = _as_samples(self.x, "PhaseData")
@@ -53,25 +41,18 @@ class PhaseData:
         return f"PhaseData(N={self.x.size}, tau0={self.tau0} s{src})"
 
     def to_frequency(self) -> FrequencyData:
-        """The record as fractional frequency, y[k] = (x[k+1] − x[k])/τ₀: N − 1
-        samples (SP1065 §3.4). A missing phase sample makes the two frequency
-        samples beside it missing."""
+        """First-difference to fractional frequency `y[k] = (x[k+1] - x[k]) / tau0` (`N - 1` samples)."""
         return FrequencyData(np.diff(self.x) / self.tau0, self.tau0, self.source, self.start)
 
 
 @dataclass(frozen=True)
 class FrequencyData:
-    """Fractional-frequency samples y(t) = (ν(t) − ν₀)/ν₀, dimensionless, at the
-    uniform sample interval ``tau0`` (IEEE Std 1139-2022, 3.1). Each sample is
-    taken as the average over its interval, with no dead time.
+    """Uniformly sampled fractional frequency `y(t)` [dimensionless] at interval `tau0` [s] (`N >= 2`)."""
 
-    ``nan``, ``source`` and ``start`` are as for :class:`PhaseData`.
-    """
-
-    y: np.ndarray
-    tau0: float = 1.0
-    source: str = "user"
-    start: float | None = None
+    y: np.ndarray              # fractional frequency samples
+    tau0: float = 1.0          # sample interval [s]
+    source: str = "user"       # file path or "user"
+    start: float | None = None # seconds since 2000-01-01T00:00Z, or None
 
     def __post_init__(self) -> None:
         y = _as_samples(self.y, "FrequencyData")
@@ -87,9 +68,7 @@ class FrequencyData:
         return f"FrequencyData(N={self.y.size}, tau0={self.tau0} s{src})"
 
     def to_phase(self) -> PhaseData:
-        """The record as phase, x[k+1] = x[k] + τ₀·y[k] from x[0] = 0: N + 1 samples
-        (SP1065 §3.4). A missing frequency sample leaves every later phase
-        unknown and raises ``ValueError``: fill it first with ``fillgaps``."""
+        """Integrate to phase `x[k+1] = x[k] + tau0 * y[k]` (`N + 1` samples); raises `ValueError` on `NaN`."""
         if np.isnan(self.y).any():
             raise ValueError(
                 "to_phase: a missing frequency sample leaves the phase after it unknown; "
@@ -99,14 +78,8 @@ class FrequencyData:
         return PhaseData(x, self.tau0, self.source, self.start)
 
 
-_EPOCH = datetime(2000, 1, 1, tzinfo=UTC)
-
-
 def start_time(data: PhaseData | FrequencyData) -> datetime | None:
-    """UTC time of the first sample of a record, to the millisecond, or ``None``
-    when the record does not carry it. The readers take it from ISO 8601 or MJD
-    timestamps and from the ``# start:`` line that ``save`` writes. Sample
-    ``i``, counted from 0, is at ``start_time(data) + i * tau0``."""
+    """UTC timestamp of sample 0 (ms resolution), or `None` when `data.start` is unset."""
     if data.start is None:
         return None
     return _EPOCH + timedelta(milliseconds=round(data.start * 1000))
@@ -114,32 +87,19 @@ def start_time(data: PhaseData | FrequencyData) -> datetime | None:
 
 @dataclass(frozen=True)
 class StabilityResult:
-    """Result of every stability estimator: one deviation per averaging time, with
-    the noise type, the equivalent degrees of freedom and the confidence
-    interval when the estimator was called with ``ci=True``.
+    """Stability deviation curve `dev(tau)` with optional χ² confidence bounds, EDF, and noise labels."""
 
-    ``dev`` is dimensionless for the σ_y estimators and in seconds for
-    ``tdev``, ``htdev``, ``ttotdev``, ``mtie`` and ``tierms``. ``ci_lower``,
-    ``ci_upper`` and ``edf`` are empty for a call with ``ci=False``, and always
-    for ``mtie`` and ``tierms``; ``noise_type`` is empty too, unless a bias
-    correction needed the noise type. ``neff``, the number of terms averaged
-    at each τ, is always filled. ``tau0`` and ``n`` are the sample interval
-    and the number of phase samples of the record (``nan`` and 0 when
-    unknown), and ``confidence`` is the level of the interval (``None``
-    without one).
-    """
-
-    deviation_type: str
-    tau: np.ndarray
-    dev: np.ndarray
-    noise_type: np.ndarray
-    ci_lower: np.ndarray
-    ci_upper: np.ndarray
-    edf: np.ndarray
-    neff: np.ndarray
-    tau0: float = float("nan")
-    n: int = 0
-    confidence: float | None = None
+    deviation_type: str             # estimator name (e.g. "adev", "mdev")
+    tau: np.ndarray                 # averaging times [s]
+    dev: np.ndarray                 # deviation values [dimensionless or s]
+    noise_type: np.ndarray          # noise labels per tau (empty if unused)
+    ci_lower: np.ndarray            # lower CI bounds (empty if ci=False)
+    ci_upper: np.ndarray            # upper CI bounds (empty if ci=False)
+    edf: np.ndarray                 # equivalent degrees of freedom (empty if ci=False)
+    neff: np.ndarray                # terms averaged at each tau
+    tau0: float = float("nan")      # sample interval [s]
+    n: int = 0                      # phase sample count
+    confidence: float | None = None # CI level, or None
 
     def __repr__(self) -> str:
         n = self.tau.size
@@ -154,21 +114,14 @@ class StabilityResult:
 
 @dataclass(frozen=True)
 class StabilitySuite:
-    """The results of one ``stability`` call: a ``StabilityResult`` per estimator,
-    in the order requested, with the record and grid settings that produced
-    them.
+    """Collection of `StabilityResult`s from `stability`, indexable by estimator name or position."""
 
-    ``suite["adev"]`` returns a result by estimator name and ``suite[0]`` by
-    position. The suite iterates in order and supports ``keys``, ``in`` and
-    ``len``. ``tau_mode`` is the name of the ``TauMode``, or ``"explicit"``.
-    """
-
-    results: tuple[StabilityResult, ...]
-    data_kind: str
-    tau0: float
-    n: int
-    confidence: float | None
-    tau_mode: str
+    results: tuple[StabilityResult, ...] # ordered estimator results
+    data_kind: str                       # "phase" or "frequency"
+    tau0: float                          # sample interval [s]
+    n: int                               # phase sample count
+    confidence: float | None             # CI level, or None
+    tau_mode: str                        # TauMode name or "explicit"
 
     def __len__(self) -> int:
         return len(self.results)
@@ -177,7 +130,7 @@ class StabilitySuite:
         return iter(self.results)
 
     def keys(self) -> tuple[str, ...]:
-        """The names of the estimators, in order."""
+        """Estimator names in order."""
         return tuple(r.deviation_type for r in self.results)
 
     def __contains__(self, key: str) -> bool:
@@ -185,9 +138,9 @@ class StabilitySuite:
 
     def __getitem__(self, key: int | str) -> StabilityResult:
         if isinstance(key, str):
-            for r in self.results:
-                if r.deviation_type == key:
-                    return r
+            for res in self.results:
+                if res.deviation_type == key:
+                    return res
             raise KeyError(key)
         return self.results[key]
 
@@ -202,18 +155,11 @@ class StabilitySuite:
 
 @dataclass(frozen=True)
 class HatResult:
-    """The deviation of each clock that ``ncornered_hat`` or ``groslambert``
-    separates, with the names of the clocks.
+    """Per-clock separated deviations from `ncornered_hat` or `groslambert`, indexable by name or position."""
 
-    ``hat[1]`` is the second clock and ``hat["maser"]`` the clock of that name;
-    the result iterates over the clocks in order, so ``a, b, c = groslambert(ab,
-    bc, ca)`` unpacks three, and supports ``len``. ``method`` is ``"hat"`` or
-    ``"groslambert"``.
-    """
-
-    clocks: tuple[StabilityResult, ...]
-    names: tuple[str, ...]
-    method: str
+    clocks: tuple[StabilityResult, ...] # per-clock stability results
+    names: tuple[str, ...]              # clock names
+    method: str                         # "hat" or "groslambert"
 
     def __len__(self) -> int:
         return len(self.clocks)
@@ -234,21 +180,15 @@ class HatResult:
 
 @dataclass(frozen=True)
 class SpectralResult:
-    """Result of the spectral-density estimates ``psd_y``, ``psd_x`` and
-    ``ssb_phase_noise``: the one-sided frequency grid ``freq`` in Hz, the
-    estimated density ``psd`` and the Welch settings that produced it.
+    """One-sided Welch PSD estimate from `psd_y`, `psd_x`, or `ssb_phase_noise`."""
 
-    ``spectral_type`` is ``"Sy"``, ``"Sx"`` or ``"L"``, and ``units`` names the
-    unit of ``psd``: ``"per_Hz"``, ``"s2_per_Hz"`` or ``"dBc_per_Hz"``.
-    """
-
-    spectral_type: str
-    freq: np.ndarray
-    psd: np.ndarray
-    units: str
-    nperseg: int
-    noverlap: int
-    taper: str
+    spectral_type: str # "Sy", "Sx", or "L"
+    freq: np.ndarray   # Fourier frequencies [Hz]
+    psd: np.ndarray    # spectral density in `units`
+    units: str         # "per_Hz", "s2_per_Hz", or "dBc_per_Hz"
+    nperseg: int       # Welch segment length [samples]
+    noverlap: int      # segment overlap [samples]
+    taper: str         # "hann", "hamming", or "rectangular"
 
     def __repr__(self) -> str:
         n = self.freq.size
@@ -261,24 +201,14 @@ class SpectralResult:
 
 @dataclass(frozen=True)
 class DynamicStabilityResult:
-    """Result of the dynamic deviations ``dadev`` and ``dhdev``: a map σ_y(t, τ) of
-    the deviation computed inside a window of ``window`` phase samples that
-    slides along the record.
+    """Sliding-window stability map `dev[i, j]` at window centers `t` [s] and averaging times `tau` [s]."""
 
-    Row ``i`` of ``dev`` is the window centered at ``t[i]``, in seconds from
-    the first sample, and column ``j`` the averaging time ``tau[j]``. An entry
-    is ``nan`` where the window is too short for the averaging factor. The
-    result carries no noise type, EDF or interval: Galleani (2011) derives
-    confidence surfaces for the dynamic Allan variance, which are not
-    implemented here.
-    """
-
-    deviation_type: str
-    t: np.ndarray
-    tau: np.ndarray
-    dev: np.ndarray
-    window: int
-    tau0: float
+    deviation_type: str # "dadev" or "dhdev"
+    t: np.ndarray       # window centers [s]
+    tau: np.ndarray     # averaging times [s]
+    dev: np.ndarray     # (n_windows, n_tau) deviations
+    window: int         # window length [samples]
+    tau0: float         # sample interval [s]
 
     def __repr__(self) -> str:
         nt, ntau = self.dev.shape
@@ -292,29 +222,18 @@ class DynamicStabilityResult:
 
 @dataclass(frozen=True)
 class DriftFit:
-    """Result of ``drift_fit``: a frequency drift model fitted to y(t).
+    """Fitted frequency drift model `y(t)` with parameter SEs, end-of-record `rate` [1/day], and residuals."""
 
-    ``coef`` holds the parameters of the model, with t in seconds from the
-    first sample: ``[a, b]`` for ``"linear"`` (a + b·t), and ``[a, b, c]`` for
-    ``"quadratic"`` (a + b·t + c·t²), ``"log"`` (a·ln(1 + b·t) + c) and
-    ``"diffusion"`` (a + b·√(t + c)). ``method`` names the estimator.
-    ``stderr`` holds the standard errors of the parameters, ``rate`` the
-    drift rate dy/dt at the end of the record, per day, and ``rate_stderr``
-    its standard error; a standard error is ``nan`` where the method gives
-    none. ``fit`` is the model at each ``t``, and ``rms`` the rms of the
-    residuals ``y - fit``.
-    """
-
-    model: str
-    method: str
-    coef: np.ndarray
-    stderr: np.ndarray
-    rate: float
-    rate_stderr: float
-    t: np.ndarray
-    y: np.ndarray
-    fit: np.ndarray
-    rms: float
+    model: str          # "linear", "quadratic", "log", or "diffusion"
+    method: str         # estimator name in DRIFT_METHODS
+    coef: np.ndarray    # fitted parameters
+    stderr: np.ndarray  # parameter SEs (NaN if unavailable)
+    rate: float         # dy/dt at end of record [1/day]
+    rate_stderr: float  # SE of rate [1/day]
+    t: np.ndarray       # sample times [s]
+    y: np.ndarray       # fractional frequency samples
+    fit: np.ndarray     # fitted model at t
+    rms: float          # RMS residual over finite samples
 
     def __repr__(self) -> str:
         return f"DriftFit({self.model}, {self.method}, {self.t.size} pts, rate={self.rate:.4g}/day)"
@@ -322,24 +241,15 @@ class DriftFit:
 
 @dataclass(frozen=True)
 class PowerLawFit:
-    """Result of ``powerlaw_fit``: the coefficients h_α of the power-law model
-    S_y(f) = Σ h_α f^α, with S_y in 1/Hz, and the fit they give.
+    """NNLS power-law model `S_y(f) = sum(h_alpha * f^alpha)` [1/Hz] fitted to a deviation or spectrum."""
 
-    ``alphas`` holds the exponents, highest first, and ``h`` the coefficient of
-    each. ``source`` names what was fitted: a deviation (``"adev"``,
-    ``"mdev"``, ``"hdev"`` or ``"mhdev"``) or a spectrum (``"Sy"``, ``"Sx"`` or
-    ``"L"``). ``x`` is τ in seconds or f in Hz accordingly, ``y`` the measured
-    values and ``fit`` the model at each ``x``. ``tau0`` is the sample
-    interval of the record, ``nan`` for a spectrum given as points.
-    """
-
-    alphas: np.ndarray
-    h: np.ndarray
-    source: str
-    tau0: float
-    x: np.ndarray
-    y: np.ndarray
-    fit: np.ndarray
+    alphas: np.ndarray # exponents alpha, descending
+    h: np.ndarray      # PSD coefficients h_alpha >= 0
+    source: str        # fitted estimator or spectrum quantity
+    tau0: float        # sample interval [s], NaN for tabulated spectra
+    x: np.ndarray      # tau [s] or f [Hz]
+    y: np.ndarray      # measured deviation or spectrum
+    fit: np.ndarray    # model evaluated at x
 
     def __repr__(self) -> str:
         terms = ", ".join(f"h{a}={v:.3g}" for a, v in zip(self.alphas, self.h, strict=True))
@@ -348,27 +258,18 @@ class PowerLawFit:
 
 @dataclass(frozen=True)
 class CrossSpectralResult:
-    """Result of ``cross_psd_y`` and ``cross_psd_x``.
+    """Two-channel Welch cross-PSD: `psd = Re(S_ab)`, residual `floor = sqrt(S_aa * S_bb / K)`."""
 
-    ``psd`` is the real part of the averaged cross-spectrum: the spectrum of
-    the noise common to both channels. ``floor`` is the rms magnitude of the
-    residual that the noise the channels do not share leaves in the average,
-    √(S_aa·S_bb/K), with K the number of segments reduced for the correlation
-    of overlapping ones (Welch 1967). A bin where ``psd`` is not well above
-    the floor is not resolved. ``psd_a`` and ``psd_b`` are the spectra of the
-    channels alone, and ``nseg`` is the number of segments averaged.
-    """
-
-    spectral_type: str
-    freq: np.ndarray
-    psd: np.ndarray
-    floor: np.ndarray
-    psd_a: np.ndarray
-    psd_b: np.ndarray
-    nseg: int
-    nperseg: int
-    noverlap: int
-    taper: str
+    spectral_type: str # "Sy" or "Sx"
+    freq: np.ndarray   # Fourier frequencies [Hz]
+    psd: np.ndarray    # real part of cross-PSD
+    floor: np.ndarray  # uncorrelated residual floor
+    psd_a: np.ndarray  # channel A auto-PSD
+    psd_b: np.ndarray  # channel B auto-PSD
+    nseg: int          # Welch segment count
+    nperseg: int       # segment length [samples]
+    noverlap: int      # segment overlap [samples]
+    taper: str         # "hann", "hamming", or "rectangular"
 
     def __repr__(self) -> str:
         return (
@@ -379,26 +280,17 @@ class CrossSpectralResult:
 
 @dataclass(frozen=True)
 class CrossStabilityResult:
-    """Result of ``cross_adev``: the cross Allan variance of two channels.
+    """Two-channel cross Allan variance (Groslambert covariance): signed `covar`, `dev = sqrt(covar)`."""
 
-    ``covar`` keeps its sign, negative where the common noise is below the
-    scatter of the estimate, and ``dev`` is √covar where it is positive and
-    ``nan`` elsewhere. ``uncertainty`` is the standard uncertainty of
-    ``covar``, from the covariance model of Vernotte and Lantz (2019):
-    ``covar`` well above it is resolved. ``dev_a`` and ``dev_b`` are the Allan
-    deviations of the channels alone, and ``neff`` is the number of second
-    differences averaged at each τ.
-    """
-
-    tau: np.ndarray
-    covar: np.ndarray
-    dev: np.ndarray
-    uncertainty: np.ndarray
-    dev_a: np.ndarray
-    dev_b: np.ndarray
-    neff: np.ndarray
-    tau0: float
-    n: int
+    tau: np.ndarray         # averaging times [s]
+    covar: np.ndarray       # signed cross Allan variance
+    dev: np.ndarray         # sqrt(covar) where positive, else NaN
+    uncertainty: np.ndarray # standard uncertainty of covar
+    dev_a: np.ndarray       # channel A ADEV
+    dev_b: np.ndarray       # channel B ADEV
+    neff: np.ndarray        # second-difference pairs averaged
+    tau0: float             # sample interval [s]
+    n: int                  # phase samples per channel
 
     def __repr__(self) -> str:
         return f"CrossStabilityResult({self.tau.size} τ, {self.n} samples per channel)"

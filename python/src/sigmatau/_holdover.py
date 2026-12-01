@@ -1,4 +1,4 @@
-"""Measure holdover on phase records or predict it from noise models."""
+"""Empirical and analytical clock holdover time-error estimation."""
 
 from __future__ import annotations
 
@@ -16,57 +16,40 @@ from .types import PhaseData, PowerLawFit
 
 @dataclass(frozen=True)
 class HoldoverResult:
-    """Time-error statistics from :func:`holdover`, one value per ``tau`` (s).
+    """Empirical holdover error statistics [s] per holdover time `tau` [s]."""
 
-    ``rms``, ``worst`` (largest magnitude), ``mean`` and ``quantile`` are in
-    seconds. ``n`` counts trials. ``quantile`` is the absolute error that a
-    fraction ``confidence`` of the trials stay within. ``claimed`` is the
-    Kalman filter's standard deviation in seconds and is empty for a fit.
-
-    ``train`` is the training duration in seconds. With a stretch that grows
-    with ``tau``, ``train`` is NaN and ``grow`` is the stretch-to-τ ratio.
-    Otherwise ``grow`` is zero. ``limit`` and ``time_to_limit`` are NaN when
-    no limit was supplied.
-    """
-
-    tau: np.ndarray
-    rms: np.ndarray
-    quantile: np.ndarray
-    worst: np.ndarray
-    mean: np.ndarray
-    n: np.ndarray
-    claimed: np.ndarray
-    train: float
-    grow: int
-    drift: bool
-    anchor: bool
-    confidence: float
-    limit: float
-    time_to_limit: float
+    tau: np.ndarray      # holdover times [s]
+    rms: np.ndarray      # RMS time error [s]
+    quantile: np.ndarray # |error| quantile at `confidence` [s]
+    worst: np.ndarray    # max |error| [s]
+    mean: np.ndarray     # mean signed error [s]
+    n: np.ndarray        # trial count per tau
+    claimed: np.ndarray  # Kalman predicted RMS error [s] (empty for LSQ)
+    train: float         # fixed training window [s], NaN if grow > 0
+    grow: int            # training window multiple of tau (0 if fixed)
+    drift: bool          # parabola fit
+    anchor: bool         # anchor at last training sample
+    confidence: float    # quantile level
+    limit: float         # error limit [s], NaN if none
+    time_to_limit: float # holdover time [s] where quantile reaches limit
 
 
 @dataclass(frozen=True)
 class HoldoverPrediction:
-    """Time error predicted from a noise model, one value per ``tau`` (s).
+    """Analytical power-law holdover prediction: `sigma` [s], `quantile` [s], and variance `budget` [s^2]."""
 
-    ``sigma`` and ``quantile`` are the standard deviation and absolute error
-    quantile in seconds. ``budget`` has one row per ``tau`` and one column per
-    exponent in ``alphas``. Each row sums to ``sigma**2`` in s². Common fields
-    have the same meaning as in :class:`HoldoverResult`.
-    """
-
-    tau: np.ndarray
-    sigma: np.ndarray
-    quantile: np.ndarray
-    alphas: np.ndarray
-    budget: np.ndarray
-    train: float
-    grow: int
-    drift: bool
-    anchor: bool
-    confidence: float
-    limit: float
-    time_to_limit: float
+    tau: np.ndarray      # holdover times [s]
+    sigma: np.ndarray    # predicted error std [s]
+    quantile: np.ndarray # Gaussian |error| quantile [s]
+    alphas: np.ndarray   # noise exponents alpha, descending
+    budget: np.ndarray   # variance budget (n_tau, n_alpha) [s^2]
+    train: float         # fixed training window [s], NaN if grow > 0
+    grow: int            # training window multiple of tau (0 if fixed)
+    drift: bool          # parabola fit
+    anchor: bool         # anchor at last training sample
+    confidence: float    # quantile level
+    limit: float         # error limit [s], NaN if none
+    time_to_limit: float # holdover time [s] where quantile reaches limit
 
 
 @_map_errors
@@ -83,31 +66,8 @@ def holdover(
     limit: float | None = None,
     confidence: float = 0.95,
 ) -> HoldoverResult | HoldoverPrediction:
-    """Measure or predict a clock's time error in seconds after it loses its reference.
-
-    ``holdover(record)`` returns a ``HoldoverResult`` from a sliding fit on
-    phase data. Use ``drift=True`` for a parabola and ``anchor=False`` to
-    start from the fitted value. NaN readings are gaps.
-
-    ``holdover(record, model)`` uses a ``ClockModel`` as the Kalman predictor
-    and adds its predicted standard deviation in ``claimed``. Use ``train``
-    and ``tau`` with this form, leaving ``drift`` and ``anchor`` at their defaults.
-
-    ``holdover(noise_model, ...)`` returns a ``HoldoverPrediction`` with
-    ``sigma`` and a variance budget by noise type. Pass a ``PowerLawFit``,
-    ``NoiseFit``, ``ClockModel``, or a mapping of h_α by exponent or noise type.
-    A mapping requires ``tau0``. Supply ``train`` or both ``grow`` and ``tau``.
-
-    ``train`` and the increasing holdover times in ``tau`` are whole multiples
-    of the sample interval, in seconds. A record defaults to a quarter of its
-    length for training, and ``tau`` defaults to octave spacing. In the fit
-    and noise-model forms, ``grow=k`` sets training to k times each holdover
-    time. With ``limit`` in seconds, ``time_to_limit`` is when the absolute
-    error quantile at ``confidence`` reaches it.
-
-    See the `holdover guide`_ for the methods and worked examples.
-
-    .. _holdover guide: https://ianlap.github.io/SigmaTau.jl/dev/reference/holdover/
+    """Empirical holdover on `PhaseData` (sliding LSQ or Kalman with `model`) -> `HoldoverResult`,
+    or analytical prediction from a `PowerLawFit`/`NoiseFit`/`ClockModel`/mapping -> `HoldoverPrediction`.
     """
     reject_frequency_record(data, "holdover")
     kw: dict[str, Any] = {"confidence": float(confidence)}
@@ -126,25 +86,22 @@ def holdover(
 
     if isinstance(data, PhaseData):
         record = to_jl_data(data)
-        if model is None:
-            result = jl.holdover(record, **kw)
-        else:
-            result = jl.holdover(record, model._jl(), **kw)
+        res = jl.holdover(record, **kw) if model is None else jl.holdover(record, model._jl(), **kw)
         return HoldoverResult(
-            tau=np_f64(result.tau),
-            rms=np_f64(result.rms),
-            quantile=np_f64(result.quantile),
-            worst=np_f64(result.worst),
-            mean=np_f64(result.mean),
-            n=np_int(result.n),
-            claimed=np_f64(result.claimed),
-            train=float(result.train),
-            grow=int(result.grow),
-            drift=bool(result.drift),
-            anchor=bool(result.anchor),
-            confidence=float(result.confidence),
-            limit=float(result.limit),
-            time_to_limit=float(result.time_to_limit),
+            tau=np_f64(res.tau),
+            rms=np_f64(res.rms),
+            quantile=np_f64(res.quantile),
+            worst=np_f64(res.worst),
+            mean=np_f64(res.mean),
+            n=np_int(res.n),
+            claimed=np_f64(res.claimed),
+            train=float(res.train),
+            grow=int(res.grow),
+            drift=bool(res.drift),
+            anchor=bool(res.anchor),
+            confidence=float(res.confidence),
+            limit=float(res.limit),
+            time_to_limit=float(res.time_to_limit),
         )
 
     if train is None and grow is None:
@@ -153,18 +110,18 @@ def holdover(
         tau0 = getattr(data, "tau0", None)
     if tau0 is not None:
         kw["tau0"] = float(tau0)
-    result = jl.holdover(_noise_model_to_jl(data), **kw)
+    res = jl.holdover(_noise_model_to_jl(data), **kw)
     return HoldoverPrediction(
-        tau=np_f64(result.tau),
-        sigma=np_f64(result.sigma),
-        quantile=np_f64(result.quantile),
-        alphas=np_int(result.alphas),
-        budget=np_f64(result.budget),
-        train=float(result.train),
-        grow=int(result.grow),
-        drift=bool(result.drift),
-        anchor=bool(result.anchor),
-        confidence=float(result.confidence),
-        limit=float(result.limit),
-        time_to_limit=float(result.time_to_limit),
+        tau=np_f64(res.tau),
+        sigma=np_f64(res.sigma),
+        quantile=np_f64(res.quantile),
+        alphas=np_int(res.alphas),
+        budget=np_f64(res.budget),
+        train=float(res.train),
+        grow=int(res.grow),
+        drift=bool(res.drift),
+        anchor=bool(res.anchor),
+        confidence=float(res.confidence),
+        limit=float(res.limit),
+        time_to_limit=float(res.time_to_limit),
     )

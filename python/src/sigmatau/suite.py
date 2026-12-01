@@ -1,11 +1,4 @@
-"""Several deviations in one call, and the separation of clocks measured against
-each other.
-
-``stability`` runs a set of estimators on one record and returns a
-``StabilitySuite``. ``ncornered_hat`` gives the deviation of each clock from the
-deviations measured between every pair of them, and ``groslambert`` gives its
-Allan deviation from the difference records themselves.
-"""
+"""Multi-estimator suites (`stability`) and multi-clock separation (`ncornered_hat`, `groslambert`)."""
 
 from __future__ import annotations
 
@@ -33,20 +26,16 @@ from .types import (
 
 DEFAULT_DEVIATIONS = tuple(str(s) for s in jl.DEFAULT_DEVIATIONS)
 
-# A Julia matrix for the matrix forms, with the cells that are not given left
-# unassigned: Julia reads either triangle, so only the measured pairs are set.
 _new_result_matrix = jl.seval("n -> Matrix{StabilityResult}(undef, n, n)")
 _new_data_matrix = jl.seval("n -> Matrix{AbstractTimingData}(undef, n, n)")
 _assign_result = jl.seval("(M, r, i, j) -> (M[i, j] = r; nothing)")
 
 
 def _names(names):
-    """The ``names`` keyword for Julia, or none to keep its default."""
     return {} if names is None else {"names": VecStr([str(n) for n in names])}
 
 
 def _fill_matrix(new, convert, matrix, name):
-    """A part-filled square Julia matrix from a list of lists with ``None`` holes."""
     n = len(matrix)
     jl_matrix = new(n)
     for i, row in enumerate(matrix):
@@ -73,22 +62,7 @@ def stability(
     remove_drift: bool = True,
     noise: str | Sequence[str] | PowerLawFit = "auto",
 ) -> StabilitySuite:
-    """Several deviations of the record ``data`` in a single call, as a
-    ``StabilitySuite`` indexed by name.
-
-    ``devs`` names the estimators to run, from :func:`estimators`; one name
-    runs one estimator. The default
-    is ``DEFAULT_DEVIATIONS``, ``("adev", "mdev", "hdev", "mhdev")``. ``m`` is a
-    ``TauMode`` grid, cut for each estimator at the largest averaging factor it
-    supports, or a sequence of averaging factors that every estimator takes as
-    it stands. ``theo1`` reads such a sequence as even Thêo1 factors and
-    ``theoh`` as factors of τ = m·τ₀, so prefer a ``TauMode`` when the suite
-    mixes them with other estimators.
-
-    ``ci``, ``confidence`` and ``noise`` are those of the estimators.
-    ``correct_bias`` reaches the total estimators and ``theo1``, and
-    ``remove_drift`` the Hadamard family.
-    """
+    """Run multiple static estimators `devs` on `data` over `m` -> `StabilitySuite`."""
     return suite_from_jl(
         jl.stability(
             to_jl_data(data),
@@ -108,41 +82,15 @@ def ncornered_hat(
     *results: StabilityResult | Sequence[Sequence[StabilityResult | None]],
     names: Sequence[str] | None = None,
 ) -> HatResult:
-    """Deviation of each of N ≥ 3 clocks from the deviations measured between every
-    pair of them: the three-cornered hat of Gray and Allan (1974) and its
-    extension to N clocks (SP1065 §10.14).
-
-    Two call forms for ``*results``:
-
-    - ``ncornered_hat(r_ab, r_bc, r_ca)``: for three clocks, the results for
-      A−B, B−C and C−A. The clocks are returned in the order A, B, C.
-    - ``ncornered_hat(matrix)``: a square list of lists whose entry ``[i][j]``
-      is the result of an estimator on the difference record of clocks i and j,
-      counted from 0, with ``None`` elsewhere. One entry per pair is enough, in
-      either triangle.
-
-    The sign of each difference does not matter. All results must come from
-    one estimator on one τ grid, and the estimator must be one whose variance
-    adds for independent clocks, such as ``adev``, ``mdev`` or ``hdev``.
-
-    ``names`` gives one name per clock: ``"A"``, ``"B"``, ``"C"`` for three
-    results and ``"clock 1"``, ``"clock 2"``, … for a matrix by default. The
-    result is a ``HatResult``, one ``StabilityResult`` per clock with its name.
-
-    The estimate can be negative for a clock much more stable than the others,
-    for clocks that are correlated and where few terms are averaged; ``dev``
-    is ``nan`` there. The EDF and the interval are filled when every input has
-    an EDF (Vernotte and Lantz 2019, Appendix B). The interval is too narrow
-    for a clock that is no longer resolved under the others.
+    """N-cornered hat (`N >= 3`) from `(r_ab, r_bc, r_ca)` or a square pairwise matrix -> `HatResult`.
+    Negative variance estimates become `NaN` in `dev`.
     """
     kwargs = _names(names)
     if len(results) == 3:
         return hat_from_jl(jl.ncornered_hat(*(result_to_jl(r) for r in results), **kwargs))
-
     if len(results) == 1:
         jl_matrix = _fill_matrix(_new_result_matrix, result_to_jl, results[0], "ncornered_hat")
         return hat_from_jl(jl.ncornered_hat(jl_matrix, **kwargs))
-
     raise TypeError(
         "ncornered_hat: pass three pairwise results (r_ab, r_bc, r_ca) "
         "or one square matrix of results"
@@ -158,41 +106,8 @@ def groslambert(
     weighted: bool = False,
     names: Sequence[str] | None = None,
 ) -> HatResult:
-    """Allan deviation of each of N ≥ 3 clocks from the difference records between
-    them, by the Groslambert covariance: the cross Allan variance of two records
-    that share the clock (Vernotte, Calosso and Rubiola 2016, after Groslambert
-    et al. 1981).
-
-    Two call forms for ``*records``, which are ``PhaseData`` or
-    ``FrequencyData`` records with one sample interval and length and no gaps:
-
-    - ``groslambert(x_ab, x_bc, x_ca)``: for three clocks, the records A−B, B−C
-      and C−A. The clocks are returned in the order A, B, C.
-    - ``groslambert(matrix)``: a square list of lists whose entry ``[i][j]`` is
-      the record x_i − x_j, counted from 0, with ``None`` elsewhere. One entry
-      per pair is enough, in either triangle: the entry across the diagonal
-      stands in, with its sign reversed.
-
-    Noise that each record carries on its own, such as that of the counter
-    that measured it, biases the hat of :func:`ncornered_hat` and averages out
-    of the covariance. Like the hat, the estimate can be negative for a clock
-    much more stable than the others; ``dev`` is ``nan`` there.
-
-    ``m`` is a ``TauMode`` grid or a sequence of averaging factors. The result
-    is a ``HatResult``: an ``"adev"`` ``StabilityResult`` per clock, without
-    noise types, with the names of the clocks, given by ``names`` as for
-    :func:`ncornered_hat`.
-
-    ``interval="chi2"`` gives the χ² interval at ``confidence`` on the EDF of
-    the estimate, from the variance model of Vernotte and Lantz (2019,
-    Appendix B). It holds for a clock that dominates its records and is too
-    narrow for a clock that is no longer resolved under the others.
-    ``interval="klts"``, for three clocks, gives the interval of Lantz et al.
-    (2019), which is given also where the estimate is negative.
-
-    With ``weighted=True`` and four clocks or more, each pair of the other
-    clocks counts by the inverse of the product of its two records' Allan
-    variances, so that a quiet clock is read against the other quiet clocks.
+    """Groslambert covariance ADEV for `N >= 3` clocks from `(x_ab, x_bc, x_ca)` or a square matrix -> `HatResult`.
+    `interval` ∈ `"chi2"`, `"klts"` (3 clocks); `weighted=True` uses inverse-variance weights for `N >= 4`.
     """
     kwargs = {
         "confidence": float(confidence),
@@ -203,11 +118,9 @@ def groslambert(
     if len(records) == 3:
         separated = jl.groslambert(*(to_jl_data(r) for r in records), resolve_m(m), **kwargs)
         return hat_from_jl(separated)
-
     if len(records) == 1:
         jl_matrix = _fill_matrix(_new_data_matrix, to_jl_data, records[0], "groslambert")
         return hat_from_jl(jl.groslambert(jl_matrix, resolve_m(m), **kwargs))
-
     raise TypeError(
         "groslambert: pass three difference records (x_ab, x_bc, x_ca) "
         "or one square matrix of records"

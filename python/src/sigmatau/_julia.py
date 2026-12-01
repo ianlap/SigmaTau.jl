@@ -1,9 +1,4 @@
-"""Julia bootstrap: one embedded Julia runtime with SigmaTau.jl loaded.
-
-Importing this module starts (or attaches to) the in-process Julia runtime via
-juliacall, loads SigmaTau, and caches the conversion targets used at the
-Python↔Julia boundary. Every other module imports ``jl`` from here.
-"""
+"""Embedded Julia runtime bootstrap for SigmaTau.jl via juliacall."""
 
 from __future__ import annotations
 
@@ -12,10 +7,6 @@ import os
 import sys
 import warnings
 
-# juliacall reads its configuration from the environment at import time. Signal
-# handling must be Julia's, or Ctrl-C during a long call can crash the process,
-# and Julia needs more than one thread for the threaded loops of the total and
-# Thêo estimators. Settings the user has made are kept.
 if "juliacall" in sys.modules:
     warnings.warn(
         "juliacall was imported before sigmatau, so sigmatau could not "
@@ -38,30 +29,24 @@ else:
 import juliacall
 from juliacall import JuliaError
 
-# A private module keeps SigmaTau's exports out of the process-shared Main
-# namespace (another embedded-Julia package may also be running here).
-jl = juliacall.newmodule("SigmaTauPy")
+jl = juliacall.newmodule("SigmaTauPy") # private namespace keeps SigmaTau exports out of Main
 jl.seval("using SigmaTau")
 jl.seval("import Random")
 
-# Conversion targets and helpers, seval'd once. `juliacall.convert` needs the
-# Julia type objects; the lambdas cover constructs attribute access can't reach.
 Char = jl.seval("Char")
 VecF64 = jl.seval("Vector{Float64}")
 VecInt = jl.seval("Vector{Int}")
 VecStr = jl.seval("Vector{String}")
 VecResult = jl.seval("Vector{StabilityResult}")
 DictIntF64 = jl.seval("Dict{Int,Float64}")
-_to_syms = jl.seval("v -> Symbol.(v)")  # Vector{String} -> Vector{Symbol}
+_to_syms = jl.seval("v -> Symbol.(v)") # Vector{String} -> Vector{Symbol}
 
-# Rebuild a Julia StabilityResult from unpacked Python fields (save/ncornered_hat).
 _make_result = jl.seval("""
     (dt, tau, dev, noise, lo, hi, edf, neff, tau0, n, confidence) -> StabilityResult(
         Symbol(dt), tau, dev, noise,
         [(lo = l, hi = h) for (l, h) in zip(lo, hi)], edf, neff, tau0, n, confidence)
 """)
 
-# Classify a Julia exception for _map_errors: (python-error-kind, message).
 _err_info = jl.seval("""
     e -> e isa ArgumentError ? ("value", e.msg) :
          e isa DomainError   ? ("value", sprint(showerror, e)) :
@@ -76,29 +61,25 @@ _PY_ERR = {"value": ValueError, "key": KeyError, "type": TypeError, "os": OSErro
 
 
 def _map_errors(fn):
-    """Re-raise Julia exceptions as native Python ones (ValueError, KeyError, …).
-
-    The original JuliaError stays reachable as ``exc.julia_error``; the Julia
-    backtrace is dropped from the traceback (``raise … from None``).
-    """
+    """Translate Julia exceptions to native Python types, preserving `exc.julia_error`."""
 
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
-        except JuliaError as e:
-            kind, msg = _err_info(e.exception)
+        except JuliaError as exc:
+            kind, msg = _err_info(exc.exception)
             if kind == "other":
                 raise
             err = _PY_ERR[kind](str(msg))
-            err.julia_error = e
+            err.julia_error = exc
             raise err from None
 
     return wrapper
 
 
 def julia_version() -> str:
-    """Version of the embedded Julia runtime (for bug reports)."""
+    """Version of the embedded Julia runtime."""
     return str(jl.seval("string(VERSION)"))
 
 

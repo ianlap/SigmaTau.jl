@@ -1,9 +1,4 @@
-"""Estimators for two simultaneous records of one device.
-
-With each record taken against its own reference or through its own channel,
-the cross-spectrum and the cross Allan variance keep the noise that the two
-share, and the noise in only one averages toward zero.
-"""
+"""Two-channel cross-spectrum and cross Allan variance estimators."""
 
 from __future__ import annotations
 
@@ -25,18 +20,7 @@ def cross_psd_y(
     noverlap: int | None = None,
     taper: str = "hann",
 ) -> CrossSpectralResult:
-    """Cross power spectral density of the fractional frequency of two simultaneous
-    records of one device, in 1/Hz.
-
-    The estimate is Welch's average of cross-periodograms (Welch 1967): that of
-    :func:`psd_y` with the product of the two channels' transforms in place of
-    the squared magnitude. Its real part is reported. Noise in only one channel
-    averages toward zero and leaves the residual given in ``floor``.
-
-    ``a`` and ``b`` are two ``PhaseData`` or two ``FrequencyData`` records with
-    the same sample interval and length and no gaps. ``nperseg``, ``noverlap``
-    and ``taper`` are those of :func:`psd_y`.
-    """
+    """Real part of Welch fractional-frequency cross-PSD `Re(S_y,ab(f))` [1/Hz] (gap-free, equal length/tau0)."""
     return cross_spectral_from_jl(
         jl.cross_psd_y(to_jl_data(a), to_jl_data(b), **_welch_kwargs(nperseg, noverlap, taper))
     )
@@ -51,16 +35,7 @@ def cross_psd_x(
     noverlap: int | None = None,
     taper: str = "hann",
 ) -> CrossSpectralResult:
-    """Cross power spectral density of the time fluctuations of two simultaneous
-    records of one device, in s²/Hz.
-
-    It is the estimate of :func:`cross_psd_y`, its floor and the spectrum of
-    each channel, each divided by the response of the first difference as in
-    :func:`psd_x`. Every field is ``nan`` at f = 0.
-
-    ``a``, ``b``, ``noverlap`` and ``taper`` are those of :func:`cross_psd_y`,
-    and ``nperseg`` is counted and its default chosen as in :func:`psd_x`.
-    """
+    """Real part of Welch phase cross-PSD `Re(S_x,ab(f))` [s^2/Hz] (`NaN` at DC; gap-free, equal length/tau0)."""
     return cross_spectral_from_jl(
         jl.cross_psd_x(to_jl_data(a), to_jl_data(b), **_welch_kwargs(nperseg, noverlap, taper))
     )
@@ -72,20 +47,7 @@ def cross_adev(
     b: PhaseData | FrequencyData,
     m: TauMode | Sequence[int] = Octave,
 ) -> CrossStabilityResult:
-    """Cross Allan variance of two simultaneous records of one device: the
-    overlapping Allan variance with the square of each second difference
-    replaced by the product of the two channels' second differences.
-
-    This is the two-sample covariance that Vernotte, Calosso and Rubiola (2016)
-    call the Groslambert covariance. It estimates the Allan variance of the
-    noise the channels share; noise in only one averages toward zero, to within
-    the ``uncertainty`` given at each τ. The estimate can be negative:
-    ``covar`` keeps the sign, and ``dev`` is ``nan`` there.
-
-    ``a`` and ``b`` are two ``PhaseData`` or two ``FrequencyData`` records with
-    the same sample interval and length and no gaps, and ``m`` is a
-    ``TauMode`` grid or a sequence of averaging factors.
-    """
+    """Cross Allan variance (Groslambert covariance) of simultaneous records `a`, `b` (gap-free) -> `CrossStabilityResult`."""
     return cross_stability_from_jl(jl.cross_adev(to_jl_data(a), to_jl_data(b), resolve_m(m)))
 
 
