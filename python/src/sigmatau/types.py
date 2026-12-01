@@ -25,7 +25,7 @@ class PhaseData:
     x: np.ndarray            # phase samples [s]
     tau0: float = 1.0        # sample interval [s]
     source: str = "user"     # file path or "user"
-    start: float | None = None # seconds since 2000-01-01T00:00Z, or None
+    start: float | None = None  # seconds since 2000-01-01T00:00Z, or None
 
     def __post_init__(self) -> None:
         x = _as_samples(self.x, "PhaseData")
@@ -41,18 +41,22 @@ class PhaseData:
         return f"PhaseData(N={self.x.size}, tau0={self.tau0} s{src})"
 
     def to_frequency(self) -> FrequencyData:
-        """First-difference to fractional frequency `y[k] = (x[k+1] - x[k]) / tau0` (`N - 1` samples)."""
+        """First-difference to fractional frequency `y[k] = (x[k+1] - x[k]) / tau0` (`N - 1`
+        samples).
+        """
         return FrequencyData(np.diff(self.x) / self.tau0, self.tau0, self.source, self.start)
 
 
 @dataclass(frozen=True)
 class FrequencyData:
-    """Uniformly sampled fractional frequency `y(t)` [dimensionless] at interval `tau0` [s] (`N >= 2`)."""
+    """Uniformly sampled fractional frequency `y(t)` [dimensionless] at interval `tau0` [s] (`N >=
+    2`).
+    """
 
     y: np.ndarray              # fractional frequency samples
     tau0: float = 1.0          # sample interval [s]
     source: str = "user"       # file path or "user"
-    start: float | None = None # seconds since 2000-01-01T00:00Z, or None
+    start: float | None = None  # seconds since 2000-01-01T00:00Z, or None
 
     def __post_init__(self) -> None:
         y = _as_samples(self.y, "FrequencyData")
@@ -68,7 +72,9 @@ class FrequencyData:
         return f"FrequencyData(N={self.y.size}, tau0={self.tau0} s{src})"
 
     def to_phase(self) -> PhaseData:
-        """Integrate to phase `x[k+1] = x[k] + tau0 * y[k]` (`N + 1` samples); raises `ValueError` on `NaN`."""
+        """Integrate to phase `x[k+1] = x[k] + tau0 * y[k]` (`N + 1` samples); raises `ValueError`
+        on `NaN`.
+        """
         if np.isnan(self.y).any():
             raise ValueError(
                 "to_phase: a missing frequency sample leaves the phase after it unknown; "
@@ -87,7 +93,9 @@ def start_time(data: PhaseData | FrequencyData) -> datetime | None:
 
 @dataclass(frozen=True)
 class StabilityResult:
-    """Stability deviation curve `dev(tau)` with optional χ² confidence bounds, EDF, and noise labels."""
+    """Stability deviation curve `dev(tau)` with optional χ² confidence bounds, EDF, and noise
+    labels.
+    """
 
     deviation_type: str             # estimator name (e.g. "adev", "mdev")
     tau: np.ndarray                 # averaging times [s]
@@ -99,7 +107,7 @@ class StabilityResult:
     neff: np.ndarray                # terms averaged at each tau
     tau0: float = float("nan")      # sample interval [s]
     n: int = 0                      # phase sample count
-    confidence: float | None = None # CI level, or None
+    confidence: float | None = None  # CI level, or None
 
     def __repr__(self) -> str:
         n = self.tau.size
@@ -114,9 +122,10 @@ class StabilityResult:
 
 @dataclass(frozen=True)
 class StabilitySuite:
-    """Collection of `StabilityResult`s from `stability`, indexable by estimator name or position."""
+    """Collection of `StabilityResult`s from `stability`, indexable by estimator name or position.
+    """
 
-    results: tuple[StabilityResult, ...] # ordered estimator results
+    results: tuple[StabilityResult, ...]  # ordered estimator results
     data_kind: str                       # "phase" or "frequency"
     tau0: float                          # sample interval [s]
     n: int                               # phase sample count
@@ -155,9 +164,11 @@ class StabilitySuite:
 
 @dataclass(frozen=True)
 class HatResult:
-    """Per-clock separated deviations from `ncornered_hat` or `groslambert`, indexable by name or position."""
+    """Per-clock separated deviations from `ncornered_hat` or `groslambert`, indexable by name or
+    position.
+    """
 
-    clocks: tuple[StabilityResult, ...] # per-clock stability results
+    clocks: tuple[StabilityResult, ...]  # per-clock stability results
     names: tuple[str, ...]              # clock names
     method: str                         # "hat" or "groslambert"
 
@@ -182,7 +193,7 @@ class HatResult:
 class SpectralResult:
     """One-sided Welch PSD estimate from `psd_y`, `psd_x`, or `ssb_phase_noise`."""
 
-    spectral_type: str # "Sy", "Sx", or "L"
+    spectral_type: str  # "Sy", "Sx", or "L"
     freq: np.ndarray   # Fourier frequencies [Hz]
     psd: np.ndarray    # spectral density in `units`
     units: str         # "per_Hz", "s2_per_Hz", or "dBc_per_Hz"
@@ -201,9 +212,11 @@ class SpectralResult:
 
 @dataclass(frozen=True)
 class DynamicStabilityResult:
-    """Sliding-window stability map `dev[i, j]` at window centers `t` [s] and averaging times `tau` [s]."""
+    """Sliding-window stability map `dev[i, j]` at window centers `t` [s] and averaging times `tau`
+    [s].
+    """
 
-    deviation_type: str # "dadev" or "dhdev"
+    deviation_type: str  # "dadev" or "dhdev"
     t: np.ndarray       # window centers [s]
     tau: np.ndarray     # averaging times [s]
     dev: np.ndarray     # (n_windows, n_tau) deviations
@@ -222,7 +235,9 @@ class DynamicStabilityResult:
 
 @dataclass(frozen=True)
 class DriftFit:
-    """Fitted frequency drift model `y(t)` with parameter SEs, end-of-record `rate` [1/day], and residuals."""
+    """Fitted frequency drift model `y(t)` with parameter SEs, end-of-record `rate` [1/day], and
+    residuals.
+    """
 
     model: str          # "linear", "quadratic", "log", or "diffusion"
     method: str         # estimator name in DRIFT_METHODS
@@ -241,9 +256,11 @@ class DriftFit:
 
 @dataclass(frozen=True)
 class PowerLawFit:
-    """NNLS power-law model `S_y(f) = sum(h_alpha * f^alpha)` [1/Hz] fitted to a deviation or spectrum."""
+    """NNLS power-law model `S_y(f) = sum(h_alpha * f^alpha)` [1/Hz] fitted to a deviation or
+    spectrum.
+    """
 
-    alphas: np.ndarray # exponents alpha, descending
+    alphas: np.ndarray  # exponents alpha, descending
     h: np.ndarray      # PSD coefficients h_alpha >= 0
     source: str        # fitted estimator or spectrum quantity
     tau0: float        # sample interval [s], NaN for tabulated spectra
@@ -260,7 +277,7 @@ class PowerLawFit:
 class CrossSpectralResult:
     """Two-channel Welch cross-PSD: `psd = Re(S_ab)`, residual `floor = sqrt(S_aa * S_bb / K)`."""
 
-    spectral_type: str # "Sy" or "Sx"
+    spectral_type: str  # "Sy" or "Sx"
     freq: np.ndarray   # Fourier frequencies [Hz]
     psd: np.ndarray    # real part of cross-PSD
     floor: np.ndarray  # uncorrelated residual floor
@@ -280,12 +297,14 @@ class CrossSpectralResult:
 
 @dataclass(frozen=True)
 class CrossStabilityResult:
-    """Two-channel cross Allan variance (Groslambert covariance): signed `covar`, `dev = sqrt(covar)`."""
+    """Two-channel cross Allan variance (Groslambert covariance): signed `covar`, `dev =
+    sqrt(covar)`.
+    """
 
     tau: np.ndarray         # averaging times [s]
     covar: np.ndarray       # signed cross Allan variance
     dev: np.ndarray         # sqrt(covar) where positive, else NaN
-    uncertainty: np.ndarray # standard uncertainty of covar
+    uncertainty: np.ndarray  # standard uncertainty of covar
     dev_a: np.ndarray       # channel A ADEV
     dev_b: np.ndarray       # channel B ADEV
     neff: np.ndarray        # second-difference pairs averaged

@@ -1,4 +1,5 @@
-"""Multi-estimator suites (`stability`) and multi-clock separation (`ncornered_hat`, `groslambert`)."""
+"""Multi-estimator suites (`stability`) and multi-clock separation (`ncornered_hat`, `groslambert`).
+"""
 
 from __future__ import annotations
 
@@ -82,7 +83,8 @@ def ncornered_hat(
     *results: StabilityResult | Sequence[Sequence[StabilityResult | None]],
     names: Sequence[str] | None = None,
 ) -> HatResult:
-    """N-cornered hat (`N >= 3`) from `(r_ab, r_bc, r_ca)` or a square pairwise matrix -> `HatResult`.
+    """N-cornered hat (`N >= 3`) from `(r_ab, r_bc, r_ca)` or a square pairwise matrix ->
+    `HatResult`.
     Negative variance estimates become `NaN` in `dev`.
     """
     kwargs = _names(names)
@@ -106,8 +108,10 @@ def groslambert(
     weighted: bool = False,
     names: Sequence[str] | None = None,
 ) -> HatResult:
-    """Groslambert covariance ADEV for `N >= 3` clocks from `(x_ab, x_bc, x_ca)` or a square matrix -> `HatResult`.
-    `interval` ∈ `"chi2"`, `"klts"` (3 clocks); `weighted=True` uses inverse-variance weights for `N >= 4`.
+    """Groslambert covariance ADEV for `N >= 3` clocks from `(x_ab, x_bc, x_ca)` or a square matrix
+    -> `HatResult`.
+    `interval` ∈ `"chi2"`, `"klts"` (3 clocks); `weighted=True` uses inverse-variance weights for `N
+    >= 4`.
     """
     kwargs = {
         "confidence": float(confidence),

@@ -164,7 +164,8 @@ def test_start_time_from_timestamps(tmp_path):
 def test_sample_statistics_histogram_and_acf(small_phase):
     f = small_phase.to_frequency()
     s = st.sample_statistics(f)
-    assert s["n"] == f.y.size and s["median"] == np.median(f.y) and s["noise"] in st.identify_noise(f, [1])
+    assert s["n"] == f.y.size and s["median"] == np.median(f.y)
+    assert s["noise"] in st.identify_noise(f, [1])
     np.testing.assert_allclose(s["std"], np.std(f.y, ddof=1))
     np.testing.assert_allclose(st.sample_statistics(small_phase)["std_y"], s["std"])
     h = st.sample_histogram(f, bins=5)

@@ -46,7 +46,9 @@ def powerlaw_fit(
     alphas: Sequence[int] = (2, 1, 0, -1, -2),
     f_carrier: float | None = None,
 ) -> PowerLawFit:
-    """NNLS fit of `S_y(f) = sum(h_alpha * f^alpha)` to a record, `StabilityResult`, `SpectralResult`, or `(f, S)` points."""
+    """NNLS fit of `S_y(f) = sum(h_alpha * f^alpha)` to a record, `StabilityResult`,
+    `SpectralResult`, or `(f, S)` points.
+    """
     kwargs = {"alphas": to_jl_ints(alphas)}
     if isinstance(data, (PhaseData, FrequencyData)):
         args = (to_jl_data(data),) if second is None else (to_jl_data(data), resolve_m(second))
@@ -76,7 +78,8 @@ def powerlaw_sigma(
     deviation: str = "adev",
     tau0: float | None = None,
 ) -> np.ndarray | float:
-    """Exact sampled-process `sigma(tau)` for `deviation` ∈ `"adev"`, `"mdev"`, `"hdev"`, `"mhdev"` at `tau` [s].
+    """Exact sampled-process `sigma(tau)` for `deviation` ∈ `"adev"`, `"mdev"`, `"hdev"`, `"mhdev"`
+    at `tau` [s].
     `tau0` is inferred from `PowerLawFit`/`NoiseFit`/`ClockModel` and required for a raw mapping.
     """
     kwargs = {"deviation": jl.Symbol(str(deviation))}
@@ -99,7 +102,8 @@ def powerlaw_psd(
     quantity: str = "Sy",
     f_carrier: float | None = None,
 ) -> np.ndarray:
-    """Evaluate power-law model `h` at frequencies `f` [Hz] as `quantity` (`"Sy"`, `"Sx"`, `"Sphi"`, `"L"`).
+    """Evaluate power-law model `h` at frequencies `f` [Hz] as `quantity` (`"Sy"`, `"Sx"`, `"Sphi"`,
+    `"L"`).
     `"Sphi"` and `"L"` require `f_carrier` [Hz].
     """
     kwargs = {"quantity": jl.Symbol(str(quantity))}

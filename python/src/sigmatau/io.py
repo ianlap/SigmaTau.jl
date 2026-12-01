@@ -51,7 +51,8 @@ def read_phase(
     fillgaps: bool = False,
 ) -> PhaseData:
     """Read numeric text columns from `path` -> `PhaseData` [s] (1-based `time_col`/`value_col`).
-    Infers `tau0` from kwarg > header > time column; missing timestamps become `NaN` (or filled if `fillgaps=True`).
+    Infers `tau0` from kwarg > header > time column; missing timestamps become `NaN` (or filled if
+    `fillgaps=True`).
     """
     return data_from_jl(
         jl.read_phase(
@@ -97,8 +98,10 @@ def read_data(
     fillgaps: bool = False,
     keep_zeros: bool = False,
 ) -> PhaseData | FrequencyData:
-    """Read a measurement file (`columns`, `stable32`, `timelab`, `counter`, `table`, `bipm_utc`, `rinex_clk`) -> `PhaseData | FrequencyData`.
-    Auto-detects `format` and `kind` by default; `column` selects a column/clock by 1-based index or name.
+    """Read a measurement file (`columns`, `stable32`, `timelab`, `counter`, `table`, `bipm_utc`,
+    `rinex_clk`) -> `PhaseData | FrequencyData`.
+    Auto-detects `format` and `kind` by default; `column` selects a column/clock by 1-based index or
+    name.
     """
     kwargs = {
         "format": jl.Symbol(str(format)),
@@ -129,7 +132,9 @@ def detect_format(path: str, *, delim: str | None = None) -> str:
 def detrend(
     data: PhaseData | FrequencyData, fit: DriftFit | None = None, *, method: str = "linear"
 ) -> PhaseData | FrequencyData:
-    """Remove trend (`"none"`, `"mean"`, `"endpoint"`, `"linear"`, `"quadratic"`) or a `DriftFit` from `data` (`NaN`-safe)."""
+    """Remove trend (`"none"`, `"mean"`, `"endpoint"`, `"linear"`, `"quadratic"`) or a `DriftFit`
+    from `data` (`NaN`-safe).
+    """
     if fit is not None:
         return data_from_jl(jl.detrend(to_jl_data(data), driftfit_to_jl(fit)))
     return data_from_jl(jl.detrend(to_jl_data(data), method=jl.Symbol(str(method))))
@@ -137,7 +142,8 @@ def detrend(
 
 @_map_errors
 def fillgaps(data: PhaseData | FrequencyData, *, form: str = "auto") -> PhaseData | FrequencyData:
-    """Fill `NaN` gaps by mirrored reflection (Howe & Schlossberger 2022), preserving measured samples.
+    """Fill `NaN` gaps by mirrored reflection (Howe & Schlossberger 2022), preserving measured
+    samples.
     `form` ∈ `"auto"`, `"phase"`, `"frequency"`.
     """
     return data_from_jl(jl.fillgaps(to_jl_data(data), form=jl.Symbol(str(form))))
@@ -145,13 +151,17 @@ def fillgaps(data: PhaseData | FrequencyData, *, form: str = "auto") -> PhaseDat
 
 @_map_errors
 def find_outliers(data: PhaseData | FrequencyData, *, n_sigma: float = 5.0) -> np.ndarray:
-    """0-based indices where `|y - median(y)| > n_sigma * MAD / 0.6745` (`NaN`-safe; tests diffs on `PhaseData`)."""
+    """0-based indices where `|y - median(y)| > n_sigma * MAD / 0.6745` (`NaN`-safe; tests diffs on
+    `PhaseData`).
+    """
     return np_int(jl.find_outliers(to_jl_data(data), nsigma=float(n_sigma))) - 1
 
 
 @_map_errors
 def summarize(data: PhaseData | FrequencyData) -> dict:
-    """Record summary dict: `n`, `tau0` [s], `span` [s], `gaps`, `outliers` (0-based), `drift_per_day`."""
+    """Record summary dict: `n`, `tau0` [s], `span` [s], `gaps`, `outliers` (0-based),
+    `drift_per_day`.
+    """
     summary = jl.summarize(to_jl_data(data))
     return {
         "n": int(summary.n),
@@ -165,15 +175,20 @@ def summarize(data: PhaseData | FrequencyData) -> dict:
 
 @_map_errors
 def sample_statistics(data: PhaseData | FrequencyData) -> dict:
-    """Sample summary stats dict: `n`, `gaps`, `min`, `max`, `mean`, `median`, `std`, `std_y`, `adev`, `noise`."""
+    """Sample summary stats dict: `n`, `gaps`, `min`, `max`, `mean`, `median`, `std`, `std_y`,
+    `adev`, `noise`.
+    """
     stats = jl.sample_statistics(to_jl_data(data))
-    out = {k: float(getattr(stats, k)) for k in ("min", "max", "mean", "median", "std", "std_y", "adev")}
+    keys = ("min", "max", "mean", "median", "std", "std_y", "adev")
+    out = {k: float(getattr(stats, k)) for k in keys}
     return {"n": int(stats.n), "gaps": int(stats.gaps), **out, "noise": str(stats.noise)}
 
 
 @_map_errors
 def sample_histogram(data: PhaseData | FrequencyData, *, bins: int | None = None) -> dict:
-    """Equal-width sample histogram (`bins=None` uses Scott's rule, <= 1000) -> dict(`edges`, `counts`, `n`, `mean`, `std`)."""
+    """Equal-width sample histogram (`bins=None` uses Scott's rule, <= 1000) -> dict(`edges`,
+    `counts`, `n`, `mean`, `std`).
+    """
     kw = {} if bins is None else {"bins": as_int(bins, "bins")}
     hist = jl.sample_histogram(to_jl_data(data), **kw)
     return {
@@ -187,7 +202,9 @@ def sample_histogram(data: PhaseData | FrequencyData, *, bins: int | None = None
 
 @_map_errors
 def acf(data: PhaseData | FrequencyData, *, m: int = 1, lags: int | None = None) -> dict:
-    """Sample autocorrelation at averaging factor `m` (gap-free) -> dict(`lag`, `r`, `m`, `tau`, `n`, `alpha`, `noise`)."""
+    """Sample autocorrelation at averaging factor `m` (gap-free) -> dict(`lag`, `r`, `m`, `tau`,
+    `n`, `alpha`, `noise`).
+    """
     kw = {"m": as_int(m, "m")}
     if lags is not None:
         kw["lags"] = as_int(lags, "lags")

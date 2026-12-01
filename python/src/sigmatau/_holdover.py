@@ -20,7 +20,7 @@ class HoldoverResult:
 
     tau: np.ndarray      # holdover times [s]
     rms: np.ndarray      # RMS time error [s]
-    quantile: np.ndarray # |error| quantile at `confidence` [s]
+    quantile: np.ndarray  # |error| quantile at `confidence` [s]
     worst: np.ndarray    # max |error| [s]
     mean: np.ndarray     # mean signed error [s]
     n: np.ndarray        # trial count per tau
@@ -31,16 +31,18 @@ class HoldoverResult:
     anchor: bool         # anchor at last training sample
     confidence: float    # quantile level
     limit: float         # error limit [s], NaN if none
-    time_to_limit: float # holdover time [s] where quantile reaches limit
+    time_to_limit: float  # holdover time [s] where quantile reaches limit
 
 
 @dataclass(frozen=True)
 class HoldoverPrediction:
-    """Analytical power-law holdover prediction: `sigma` [s], `quantile` [s], and variance `budget` [s^2]."""
+    """Analytical power-law holdover prediction: `sigma` [s], `quantile` [s], and variance `budget`
+    [s^2].
+    """
 
     tau: np.ndarray      # holdover times [s]
     sigma: np.ndarray    # predicted error std [s]
-    quantile: np.ndarray # Gaussian |error| quantile [s]
+    quantile: np.ndarray  # Gaussian |error| quantile [s]
     alphas: np.ndarray   # noise exponents alpha, descending
     budget: np.ndarray   # variance budget (n_tau, n_alpha) [s^2]
     train: float         # fixed training window [s], NaN if grow > 0
@@ -49,7 +51,7 @@ class HoldoverPrediction:
     anchor: bool         # anchor at last training sample
     confidence: float    # quantile level
     limit: float         # error limit [s], NaN if none
-    time_to_limit: float # holdover time [s] where quantile reaches limit
+    time_to_limit: float  # holdover time [s] where quantile reaches limit
 
 
 @_map_errors
@@ -67,7 +69,8 @@ def holdover(
     confidence: float = 0.95,
 ) -> HoldoverResult | HoldoverPrediction:
     """Empirical holdover on `PhaseData` (sliding LSQ or Kalman with `model`) -> `HoldoverResult`,
-    or analytical prediction from a `PowerLawFit`/`NoiseFit`/`ClockModel`/mapping -> `HoldoverPrediction`.
+    or analytical prediction from a `PowerLawFit`/`NoiseFit`/`ClockModel`/mapping ->
+    `HoldoverPrediction`.
     """
     reject_frequency_record(data, "holdover")
     kw: dict[str, Any] = {"confidence": float(confidence)}

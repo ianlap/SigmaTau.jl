@@ -1,4 +1,6 @@
-"""One-sided Welch PSD estimators (`psd_y`, `psd_x`, `ssb_phase_noise`), jitter, and spectrum-to-sigma."""
+"""One-sided Welch PSD estimators (`psd_y`, `psd_x`, `ssb_phase_noise`), jitter, and
+spectrum-to-sigma.
+"""
 
 from __future__ import annotations
 
@@ -26,7 +28,9 @@ def psd_y(
     noverlap: int | None = None,
     taper: str = "hann",
 ) -> SpectralResult:
-    """One-sided Welch PSD of fractional frequency `S_y(f)` [1/Hz] (any `NaN` gap makes the spectrum `NaN`)."""
+    """One-sided Welch PSD of fractional frequency `S_y(f)` [1/Hz] (any `NaN` gap makes the spectrum
+    `NaN`).
+    """
     return spectral_from_jl(jl.psd_y(to_jl_data(data), **_welch_kwargs(nperseg, noverlap, taper)))
 
 
@@ -66,7 +70,9 @@ def integrated_jitter(
     quantity: str = "L",
     band: tuple[float, float] | None = None,
 ) -> dict:
-    """Integrate phase spectrum over `band` [Hz] -> dict(`phase` [rad], `time` [s], `residual_fm` [Hz])."""
+    """Integrate phase spectrum over `band` [Hz] -> dict(`phase` [rad], `time` [s], `residual_fm`
+    [Hz]).
+    """
     kwargs = {"f_carrier": float(f_carrier)}
     if band is not None:
         kwargs["band"] = to_jl_f64(band)
@@ -84,7 +90,11 @@ def integrated_jitter(
     else:
         kwargs["quantity"] = jl.Symbol(str(quantity))
         res = jl.integrated_jitter(to_jl_f64(spectrum), to_jl_f64(S), **kwargs)
-    return {"phase": float(res.phase), "time": float(res.time), "residual_fm": float(res.residual_fm)}
+    return {
+        "phase": float(res.phase),
+        "time": float(res.time),
+        "residual_fm": float(res.residual_fm),
+    }
 
 
 @_map_errors
@@ -98,7 +108,8 @@ def spectrum_sigma(
     deviation: str = "adev",
     band: tuple[float, float] | None = None,
 ) -> dict:
-    """Convert tabulated spectrum `(f, S)` to `deviation` at `tau` [s] -> dict(`dev`, `below`, `above`, `band`).
+    """Convert tabulated spectrum `(f, S)` to `deviation` at `tau` [s] -> dict(`dev`, `below`,
+    `above`, `band`).
     `quantity` ∈ `"L"`, `"Sphi"`, `"Sx"`, `"Sy"` (`"L"`/`"Sphi"` require `f_carrier` [Hz]).
     """
     kwargs = {"quantity": jl.Symbol(str(quantity)), "deviation": jl.Symbol(str(deviation))}

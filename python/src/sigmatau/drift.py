@@ -14,8 +14,10 @@ DRIFT_METHODS = tuple(str(m) for m in jl.seval("SigmaTau.DRIFT_METHODS"))
 def drift_fit(
     data: PhaseData | FrequencyData, *, model: str = "linear", method: str = "frequency_fit"
 ) -> DriftFit:
-    """Fit frequency drift `model` (`"linear"`, `"quadratic"`, `"log"`, `"diffusion"`) -> `DriftFit`.
-    Linear `method` ∈ `"frequency_fit"`, `"phase_fit"`, `"bisection"`, `"second_difference"`, `"four_point"`.
+    """Fit frequency drift `model` (`"linear"`, `"quadratic"`, `"log"`, `"diffusion"`) ->
+    `DriftFit`.
+    Linear `method` ∈ `"frequency_fit"`, `"phase_fit"`, `"bisection"`, `"second_difference"`,
+    `"four_point"`.
     """
     return driftfit_from_jl(
         jl.drift_fit(to_jl_data(data), model=jl.Symbol(str(model)), method=jl.Symbol(str(method)))
