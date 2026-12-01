@@ -177,3 +177,41 @@ holdover_error
 tune_q
 simulate_clock
 ```
+
+## Checked examples
+
+These examples are run by `doctest = true`, so the numbers are checked on every docs build.
+
+```jldoctest
+julia> using SigmaTau
+
+julia> p = PhaseData(2e-9 .* (0:199), 1.0);    # a clock that gains 2 ns each second
+
+julia> m = ClockModel(; tau0 = 1.0, R = 1e-20, q1 = 1e-22, q2 = 1e-26);
+
+julia> kf = kalman_filter(p, m)
+KalmanResult, 200 samples, 2 states
+
+julia> kf.x[end, 2] ≈ 2e-9
+true
+```
+
+```jldoctest
+julia> using SigmaTau
+
+julia> m = ClockModel(; tau0 = 1.0, R = 1e-20, q1 = 1e-22, q2 = 1e-26);
+
+julia> kf = kalman_filter(PhaseData(zeros(200), 1.0), m);
+
+julia> ks = kalman_smooth(kf)
+Smoothed KalmanResult, 200 samples, 2 states
+
+julia> ks.P[1, 1, 100] < kf.P[1, 1, 100]    # the later samples add information
+true
+
+julia> round.(holdover_error(kf, [10.0, 100.0, 1000.0]); sigdigits = 3)
+3-element Vector{Float64}:
+ 4.82e-11
+ 1.63e-10
+ 2.12e-9
+```

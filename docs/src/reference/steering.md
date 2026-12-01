@@ -340,3 +340,27 @@ steer
 SteeringResult
 SteeringPrediction
 ```
+
+## Checked examples
+
+These examples are run by `doctest = true`, so the numbers are checked on every docs build.
+
+```jldoctest
+julia> using SigmaTau
+
+julia> g = steering_gains(3600.0, 60.0)    # settle in an hour, steer each minute
+SteeringGains(phase=4.553e-06 /s, frequency=0.03278, every 60 s)
+
+julia> round.(steering_poles(g).time_constants)
+2-element Vector{Float64}:
+ 3600.0
+ 3600.0
+
+julia> lqg_gains(3600.0; phase = 1e-3, frequency = 1e-3, steer = 1e5)
+SteeringGains(phase=6.503e-05 /s, frequency=0.5771, every 3600 s)
+
+julia> p = steering_poles(SteeringGains(0.02, 0.3, 0, 2.0));
+
+julia> p.stable, round.(p.time_constants; digits = 3)
+(true, [11.215, 11.215])
+```
