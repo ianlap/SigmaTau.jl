@@ -1,8 +1,4 @@
-"""Noise identification, EDF, confidence intervals and bias correction.
-
-The EDF and interval functions must reproduce a full adev(ci=True) result
-bitwise from its pieces. The record duration is (N-1)*tau0, as in Julia.
-"""
+"""Noise identification, EDF, confidence intervals, and bias correction parity tests."""
 
 from __future__ import annotations
 

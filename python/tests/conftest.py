@@ -1,9 +1,4 @@
-"""Shared session-scoped fixtures for the sigmatau test suite.
-
-The Julia runtime starts once per session (``import sigmatau`` is slow), so every
-fixture here is ``scope="session"``. The records are deterministic, without
-random numbers, unless a test seeds ``noise_gen``.
-"""
+"""Shared session-scoped deterministic fixtures for the sigmatau test suite."""
 
 from __future__ import annotations
 

@@ -1,9 +1,4 @@
-"""The core contract: every static deviation, computed through the Python wrapper,
-is *bitwise* identical to a direct Julia call on the same converted input.
-
-Also a single golden test against the Stable32 reference CSV, verifying the whole
-conversion layer against an independent oracle.
-"""
+"""Bitwise parity of all 16 static deviations against Julia, plus a Stable32 golden test."""
 
 from __future__ import annotations
 

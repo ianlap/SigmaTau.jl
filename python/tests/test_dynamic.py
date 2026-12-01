@@ -1,7 +1,4 @@
-"""Dynamic deviations dadev / dhdev: shapes, NaN columns, and parity.
-
-window > N raises ValueError (surfaced from Julia, carrying .julia_error).
-"""
+"""Dynamic deviations dadev and dhdev: shapes, NaN columns, error handling, and Julia parity."""
 
 from __future__ import annotations
 

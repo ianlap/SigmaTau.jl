@@ -1,5 +1,4 @@
-"""Clock models, the noise fit, the Kalman filter and timescales: each wrapper
-agrees with a direct Julia call."""
+"""Clock models, noise fits, Kalman filters, and timescales: parity with direct Julia calls."""
 
 from __future__ import annotations
 
@@ -134,8 +133,12 @@ def test_kalman_filter_matches_julia(clock, jl):
     assert t["model"].R == m.R and t["model"].q1 > 0 and t["converged"] == bool(direct.converged)
     assert st.tune_q(data, m, maxiter=40, burnin=500)["cost"] != t["cost"]
     f = data.to_frequency()  # the clock-model functions take phase
-    for call in (lambda: st.kalman_filter(f, m), lambda: st.prediction_error(kf, f, [1]),
-                 lambda: st.tune_q(f, m), lambda: st.steer(f, m, st.steering_gains(30.0, 1.0))):
+    for call in (
+        lambda: st.kalman_filter(f, m),
+        lambda: st.prediction_error(kf, f, [1]),
+        lambda: st.tune_q(f, m),
+        lambda: st.steer(f, m, st.steering_gains(30.0, 1.0)),
+    ):
         with pytest.raises(TypeError, match="to_phase"):
             call()
 
@@ -212,9 +215,8 @@ def test_steering_matches_julia(clock, jl):
     np.testing.assert_array_equal(s.steers, np.array(direct.steers))
     assert s.steered.tau0 == 1.0 and s.gains == g
     q = st.steer(m, g, tau=[1, 16])
-    assert (q.phase, q.steers) == tuple(
-        float(v) for v in (jl.steer(m._jl(), g._jl()).phase, jl.steer(m._jl(), g._jl()).steers)
-    )
+    direct = jl.steer(m._jl(), g._jl())
+    assert (q.phase, q.steers) == tuple(float(v) for v in (direct.phase, direct.steers))
     assert q.tau.tolist() == [1.0, 16.0] and q.adev.shape == (2,)
     z = st.steer(m, g, readings=True)  # the readings carry their own noise
     assert z.phase == float(jl.steer(m._jl(), g._jl(), readings=True).phase) > q.phase
@@ -241,7 +243,7 @@ def test_timescale_matches_julia(jl):
     assert np.all(st.timescale(cc, algorithm="ewfa").weights == pytest.approx(1 / 3))
     for mode in ("best", "real"):
         assert st.timescale(cc, algorithm="at2", steps=mode).weights.shape == (3000, 3)
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         st.timescale(cc, steps="best")
     ex = st.timescale(cc, bias="exact", tau_min=[50, 100, 100])
     direct = jl.seval("c -> timescale(c; bias=:exact, tau_min=[50.0, 100.0, 100.0])")(cc._jl())

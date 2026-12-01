@@ -1,5 +1,4 @@
-"""Drift and power-law models, the two-channel estimators and the Groslambert
-covariance: each wrapper agrees bitwise with a direct Julia call."""
+"""Drift/power-law models, two-channel estimators, and Groslambert covariance: Julia parity."""
 
 from __future__ import annotations
 
@@ -186,7 +185,9 @@ def test_groslambert_forms(jl):
         np.testing.assert_array_equal(a.dev, b.dev)
     assert g.names == ("A", "B", "C") and from_matrix.names == ("clock 1", "clock 2", "clock 3")
     assert st.groslambert(*d, m=ms, confidence=0.95)[0].confidence == 0.95
-    assert np.array_equal(st.groslambert(*d, m=ms, weighted=True)[0].dev, g[0].dev)   # one pair: nothing to weigh
+    np.testing.assert_array_equal(
+        st.groslambert(*d, m=ms, weighted=True)[0].dev, g[0].dev
+    )  # one pair: nothing to weigh
     k = st.groslambert(*d, m=ms, interval="klts")
     np.testing.assert_array_equal(k[1].dev, g[1].dev)
     assert np.all(k[1].ci_lower <= k[1].dev) and np.all(k[1].dev <= k[1].ci_upper)

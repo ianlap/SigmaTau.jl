@@ -11,6 +11,8 @@ import pytest
 import sigmatau as st
 from sigmatau import PhaseData
 
+FORMATS = Path(__file__).resolve().parents[2] / "test" / "fixtures" / "formats"  # fixture dir
+
 
 def _write_two_column_csv(path, values):
     with open(path, "w") as f:
@@ -24,9 +26,6 @@ def test_read_phase_carries_source(tmp_path):
     pd = st.read_phase(str(csv_path), tau0=1.0, value_col=2)
     assert pd.source == str(csv_path)
     assert pd.x.size == 20
-
-
-FORMATS = Path(__file__).resolve().parents[2] / "test" / "fixtures" / "formats"
 
 
 def test_read_data_instrument_files():
@@ -164,7 +163,9 @@ def test_start_time_from_timestamps(tmp_path):
 def test_sample_statistics_histogram_and_acf(small_phase):
     f = small_phase.to_frequency()
     s = st.sample_statistics(f)
-    assert s["n"] == f.y.size and s["median"] == np.median(f.y) and s["noise"] in st.identify_noise(f, [1])
+    assert s["n"] == f.y.size
+    assert s["median"] == np.median(f.y)
+    assert s["noise"] in st.identify_noise(f, [1])
     np.testing.assert_allclose(s["std"], np.std(f.y, ddof=1))
     np.testing.assert_allclose(st.sample_statistics(small_phase)["std_y"], s["std"])
     h = st.sample_histogram(f, bins=5)

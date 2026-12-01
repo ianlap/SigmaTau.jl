@@ -1,8 +1,4 @@
-"""Error mapping: Julia exceptions surface as native Python errors.
-
-read_phase on a missing path raises ValueError (an ArgumentError from Julia) and
-keeps the original JuliaError reachable as ``.julia_error``.
-"""
+"""Error mapping: Julia exceptions surface as native Python errors with .julia_error."""
 
 from __future__ import annotations
 
