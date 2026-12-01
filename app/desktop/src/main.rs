@@ -18,9 +18,8 @@ use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::process::Child;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, State};
@@ -49,10 +48,14 @@ struct Live {
 #[derive(Default)]
 struct LiveSlot(Mutex<Option<Live>>);
 
+fn kill_and_wait(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 fn stop_live(slot: &LiveSlot) {
     if let Some(mut live) = slot.0.lock().unwrap().take() {
-        let _ = live.child.kill();
-        let _ = live.child.wait();
+        kill_and_wait(&mut live.child);
     }
 }
 
@@ -93,7 +96,23 @@ fn core_command(core: &Path) -> Command {
     cmd
 }
 
-const COMMANDS: [&str; 12] = ["check", "analyze", "spectrum", "dynamic", "cross", "drift", "holdover", "steer", "timescale", "hat", "model", "phasenoise"];
+const COMMANDS: [&str; 12] = [
+    "check", "analyze", "spectrum", "dynamic", "cross", "drift",
+    "holdover", "steer", "timescale", "hat", "model", "phasenoise",
+];
+
+fn has_out_flag(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--out" || a == "-o" || a.starts_with("--out="))
+}
+
+fn last_stderr_line(stderr: &str, status: std::process::ExitStatus) -> String {
+    stderr
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("core exited with {status}"))
+}
 
 /// Check a request `{args: [command, flags...], file: {name, content} | null}`
 /// (the same rules as serve.py) and return the sigmatau arguments, with the
@@ -108,7 +127,7 @@ fn request_to_args(req: &Map<String, Value>, workdir: &Path) -> Result<Vec<Strin
     if !COMMANDS.contains(&command.as_str()) {
         return Err(format!("unknown command {command:?}"));
     }
-    if args.iter().any(|a| a == "--out" || a == "-o" || a.starts_with("--out=")) {
+    if has_out_flag(&args) {
         return Err("--out is not allowed here".into());
     }
     // A second file is a path on this machine too: two channels come as two columns of the file.
@@ -153,13 +172,11 @@ fn run_core(core: &Path, args: &[String], id: u64, runs: &Runs) -> Result<Value,
             break st;
         }
         if runs.cancelled.lock().unwrap().remove(&id) {
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_and_wait(&mut child);
             return Err("cancelled".into());
         }
         if started.elapsed() > TIMEOUT {
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_and_wait(&mut child);
             return Err("analysis timed out".into());
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -169,15 +186,10 @@ fn run_core(core: &Path, args: &[String], id: u64, runs: &Runs) -> Result<Value,
     let text = String::from_utf8_lossy(&stdout);
     let text = text.trim();
     if text.starts_with('{') {
-        return serde_json::from_str(text).map_err(|e| format!("the core's output is not JSON: {e}"));
+        return serde_json::from_str(text)
+            .map_err(|e| format!("the core's output is not JSON: {e}"));
     }
-    let err = String::from_utf8_lossy(&stderr);
-    Err(err
-        .lines()
-        .rev()
-        .find(|l| !l.trim().is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("core exited with {status}")))
+    Err(last_stderr_line(&String::from_utf8_lossy(&stderr), status))
 }
 
 #[tauri::command]
@@ -195,14 +207,22 @@ async fn analyze(app: AppHandle, id: u64, req: Value) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let runs = app.state::<Runs>();
         let seq = WORK_SEQ.fetch_add(1, Ordering::Relaxed);
-        let work = std::env::temp_dir().join(format!("sigmatau-desktop-{}-{seq}", std::process::id()));
+        let work = std::env::temp_dir()
+            .join(format!("sigmatau-desktop-{}-{seq}", std::process::id()));
         std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
         let started = Instant::now();
         let result = request_to_args(&req, &work).and_then(|args| {
             let out = run_core(&core, &args, id, &runs);
             if std::env::var_os("SIGMATAU_DESKTOP_LOG").is_some() {
-                let what = match &out { Ok(_) => "ok".to_owned(), Err(e) => format!("error: {e}") };
-                eprintln!("analyze #{id} {:?}: {what} in {} ms", args, started.elapsed().as_millis());
+                let what = match &out {
+                    Ok(_) => "ok".to_owned(),
+                    Err(e) => format!("error: {e}"),
+                };
+                eprintln!(
+                    "analyze #{id} {:?}: {what} in {} ms",
+                    args,
+                    started.elapsed().as_millis()
+                );
             }
             out
         });
@@ -259,7 +279,7 @@ fn live_start(app: AppHandle, args: Vec<String>, slot: State<'_, LiveSlot>) -> R
     if args.first().map(String::as_str) != Some("live") {
         return Err("a live request starts with the live command".into());
     }
-    if args.iter().any(|a| a == "--out" || a == "-o" || a.starts_with("--out=")) {
+    if has_out_flag(&args) {
         return Err("--out is not allowed here".into());
     }
     stop_live(&slot);
@@ -296,8 +316,7 @@ fn live_poll(id: u64, since: usize, slot: State<'_, LiveSlot>) -> Result<Value, 
         if let Ok(Some(st)) = live.child.try_wait() {
             if !st.success() {
                 let text = live.stderr.lock().unwrap();
-                error = json!(text.lines().rev().find(|l| !l.trim().is_empty()).map(str::to_owned)
-                    .unwrap_or_else(|| format!("core exited with {st}")));
+                error = json!(last_stderr_line(&text, st));
             }
         }
     }
@@ -315,7 +334,9 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Runs::default())
         .manage(LiveSlot::default())
-        .invoke_handler(tauri::generate_handler![health, analyze, cancel, save_file, open_url, live_start, live_poll, live_stop])
+        .invoke_handler(tauri::generate_handler![
+            health, analyze, cancel, save_file, open_url, live_start, live_poll, live_stop
+        ])
         .on_page_load(move |_, payload| {
             if std::env::var_os("SIGMATAU_DESKTOP_LOG").is_some() {
                 eprintln!("page {:?} at {} ms", payload.event(), launched.elapsed().as_millis());

@@ -7,12 +7,15 @@ or to `julia --project=cli`.
 
     SIGMATAU_CLI=cli/build/bin/sigmatau python3 -m unittest discover -s app/web/test -v
 """
+from __future__ import annotations
+
 import importlib.util
 import json
 import os
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -36,38 +39,68 @@ serve = load_serve()
 
 class RequestToArgsTests(unittest.TestCase):
     def test_file_goes_after_the_command(self):
-        with __import__("tempfile").TemporaryDirectory() as d:
-            args = serve.request_to_args(
-                {"args": ["analyze", "--devs", "adev"], "file": {"name": "../../x.txt", "content": "1\n"}}, d)
+        with tempfile.TemporaryDirectory() as d:
+            req = {
+                "args": ["analyze", "--devs", "adev"],
+                "file": {"name": "../../x.txt", "content": "1\n"},
+            }
+            args = serve.request_to_args(req, d)
             self.assertEqual(args[0], "analyze")
             self.assertEqual(Path(args[1]).parent, Path(d))     # no path escape
             self.assertEqual(Path(args[1]).name, "x.txt")
             self.assertEqual(args[2:], ["--devs", "adev"])
 
     def test_rejects(self):
-        for req in ({"args": []}, {"args": "analyze"}, {"args": ["rm"]},
-                    {"args": ["analyze", "--out", "/tmp/x"]}, {"args": ["analyze", "--out=/tmp/x"]}, {"args": ["analyze", "-o", "/tmp/x"]},
-                    {"args": ["cross", "--with", "/etc/hostname"], "file": {"name": "a.txt", "content": "1\n"}},
-                    {"args": ["analyze", 3]}, {"args": ["check", "/etc/hostname"], "file": None},
-                    {"args": ["check", "/etc/hostname", "--column", "--synth"]}, {"args": ["check", "/etc/hostname", "--synth=0"]},
-                    {"args": ["check", "--synth", "64", "--synth=0", "/etc/hostname"]},
-                    *({"args": ["check"], "file": f} for f in (False, "", [], {"name": "..", "content": "1\n"}))):
+        bad_files = (False, "", [], {"name": "..", "content": "1\n"})
+        for req in (
+            {"args": []},
+            {"args": "analyze"},
+            {"args": ["rm"]},
+            {"args": ["analyze", "--out", "/tmp/x"]},
+            {"args": ["analyze", "--out=/tmp/x"]},
+            {"args": ["analyze", "-o", "/tmp/x"]},
+            {
+                "args": ["cross", "--with", "/etc/hostname"],
+                "file": {"name": "a.txt", "content": "1\n"},
+            },
+            {"args": ["analyze", 3]},
+            {"args": ["check", "/etc/hostname"], "file": None},
+            {"args": ["check", "/etc/hostname", "--column", "--synth"]},
+            {"args": ["check", "/etc/hostname", "--synth=0"]},
+            {"args": ["check", "--synth", "64", "--synth=0", "/etc/hostname"]},
+            *({"args": ["check"], "file": f} for f in bad_files),
+        ):
             with self.assertRaises(ValueError, msg=req):
                 serve.request_to_args(req, "/nonexistent")
 
     def test_live_rejects(self):
-        for args in (None, "live", [], ["analyze"], ["live", "sim", "--out", "x"], ["live", "sim", "-o", "x"], ["live", 3]):
+        cases = (
+            None,
+            "live",
+            [],
+            ["analyze"],
+            ["live", "sim", "--out", "x"],
+            ["live", "sim", "-o", "x"],
+            ["live", 3],
+        )
+        for args in cases:
             with self.assertRaises(ValueError, msg=args):
                 serve.Live(["true"], args)
 
 
 class CoreErrorTests(unittest.TestCase):
     def test_load_failure_shows_the_cause_not_the_trailer(self):
-        err = (b"ERROR: LoadError: UndefVarError: `x` not defined in `SigmaTauCLI`\nSuggestion: check spelling.\n"
-               b"Stacktrace:\n [1] include\nin expression starting at stdin:5\n\n"
-               b"ERROR: The following 1 package failed to precompile:\n")
-        self.assertEqual(serve.core_error(err, 1),
-                         "ERROR: LoadError: UndefVarError: `x` not defined in `SigmaTauCLI` Suggestion: check spelling.")
+        err = (
+            b"ERROR: LoadError: UndefVarError: `x` not defined in `SigmaTauCLI`\n"
+            b"Suggestion: check spelling.\n"
+            b"Stacktrace:\n [1] include\nin expression starting at stdin:5\n\n"
+            b"ERROR: The following 1 package failed to precompile:\n"
+        )
+        expected = (
+            "ERROR: LoadError: UndefVarError: `x` not defined in `SigmaTauCLI` "
+            "Suggestion: check spelling."
+        )
+        self.assertEqual(serve.core_error(err, 1), expected)
 
     def test_plain_message_and_silence(self):
         self.assertEqual(serve.core_error(b"first\nlast\n", 2), "last")
@@ -88,7 +121,9 @@ class RunCoreTests(unittest.TestCase):
     def test_stops_when_the_page_hangs_up(self):
         server_end, page_end = socket.socketpair()
         got = {}
-        t = threading.Thread(target=lambda: got.update(r=serve.run_core(SLEEP, os.environ.copy(), server_end)))
+        t = threading.Thread(
+            target=lambda: got.update(r=serve.run_core(SLEEP, os.environ.copy(), server_end))
+        )
         t0 = time.monotonic()
         t.start()
         time.sleep(0.5)
@@ -102,8 +137,8 @@ class RunCoreTests(unittest.TestCase):
 
     def test_waits_while_the_page_stays(self):
         server_end, page_end = socket.socketpair()
-        code, out, _ = serve.run_core([sys.executable, "-c", "import time; time.sleep(0.4); print(1)"],
-                                      os.environ.copy(), server_end)
+        cmd = [sys.executable, "-c", "import time; time.sleep(0.4); print(1)"]
+        code, out, _ = serve.run_core(cmd, os.environ.copy(), server_end)
         self.assertEqual((code, out.strip()), (0, b"1"))
         server_end.close()
         page_end.close()
@@ -177,8 +212,12 @@ class ServeTests(unittest.TestCase):
     def test_phasenoise_table(self):
         table = "offset,L\n" + "".join(f"{10.0**k},{-100 - 20 * k}\n" for k in range(6))
         status, doc = self.post({
-            "args": ["phasenoise", "--carrier", "10e6", "--header", "1", "--devs", "adev,tdev", "--format", "json"],
-            "file": {"name": "ocxo.csv", "content": table}})
+            "args": [
+                "phasenoise", "--carrier", "10e6", "--header", "1",
+                "--devs", "adev,tdev", "--format", "json",
+            ],
+            "file": {"name": "ocxo.csv", "content": table},
+        })
         self.assertEqual(status, 200, doc)
         self.assertEqual(doc["spectrum"]["band"], [1.0, 1e5])
         self.assertEqual([r["deviation"] for r in doc["results"]], ["adev", "tdev"])
@@ -190,27 +229,39 @@ class ServeTests(unittest.TestCase):
         self.assertIn("dynamic", doc)
 
     def test_holdover(self):
-        status, doc = self.post({"args": ["holdover", "--synth", "4096", "--train", "512", "--limit", "1e-9",
-                                          "--fit", "--format", "json"]})
+        status, doc = self.post({
+            "args": [
+                "holdover", "--synth", "4096", "--train", "512", "--limit", "1e-9",
+                "--fit", "--format", "json",
+            ]
+        })
         self.assertEqual(status, 200, doc)
         self.assertEqual(len(doc["holdover"]["rms"]), len(doc["holdover"]["tau"]))
         self.assertIn("sigma", doc["holdover"]["predicted"])
 
     def test_steer(self):
-        status, doc = self.post({"args": ["steer", "--synth", "4096", "--time-constant", "32", "--series", "100",
-                                          "--format", "json"]})
+        status, doc = self.post({
+            "args": [
+                "steer", "--synth", "4096", "--time-constant", "32",
+                "--series", "100", "--format", "json",
+            ]
+        })
         self.assertEqual(status, 200, doc)
         self.assertEqual(len(doc["steer"]["steered"]), len(doc["steer"]["tau"]))
         self.assertEqual(len(doc["steer"]["predicted"]["adev"]), len(doc["steer"]["tau"]))
 
     def test_hat(self):
-        status, doc = self.post({"args": ["hat", "--synth", "4096", "--clocks", "3", "--format", "json"]})
+        status, doc = self.post({
+            "args": ["hat", "--synth", "4096", "--clocks", "3", "--format", "json"]
+        })
         self.assertEqual(status, 200, doc)
         self.assertEqual(len(doc["hat"]["results"][0]["clocks"]), 3)
 
     def test_live(self):
-        status, doc = self.post({"args": ["live", "sim", "--fast", "--count", "20", "--every", "10", "--m", "1"]},
-                                path="/api/live/start")
+        status, doc = self.post(
+            {"args": ["live", "sim", "--fast", "--count", "20", "--every", "10", "--m", "1"]},
+            path="/api/live/start",
+        )
         self.assertEqual(status, 200, doc)
         lines, since = [], 0
         for _ in range(200):
@@ -233,9 +284,12 @@ class ServeTests(unittest.TestCase):
         server = ThreadingHTTPServer(("0.0.0.0", 0), serve.Handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            req = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/api/live/start",
-                                         data=json.dumps({"args": ["live", "/etc/hosts"]}).encode(),
-                                         headers={"Content-Type": "application/json"})
+            url = f"http://127.0.0.1:{server.server_address[1]}/api/live/start"
+            req = urllib.request.Request(
+                url,
+                data=json.dumps({"args": ["live", "/etc/hosts"]}).encode(),
+                headers={"Content-Type": "application/json"},
+            )
             with self.assertRaises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(req, timeout=60)
             self.assertEqual(e.exception.code, 403)
@@ -273,7 +327,11 @@ class ServeTests(unittest.TestCase):
 
     def test_foreign_requests(self):
         body = json.dumps({"args": ["check", "--synth", "64", "--format", "json"]}).encode()
-        for headers in ({"Content-Type": "application/json", "Host": "attacker.example:80"}, {"Content-Type": "text/plain"}):
+        cases = (
+            {"Content-Type": "application/json", "Host": "attacker.example:80"},
+            {"Content-Type": "text/plain"},
+        )
+        for headers in cases:
             req = urllib.request.Request(self.base + "/api/analyze", data=body, headers=headers)
             with self.assertRaises(urllib.error.HTTPError, msg=headers) as e:
                 urllib.request.urlopen(req, timeout=60)

@@ -13,7 +13,7 @@ export function find([id, ...rest] = []) {
 
 export const address = (topic, section) => `#help/${topic.id}${section?.id ? `/${section.id}` : ""}`;
 
-// ── Search ──
+// Search
 const ENTITY = { amp: "&", lt: "<", gt: ">", quot: '"' };
 const plain = (html) => html.replace(/<\/(p|li|td|th|h\d|pre)>/g, " ").replace(/<[^>]+>/g, "")
   .replace(/&(amp|lt|gt|quot);/g, (_, e) => ENTITY[e]).replace(/\s+/g, " ").trim();
