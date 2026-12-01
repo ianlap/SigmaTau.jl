@@ -82,8 +82,9 @@ function _flicker_bands(tau0::Float64, R::Float64, q1::Float64, q2::Float64,
     return (fm_lo, fm_hi), (pm_lo, pm_hi)
 end
 
+_band_len(b::NTuple{2,Float64}) = b[1] > 0 ? length(0:ceil(Int, log10(b[2] / b[1]) - 1e-9)) : 0
 _band_taus(b::NTuple{2,Float64}) =
-    b[1] > 0 ? Float64[b[1] * 10.0^j for j in 0:ceil(Int, log10(b[2] / b[1]) - 1e-9)] : Float64[]
+    b[1] > 0 ? Float64[b[1] * 10.0^j for j in 0:_band_len(b)-1] : Float64[]
 _fm_taus(m::ClockModel) = _band_taus(m.fm_band)
 _pm_taus(m::ClockModel) = _band_taus(m.pm_band)
 _fm_var(m::ClockModel) = m.flicker_fm * log(10)
@@ -96,9 +97,14 @@ function _markov_g(x::Float64) # 2x - 3 + 4e^-x - e^-2x, Taylor series for small
 end
 
 function _fm_q1(m::ClockModel) # white FM compensating flicker FM omitted by Markov states at tau0
+    m.flicker_fm > 0 || return 0.0
     sigma2, acc = _fm_var(m), 0.0
-    for T in _fm_taus(m)
-        acc += sigma2 * _markov_g(m.tau0 / T) / (m.tau0 / T)^2
+    b0 = m.fm_band[1]
+    if b0 > 0
+        for j in 0:_band_len(m.fm_band)-1
+            T = b0 * 10.0^j
+            acc += sigma2 * _markov_g(m.tau0 / T) / (m.tau0 / T)^2
+        end
     end
     return m.tau0 * (2m.flicker_fm - acc)
 end
@@ -106,22 +112,53 @@ end
 function _pm_R(m::ClockModel) # white PM compensating flicker PM omitted by Markov states at tau0
     m.flicker_pm > 0 || return 0.0
     sigma2, acc = _pm_var(m), 0.0
-    for T in _pm_taus(m)
-        a = exp(-m.tau0 / T)
-        acc += sigma2 * (1 - a) * (3 - a)
+    b0 = m.pm_band[1]
+    if b0 > 0
+        for j in 0:_band_len(m.pm_band)-1
+            T = b0 * 10.0^j
+            a = exp(-m.tau0 / T)
+            acc += sigma2 * (1 - a) * (3 - a)
+        end
     end
     return max(m.flicker_pm * _powerlaw_var(:adev, 1, 1, m.tau0) * m.tau0^2 - acc, 0.0) / 3
 end
 
 _reading_var(m::ClockModel) = m.R + _pm_R(m)
-_noiseless(m::ClockModel) = _reading_var(m) == 0 && iszero(process_noise(m, m.tau0))
+
+function _noiseless(m::ClockModel)
+    _reading_var(m) == 0 || return false
+    q1 = m.q1 + _fm_q1(m)
+    q1 == 0 && m.q2 == 0 && m.q3 == 0 && m.flicker_fm == 0 && m.flicker_pm == 0 && return true
+    delta = m.tau0
+    q1 * delta + m.q2 * delta^3 / 3 + m.q3 * delta^5 / 20 == 0 || return false
+    m.q2 * delta^2 / 2 + m.q3 * delta^4 / 8 == 0 || return false
+    m.q2 * delta + m.q3 * delta^3 / 3 == 0 || return false
+    m.drift && (m.q3 * delta^3 / 6 != 0 || m.q3 * delta^2 / 2 != 0 || m.q3 * delta != 0) && return false
+    sigma2 = _fm_var(m)
+    if m.fm_band[1] > 0 && sigma2 != 0
+        for j in 0:_band_len(m.fm_band)-1
+            T = m.fm_band[1] * 10.0^j
+            (T^2 * _markov_g(delta / T) != 0 || T * expm1(-delta / T)^2 != 0 || expm1(-2delta / T) != 0) &&
+                return false
+        end
+    end
+    pm2 = _pm_var(m)
+    if m.pm_band[1] > 0 && pm2 != 0
+        for j in 0:_band_len(m.pm_band)-1
+            T = m.pm_band[1] * 10.0^j
+            expm1(-2delta / T) != 0 && return false
+        end
+    end
+    return true
+end
+
 _npoly(m::ClockModel) = m.drift ? 3 : 2
-_nstates(m::ClockModel) = _npoly(m) + length(_fm_taus(m)) + length(_pm_taus(m))
+_nstates(m::ClockModel) = _npoly(m) + _band_len(m.fm_band) + _band_len(m.pm_band)
 
 function _reading_row(m::ClockModel)
     h = zeros(_nstates(m))
     h[1] = 1.0
-    h[end-length(_pm_taus(m))+1:end] .= 1.0
+    h[end-_band_len(m.pm_band)+1:end] .= 1.0
     return h
 end
 
@@ -237,13 +274,16 @@ function state_transition(m::ClockModel, delta::Real)
         Phi[1, 3] = delta^2 / 2
         Phi[2, 3] = delta
     end
-    for (j, T) in enumerate(_fm_taus(m))
-        Phi[1, np + j] = -T * expm1(-delta / T)
-        Phi[np + j, np + j] = exp(-delta / T)
+    n_fm = _band_len(m.fm_band)
+    for j in 0:n_fm-1
+        T = m.fm_band[1] * 10.0^j
+        Phi[1, np + j + 1] = -T * expm1(-delta / T)
+        Phi[np + j + 1, np + j + 1] = exp(-delta / T)
     end
-    nf = np + length(_fm_taus(m))
-    for (j, T) in enumerate(_pm_taus(m))
-        Phi[nf + j, nf + j] = exp(-delta / T)
+    nf = np + n_fm
+    for j in 0:_band_len(m.pm_band)-1
+        T = m.pm_band[1] * 10.0^j
+        Phi[nf + j + 1, nf + j + 1] = exp(-delta / T)
     end
     return Phi
 end
@@ -268,14 +308,18 @@ function process_noise(m::ClockModel, delta::Real)
         Q[3, 3] = q3 * delta
     end
     sigma2 = _fm_var(m)
-    for (j, T) in enumerate(_fm_taus(m))
+    n_fm = _band_len(m.fm_band)
+    for j in 0:n_fm-1
+        T = m.fm_band[1] * 10.0^j
         Q[1, 1] += sigma2 * T^2 * _markov_g(delta / T)
-        Q[1, np + j] = Q[np + j, 1] = sigma2 * T * expm1(-delta / T)^2
-        Q[np + j, np + j] = -sigma2 * expm1(-2delta / T)
+        Q[1, np + j + 1] = Q[np + j + 1, 1] = sigma2 * T * expm1(-delta / T)^2
+        Q[np + j + 1, np + j + 1] = -sigma2 * expm1(-2delta / T)
     end
-    nf = np + length(_fm_taus(m))
-    for (j, T) in enumerate(_pm_taus(m))
-        Q[nf + j, nf + j] = -_pm_var(m) * expm1(-2delta / T)
+    nf = np + n_fm
+    pm2 = _pm_var(m)
+    for j in 0:_band_len(m.pm_band)-1
+        T = m.pm_band[1] * 10.0^j
+        Q[nf + j + 1, nf + j + 1] = -pm2 * expm1(-2delta / T)
     end
     return Q
 end

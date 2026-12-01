@@ -55,21 +55,48 @@ end
 
 function _window_moments!(T::Vector{Float64}, v::Vector{Float64}, s::Int, n::Int)
     fill!(T, 0.0)
-    for i in 0:n-1, j in eachindex(T)
-        T[j] += (-float(i))^(j - 1) * v[s - i]
+    m = length(T)
+    @inbounds for i in 0:n-1
+        vi = v[s - i]
+        vi == 0.0 && continue
+        fi = -float(i)
+        p = 1.0
+        for j in 1:m
+            T[j] += p * vi
+            p *= fi
+        end
     end
     return T
 end
 
 function _slide_moments!(T::Vector{Float64}, v::Vector{Float64}, s::Int, n::Int)
-    for j in length(T)-1:-1:0
-        t = 0.0
-        for l in 0:j
-            t += binomial(j, l) * (-1.0)^(j - l) * T[l + 1]
+    m = length(T)
+    vn = v[s - n]
+    fn = float(n)
+    @inbounds if m == 2
+        T[2] = T[2] - T[1] + fn * vn
+        T[1] = T[1] - vn + v[s]
+    elseif m == 3
+        T[3] = (T[3] - 2.0 * T[2] + T[1]) - (fn * fn) * vn
+        T[2] = (T[2] - T[1]) + fn * vn
+        T[1] = T[1] - vn + v[s]
+    elseif m == 5
+        fn2 = fn * fn
+        T[5] = (T[5] - 4.0 * T[4] + 6.0 * T[3] - 4.0 * T[2] + T[1]) - (fn2 * fn2) * vn
+        T[4] = (T[4] - 3.0 * T[3] + 3.0 * T[2] - T[1]) + (fn2 * fn) * vn
+        T[3] = (T[3] - 2.0 * T[2] + T[1]) - fn2 * vn
+        T[2] = (T[2] - T[1]) + fn * vn
+        T[1] = T[1] - vn + v[s]
+    else
+        for j in m-1:-1:0
+            t = 0.0
+            for l in 0:j
+                t += binomial(j, l) * (-1.0)^(j - l) * T[l + 1]
+            end
+            T[j + 1] = t - (-fn)^j * vn
         end
-        T[j + 1] = t - (-float(n))^j * v[s - n]
+        T[1] += v[s]
     end
-    T[1] += v[s]
     return T
 end
 
@@ -78,9 +105,14 @@ function _sliding_fits(x::Vector{Float64}, n::Int, d::Int)
     w = Float64.(isfinite.(x))
     v = ifelse.(isfinite.(x), x, 0.0)
     W, Z = zeros(2d + 1), zeros(d + 1)
-    scale = float(n) .^ (0:d)
-    A, C = zeros(d + 1, d + 1), fill(NaN, N - n, d + 1)
-    for s in n:N-1
+    C = fill(NaN, N - n, d + 1)
+    s1 = float(n)
+    s2 = s1 * s1
+    s3 = s2 * s1
+    s4 = s2 * s2
+    scale = d > 2 ? float(n) .^ (0:d) : Float64[]
+    A = d > 2 ? zeros(d + 1, d + 1) : zeros(0, 0)
+    @inbounds for s in n:N-1
         if (s - n) % n == 0 # periodic exact rebuild prevents roundoff drift
             _window_moments!(W, w, s, n)
             _window_moments!(Z, v, s, n)
@@ -89,10 +121,42 @@ function _sliding_fits(x::Vector{Float64}, n::Int, d::Int)
             _slide_moments!(Z, v, s, n)
         end
         2W[1] >= n && W[1] > d || continue
-        for j in 0:d, l in 0:d
-            A[j + 1, l + 1] = W[j + l + 1] / (scale[j + 1] * scale[l + 1])
+        row = s - n + 1
+        if d == 1
+            a00 = W[1]
+            a01 = W[2] / s1
+            a11 = W[3] / s2
+            z0 = Z[1]
+            z1 = Z[2] / s1
+            inv_det = 1.0 / (a00 * a11 - a01 * a01)
+            C[row, 1] = (a11 * z0 - a01 * z1) * inv_det
+            C[row, 2] = (a00 * z1 - a01 * z0) * inv_det / s1
+        elseif d == 2
+            a00 = W[1]
+            a01 = W[2] / s1
+            a02 = W[3] / s2
+            a11 = a02
+            a12 = W[4] / s3
+            a22 = W[5] / s4
+            z0 = Z[1]
+            z1 = Z[2] / s1
+            z2 = Z[3] / s2
+            m00 = a11 * a22 - a12 * a12
+            m01 = a02 * a12 - a01 * a22
+            m02 = a01 * a12 - a11 * a02
+            m11 = a00 * a22 - a02 * a02
+            m12 = a01 * a02 - a00 * a12
+            m22 = a00 * a11 - a01 * a01
+            inv_det = 1.0 / (a00 * m00 + a01 * m01 + a02 * m02)
+            C[row, 1] = (m00 * z0 + m01 * z1 + m02 * z2) * inv_det
+            C[row, 2] = (m01 * z0 + m11 * z1 + m12 * z2) * inv_det / s1
+            C[row, 3] = (m02 * z0 + m12 * z1 + m22 * z2) * inv_det / s2
+        else
+            for j in 0:d, l in 0:d
+                A[j + 1, l + 1] = W[j + l + 1] / (scale[j + 1] * scale[l + 1])
+            end
+            C[row, :] = (_sym_inv(A) * (Z ./ scale)) ./ scale
         end
-        C[s - n + 1, :] = (_sym_inv(A) * (Z ./ scale)) ./ scale
     end
     return C
 end
@@ -130,7 +194,7 @@ function _trial_stats!(e::Vector{Float64}, confidence::Real, tau::Float64)
     isempty(e) && throw(ArgumentError("holdover: gaps leave no trial at tau = $tau"))
     mu, rms = sum(e) / length(e), sqrt(sum(abs2, e) / length(e))
     e .= abs.(e)
-    return rms, quantile(e, confidence), maximum(e), mu, length(e)
+    return rms, quantile!(e, confidence), maximum(e), mu, length(e)
 end
 
 _limit(tau, q, limit) = limit === nothing ? (NaN, NaN) : (Float64(limit), _time_to_limit(tau, q, limit))
@@ -215,14 +279,38 @@ function holdover(data::PhaseData, m::ClockModel; train::Union{Real,Nothing}=not
     hs = _holdover_steps(tau, tau0, (N - b) ÷ 2, N - b)
     rms, q, worst, mu = zeros(length(hs)), zeros(length(hs)), zeros(length(hs)), zeros(length(hs))
     cnt, claimed, errs = zeros(Int, length(hs)), zeros(length(hs)), Float64[]
+    gap_free = all(isfinite, z)
+    ns = size(kf.P, 1)
+    P_cum = Array{Float64,3}(undef, ns, ns, gap_free ? N - b + 1 : 0)
+    if gap_free
+        @inbounds for j in 1:ns, i in 1:ns
+            P_cum[i, j, 1] = kf.P[i, j, b]
+        end
+        @inbounds for k in b+1:N
+            idx = k - b + 1
+            for j in 1:ns, i in 1:ns
+                P_cum[i, j, idx] = P_cum[i, j, idx - 1] + kf.P[i, j, k]
+            end
+        end
+    end
+    pred = gap_free ? Vector{Float64}(undef, N) : Float64[]
     for (i, h) in enumerate(hs)
         phi = state_transition(m, h * tau0)' * c
-        empty!(errs)
-        var_sum = 0.0
-        for k in b:N-h
-            isfinite(z[k]) && isfinite(z[k + h]) || continue
-            push!(errs, z[k + h] - dot(phi, view(kf.x, k, :)))
-            var_sum += dot(phi, view(kf.P, :, :, k), phi)
+        if gap_free
+            mul!(pred, kf.x, phi)
+            resize!(errs, N - h - b + 1)
+            @inbounds for k in b:N-h
+                errs[k - b + 1] = z[k + h] - pred[k]
+            end
+            var_sum = dot(phi, view(P_cum, :, :, N - h - b + 1), phi)
+        else
+            empty!(errs)
+            var_sum = 0.0
+            for k in b:N-h
+                isfinite(z[k]) && isfinite(z[k + h]) || continue
+                push!(errs, z[k + h] - dot(phi, view(kf.x, k, :)))
+                var_sum += dot(phi, view(kf.P, :, :, k), phi)
+            end
         end
         rms[i], q[i], worst[i], mu[i], cnt[i] = _trial_stats!(errs, confidence, h * tau0)
         claimed[i] = sqrt(var_sum / cnt[i] + dot(c, process_noise(m, h * tau0), c) + _reading_var(m))
@@ -234,20 +322,87 @@ end
 
 holdover(::FrequencyData, ::ClockModel; kw...) = _needs_phase("holdover")
 
-function _holdover_weights(n::Int, h::Int, d::Int, anchor::Bool)
+function _holdover_basis(n::Int, d::Int)
     u = collect(1-n:0) ./ n
     A = zeros(d + 1, d + 1)
     for j in 0:d, l in 0:d
-        A[j + 1, l + 1] = sum(k -> k^(j + l), u)
+        A[j + 1, l + 1] = sum(x -> x^(j + l), u)
     end
-    Ainv, w = _sym_inv(A), zeros(n + h)
-    for j in (anchor ? 1 : 0):d, l in 0:d
-        w[1:n] .-= (h / n)^j * Ainv[j + 1, l + 1] .* u .^ l
+    return u, _sym_inv(A)
+end
+
+function _holdover_weights!(w::Vector{Float64}, n::Int, h::Int, d::Int, anchor::Bool,
+                            u::Vector{Float64}, Ainv::Matrix{Float64})
+    fill!(w, 0.0)
+    j0 = anchor ? 1 : 0
+    r = h / n
+    @inbounds for m in 1:n
+        um = u[m]
+        s = 0.0
+        rj = j0 == 0 ? 1.0 : r
+        for j in j0:d
+            poly = 0.0
+            up = 1.0
+            for l in 0:d
+                poly += Ainv[j + 1, l + 1] * up
+                up *= um
+            end
+            s += rj * poly
+            rj *= r
+        end
+        w[m] = -s
     end
-    anchor && (w[n] -= 1)
-    w[n + h] += 1
+    anchor && (w[n] -= 1.0)
+    w[n + h] += 1.0
     return w
 end
+
+function _holdover_weights(n::Int, h::Int, d::Int, anchor::Bool)
+    u, Ainv = _holdover_basis(n, d)
+    return _holdover_weights!(Vector{Float64}(undef, n + h), n, h, d, anchor, u, Ainv)
+end
+
+mutable struct _FlickerWork{Pf,Pb}
+    M::Int
+    buf_real::Vector{Float64}
+    buf_freq::Vector{ComplexF64}
+    pf::Pf
+    pb::Pb
+end
+
+function _FlickerWork(M::Int)
+    buf_real = zeros(M)
+    buf_freq = Vector{ComplexF64}(undef, M ÷ 2 + 1)
+    return _FlickerWork(M, buf_real, buf_freq, plan_rfft(buf_real), plan_irfft(buf_freq, M))
+end
+
+function _flicker_form!(a::Vector{Float64}, st::_FlickerWork, L_req::Int)
+    M_req = nextpow(2, 2 * L_req)
+    if M_req != st.M
+        st.M = M_req
+        st.buf_real = zeros(M_req)
+        st.buf_freq = Vector{ComplexF64}(undef, M_req ÷ 2 + 1)
+        st.pf = plan_rfft(st.buf_real)
+        st.pb = plan_irfft(st.buf_freq, M_req)
+    end
+    L = length(a)
+    copyto!(st.buf_real, 1, a, 1, L)
+    fill!(view(st.buf_real, L+1:length(st.buf_real)), 0.0)
+    mul!(st.buf_freq, st.pf, st.buf_real)
+    @inbounds for m in eachindex(st.buf_freq)
+        st.buf_freq[m] = ComplexF64(abs2(st.buf_freq[m]), 0.0)
+    end
+    mul!(st.buf_real, st.pb, st.buf_freq)
+    s = 0.0
+    @inbounds for m in 1:L-1
+        s += st.buf_real[m + 1] / (1 - 4.0 * m^2)
+    end
+    return st.buf_real[1] + 2 * s
+end
+
+_holdover_form(a::Vector{Float64}, ::Int, ::Nothing, ::Int) = π / 2 * sum(abs2, a)
+_holdover_form(a::Vector{Float64}, alpha::Int, st::_FlickerWork, L::Int) =
+    iseven(alpha) ? π / 2 * sum(abs2, a) : _flicker_form!(a, st, L)
 
 function _flicker_form(a::Vector{Float64})
     L = length(a)
@@ -264,6 +419,32 @@ function _holdover_var(w::Vector{Float64}, alpha::Int, tau0::Float64)
     end
     form = iseven(alpha) ? π / 2 * sum(abs2, a) : _flicker_form(a)
     return tau0^2 * 4.0^(p - 1) / (π * tau0)^(alpha + 1) * form
+end
+
+function _fill_budget!(budget::Matrix{Float64}, hs::Vector{Int}, alphas::Vector{Int}, hd::Dict{Int,Float64},
+                       n::Int, k::Int, d::Int, anchor::Bool, t0::Float64, st::S) where {S}
+    u0, Ainv0 = k == 0 ? _holdover_basis(n, d) : (Float64[], zeros(0, 0))
+    w, a = Float64[], Float64[]
+    for (i, h) in enumerate(hs)
+        ni = k > 0 ? k * h : n
+        L = ni + h
+        ui, Ainv_i = k > 0 ? _holdover_basis(ni, d) : (u0, Ainv0)
+        resize!(w, L)
+        _holdover_weights!(w, ni, h, d, anchor, ui, Ainv_i)
+        resize!(a, L)
+        copyto!(a, w)
+        cur_p = 0
+        for (j, alpha) in enumerate(alphas)
+            p = (3 - alpha) ÷ 2
+            while cur_p < p
+                cumsum!(a, a)
+                cur_p += 1
+            end
+            form = _holdover_form(a, alpha, st, L)
+            budget[i, j] = hd[alpha] * (t0^2 * 4.0^(p - 1) / (π * t0)^(alpha + 1) * form)
+        end
+    end
+    return budget
 end
 
 """
@@ -348,11 +529,11 @@ function holdover(model; train::Union{Real,Nothing}=nothing, grow::Union{Integer
     hs = tau === nothing ? _grid(Octave, n) : [_whole_samples(t, t0, "tau") for t in tau]
     !isempty(hs) && issorted(hs) || throw(ArgumentError("holdover: tau must rise"))
     budget = zeros(length(hs), length(alphas))
-    for (i, h) in enumerate(hs)
-        w = _holdover_weights(k > 0 ? k * h : n, h, d, anchor)
-        for (j, alpha) in enumerate(alphas)
-            budget[i, j] = hd[alpha] * _holdover_var(w, alpha, t0)
-        end
+    if any(isodd, alphas)
+        fw = _FlickerWork(nextpow(2, 2 * ((k > 0 ? k * hs[1] : n) + hs[1])))
+        _fill_budget!(budget, hs, alphas, hd, n, k, d, anchor, t0, fw)
+    else
+        _fill_budget!(budget, hs, alphas, hd, n, k, d, anchor, t0, nothing)
     end
     sigma = sqrt.(vec(sum(budget; dims=2)))
     taus = hs .* t0

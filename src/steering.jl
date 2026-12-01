@@ -65,8 +65,10 @@ LQG steering gains minimizing `Σ (phase * p² + frequency * f² + steer * u²)`
 function lqg_gains(interval::Real; phase::Real, frequency::Real=0, steer::Real)
     interval > 0 && phase > 0 && frequency >= 0 && steer > 0 || throw(ArgumentError(
         "lqg_gains: interval, phase and steer must be positive and frequency not negative"))
-    Phi, b = [1.0 1.0; 0.0 1.0], [1.0, 1.0]
-    WQ = [phase * interval^2 / steer 0.0; 0.0 frequency / steer]
+    Phi = Matrix{Float64}(I, 2, 2)
+    Phi[1, 2] = 1.0
+    b = [1.0, 1.0]
+    WQ = Matrix(Diagonal([phase * interval^2 / steer, frequency / steer]))
     K = _riccati(Phi, b * b', WQ)
     g = (Phi' * K * b) ./ (dot(b, K, b) + 1)
     return SteeringGains(g[1] / interval, g[2], 0.0, interval)
@@ -100,7 +102,7 @@ function _steering_rows(m::ClockModel, tau::Float64)
     n, np = _nstates(m), _npoly(m)
     y, ahead = zeros(n), zeros(n)
     y[2] = 1.0
-    y[np+1:np+length(_fm_taus(m))] .= 1.0
+    y[np+1:np+_band_len(m.fm_band)] .= 1.0
     if m.drift
         y[3] = -tau / 2
         ahead[3] = tau # feedforward drift cancellation
@@ -141,9 +143,9 @@ function steer(data::PhaseData, m::ClockModel, g::SteeringGains)
     n = round(Int, g.interval / tau0)
     n >= 1 && isapprox(n * tau0, g.interval; rtol=1e-9) || throw(ArgumentError(
         "steer: the gains' interval of $(g.interval) s is not a whole multiple of tau0 = $tau0 s"))
-    kf = kalman_filter(data, m)
+    X = _kalman_states(data, m)
     y, ahead = _steering_rows(m, g.interval)
-    N = length(kf.t)
+    N = size(X, 1)
     cum_phase, cum_freq, steers = zeros(N), zeros(N), zeros(N)
     phase_est, freq_est = zeros(N), zeros(N)
     int_phase = 0.0
@@ -152,7 +154,7 @@ function steer(data::PhaseData, m::ClockModel, g::SteeringGains)
             cum_freq[k] = cum_freq[k - 1] + steers[k - 1]
             cum_phase[k] = cum_phase[k - 1] + tau0 * cum_freq[k]
         end
-        xhat = view(kf.x, k, :)
+        xhat = view(X, k, :)
         phase_est[k] = xhat[1] + cum_phase[k]
         freq_est[k] = dot(y, xhat) + cum_freq[k]
         k % n == 0 || continue
@@ -202,12 +204,14 @@ end
 function _steps(M::Matrix{Float64}, W0::Matrix{Float64}, j::Int) # (M^j - I, Σ_{i<j} M^i W0 M^i') by doubling
     D1 = M - I
     D, W = D1, copy(W0)
-    bits = bitstring(j)
-    for bit in bits[findfirst('1', bits)+1:end]
-        W += (I + D) * W * (I + D)'
+    nbits = Sys.WORD_SIZE - leading_zeros(j)
+    for b in nbits-2:-1:0
+        A = I + D
+        W = W + A * W * A'
         D = D * D + 2D
-        if bit == '1'
-            W += (I + D) * W0 * (I + D)'
+        if (j >> b) & 1 == 1
+            A = I + D
+            W = W + A * W0 * A'
             D = D * D1 + D + D1
         end
     end
@@ -217,9 +221,10 @@ end
 function _riccati(A::Matrix{Float64}, G::Matrix{Float64}, H::Matrix{Float64}) # doubling solver for DARE
     for _ in 1:128
         W = inv(I + G * H)
-        H_next = H + A' * H * W * A
-        G = G + A * W * G * A'
-        A = A * W * A
+        AW = A * W
+        H_next = H + A' * H * (W * A)
+        G = G + AW * G * A'
+        A = AW * A
         done = maximum(abs, H_next - H) <= 4eps() * maximum(abs, H_next)
         H = (H_next + H_next') ./ 2
         done && break
@@ -235,7 +240,7 @@ function _steady_filter(m::ClockModel)
     sigma > 0 || throw(ArgumentError("steer: the model has no noise"))
     d = fill(sigma / tau, n)
     d[1] = sigma
-    d[n-length(_pm_taus(m))+1:n] .= sigma
+    d[n-_band_len(m.pm_band)+1:n] .= sigma
     P = _riccati(Matrix(((Phi .* d') ./ d)'), (h .* d) * (h .* d)' ./ max(R, 1e-12 * Q[1, 1]),
                  Q ./ (d * d')) .* (d * d')
     S = dot(h, P, h) + R
@@ -306,11 +311,23 @@ function steer(m::ClockModel, g::SteeringGains; tau::Union{AbstractVector{<:Real
             throw(ArgumentError("steer: tau = $t is not a whole multiple of tau0 = $tau0"))
         end
     end
-    sigma_y = map(ms) do j
-        D, Wj = _steps(M, W0, j)
-        r1, r2 = (D * D)' * cp, (D - I)' * cp
-        v = (dot(r1, Sigma, r1) + dot(r2, Wj, r2) + dot(cp, Wj, cp)) / 2 + 3Rz + dot(D' * cp, (D - 2I) * bv)
-        sqrt(max(v, 0.0)) / (j * tau0)
+    sigma_y = Vector{Float64}(undef, length(ms))
+    prev_j = 0
+    D = Matrix{Float64}(undef, 0, 0)
+    Wj = Matrix{Float64}(undef, 0, 0)
+    for (idx, j) in enumerate(ms)
+        if prev_j > 0 && j == 2 * prev_j
+            A = I + D
+            Wj = Wj + A * Wj * A'
+            D = D * D + 2D
+        else
+            D, Wj = _steps(M, W0, j)
+        end
+        prev_j = j
+        Dcp = D' * cp
+        r1, r2 = D' * Dcp, Dcp .- cp
+        v = (dot(r1, Sigma, r1) + dot(r2, Wj, r2) + dot(cp, Wj, cp)) / 2 + 3Rz + dot(Dcp, (D - 2I) * bv)
+        sigma_y[idx] = sqrt(max(v, 0.0)) / (j * tau0)
     end
     return SteeringPrediction(g, sqrt(dot(cp, Sigma, cp) + Rz), sqrt(dot(cy, Sigma, cy)),
                               sqrt(dot(cu, Sigma, cu)), ms .* tau0, sigma_y)

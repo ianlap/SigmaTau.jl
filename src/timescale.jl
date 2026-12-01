@@ -79,29 +79,36 @@ function _cap_weights!(w::Vector{Float64}, wmax::Float64)
     end
 end
 
-function _time_variances(r::AbstractMatrix{Float64}, m::Int) # N-cornered hat on 2nd diffs at lag m
+function _time_variances!(D::Matrix{Float64}, S::Matrix{Float64}, A::Matrix{Float64},
+                          b::Vector{Float64}, r::AbstractMatrix{Float64}, m::Int)
     N, k = size(r)
     N > 2m || return fill(NaN, k)
-    D = hcat(r[1+2m:N, :] .- 2 .* r[1+m:N-m, :] .+ r[1:N-2m, :], zeros(N - 2m))
-    S, A, b = fill(Inf, k + 1, k + 1), zeros(k + 1, k + 1), zeros(k + 1)
-    for i in 1:k+1, j in i+1:k+1
+    M = N - 2m
+    @inbounds for i in 1:k, t in 1:M
+        D[t, i] = r[t + 2m, i] - 2.0 * r[t + m, i] + r[t, i]
+    end
+    fill!(S, Inf)
+    fill!(A, 0.0)
+    fill!(b, 0.0)
+    for i in 1:k, j in i+1:k+1
         n, s = 0, 0.0
-        for t in axes(D, 1)
-            d = D[t, i] - D[t, j]
+        @inbounds for t in 1:M
+            d = j <= k ? D[t, i] - D[t, j] : D[t, i]
             if isfinite(d)
                 n += 1
                 s += d^2
             end
         end
         n >= 8 && s > 0 || continue
-        S[i, j] = S[j, i] = s / 2n
-        w = n / S[i, j]^2
+        Sij = s / 2n
+        S[i, j] = S[j, i] = Sij
+        w = n / Sij^2
         A[i, i] += w
         A[j, j] += w
         A[i, j] += w
         A[j, i] += w
-        b[i] += w * S[i, j]
-        b[j] += w * S[i, j]
+        b[i] += w * Sij
+        b[j] += w * Sij
     end
     use = [i for i in 1:k+1 if A[i, i] > 0]
     v = fill(NaN, k + 1)
@@ -110,6 +117,15 @@ function _time_variances(r::AbstractMatrix{Float64}, m::Int) # N-cornered hat on
         v[i] > 0 || (v[i] = minimum(view(S, i, :)) / 2)
     end
     return v[1:k]
+end
+
+function _time_variances(r::AbstractMatrix{Float64}, m::Int) # N-cornered hat on 2nd diffs at lag m
+    N, k = size(r)
+    N > 2m || return fill(NaN, k)
+    return _time_variances!(Matrix{Float64}(undef, N - 2m, k),
+                            Matrix{Float64}(undef, k + 1, k + 1),
+                            Matrix{Float64}(undef, k + 1, k + 1),
+                            Vector{Float64}(undef, k + 1), r, m)
 end
 
 _filter_constant(tau_min::Real, tau0::Real) = # Weiss & Weissert (1991) Eq. (10)
@@ -125,9 +141,13 @@ end
 function _estimate_tau_min(cc::ClockComparisons, c::Int)
     N, k = size(cc.x)
     best, tmin, falling = fill(Inf, k), fill(c * cc.tau0, k), falses(k)
+    D_buf = Matrix{Float64}(undef, max(N - 2c, 0), k)
+    S_buf = Matrix{Float64}(undef, k + 1, k + 1)
+    A_buf = Matrix{Float64}(undef, k + 1, k + 1)
+    b_buf = Vector{Float64}(undef, k + 1)
     m = c
     while N - 2m >= 16c
-        v = _time_variances(cc.x, m)
+        v = _time_variances!(D_buf, S_buf, A_buf, b_buf, cc.x, m)
         for i in 1:k
             s = sqrt(v[i]) / m
             falling[i] = isfinite(s) && s < best[i] && (10m <= N || falling[i])
@@ -144,9 +164,22 @@ end
 function _initial_variance(cc::ClockComparisons, stop::Int, c::Int)
     N, k = size(cc.x)
     v = fill(NaN, k)
+    starts = Int[something(findfirst(isfinite, view(cc.x, :, i)), 0) for i in 1:k]
+    D_buf = Matrix{Float64}(undef, max(min(stop, N) - 2c, 0), k)
+    S_buf = Matrix{Float64}(undef, k + 1, k + 1)
+    A_buf = Matrix{Float64}(undef, k + 1, k + 1)
+    b_buf = Vector{Float64}(undef, k + 1)
+    done = falses(k)
     for i in 1:k
-        a = findfirst(isfinite, view(cc.x, :, i))
-        a === nothing || (v[i] = _time_variances(view(cc.x, a:min(N, a + stop - 1), :), c)[i])
+        (done[i] || starts[i] == 0) && continue
+        a = starts[i]
+        tv = _time_variances!(D_buf, S_buf, A_buf, b_buf, view(cc.x, a:min(N, a + stop - 1), :), c)
+        for j in i:k
+            if starts[j] == a
+                v[j] = tv[j]
+                done[j] = true
+            end
+        end
     end
     ok = filter(s -> isfinite(s) && s > 0, v)
     isempty(ok) && return ones(k)
@@ -258,8 +291,11 @@ function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
     sbt = eps2 ./ (c * tau0)^2 ./ (mf .* (mf .+ 1)) # σ_β² τ per clock
     Pf = Float64[_at2_steady(eps2[i] / (c * tau0)^2, sbt[i]) for i in 1:k]
     W[1, :] = ok ./ count(ok)
-    Lmax = [lmax === nothing ? max(4, round(Int, t / (c * tau0))) : Int(lmax) for t in tmin]
-    eps2_hist, y_hist, Pf_hist, prev_hist = zeros(N, k), zeros(N, k), zeros(N, k), ones(Int, N)
+    Lmax = mode === :none ? Int[] : [lmax === nothing ? max(4, round(Int, t / (c * tau0))) : Int(lmax) for t in tmin]
+    eps2_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
+    y_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
+    Pf_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
+    prev_hist = mode === :none ? Int[] : ones(Int, N)
     blocked, replay, joined = zeros(Int, k), 0, ones(Int, k)
     is_real = mode === :real
     Xo, Yo, Wo, Eo = is_real ? (zeros(N, k), zeros(N, k), zeros(N, k), fill(NaN, N, k)) : (X, Y, W, E)
@@ -277,7 +313,9 @@ function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
             Yo[n - 1, :], Wo[n - 1, :], Eo[n - 1, :] = Y[n - 1, :], W[n - 1, :], E[n - 1, :]
             issued = n - 1
         end
-        eps2_hist[n - 1, :], y_hist[n - 1, :], Pf_hist[n - 1, :], prev_hist[n - 1] = eps2, y, Pf, prev
+        if mode !== :none
+            eps2_hist[n - 1, :], y_hist[n - 1, :], Pf_hist[n - 1, :], prev_hist[n - 1] = eps2, y, Pf, prev
+        end
         for i in 1:k
             n == blocked[i] + 1 && (eps2[i] *= step_inflate)
         end
@@ -413,25 +451,26 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
     tau0 = cc.tau0
     all(m -> m.tau0 ≈ tau0, models) || throw(ArgumentError("timescale: the models' tau0 must be the comparisons' τ₀"))
     ns = maximum(_nstates, models)
+    M = ns * k
     idx(i, s) = (s - 1) * k + i
-    Phi = Matrix{Float64}(I, ns * k, ns * k)
-    Q, P = zeros(ns * k, ns * k), zeros(ns * k, ns * k)
-    Xhat = zeros(ns * k)
-    G, F = zeros(k, ns * k), zeros(k, ns * k)
+    Q, P = zeros(M, M), zeros(M, M)
+    Xhat = zeros(M)
+    G, F = zeros(k, M), zeros(k, M)
+    phis = Vector{Matrix{Float64}}(undef, k)
     started = isfinite.(cc.x[1, :])
     for (i, m) in enumerate(models)
         phi, q, g = state_transition(m, tau0), process_noise(m, tau0), _reading_row(m)
+        phis[i] = phi
         n = size(phi, 1)
         x0, P0 = started[i] ? _model_start(cc.x[:, i], m; zero_drift=true) : (zeros(n), zeros(n, n))
         F[i, idx(i, 2)] = 1.0
-        for s in _npoly(m) .+ (1:length(_fm_taus(m)))
+        for s in _npoly(m) .+ (1:_band_len(m.fm_band))
             F[i, idx(i, s)] = 1.0
         end
         for a in 1:n
             Xhat[idx(i, a)] = x0[a]
             G[i, idx(i, a)] = g[a]
             for b in 1:n
-                Phi[idx(i, a), idx(i, b)] = phi[a, b]
                 Q[idx(i, a), idx(i, b)] = q[a, b]
                 P[idx(i, a), idx(i, b)] = P0[a, b]
             end
@@ -439,12 +478,70 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
     end
     r = Float64[_reading_var(m) for m in models]
     X, Y, W, E, Xh = fill(NaN, N, k), fill(NaN, N, k), zeros(N, k), fill(NaN, N, k), fill(NaN, N, k)
-    S = Matrix{Float64}(I, ns * k, ns * k)
-    a = lam = fill(1.0 / k, k)
+    a, lam = fill(1.0 / k, k), fill(1.0 / k, k)
+    x_buf = Vector{Float64}(undef, M)
+    tmp = Matrix{Float64}(undef, M, M)
+    xpred = Vector{Float64}(undef, k)
+    yhat = Vector{Float64}(undef, k)
+    u_vec = Vector{Float64}(undef, M)
+    v_vec = Vector{Float64}(undef, M)
+    use = Int[]
+    sizehint!(use, k)
     for n in 1:N
         if n > 1
-            Xhat = Phi * Xhat
-            P = Phi * P * Phi' + Q
+            @inbounds for i in 1:k
+                phi_i = phis[i]
+                ni = size(phi_i, 1)
+                for a_idx in 1:ni
+                    s = 0.0
+                    for b_idx in 1:ni
+                        s += phi_i[a_idx, b_idx] * Xhat[(b_idx - 1) * k + i]
+                    end
+                    x_buf[(a_idx - 1) * k + i] = s
+                end
+                for a_idx in ni+1:ns
+                    x_buf[(a_idx - 1) * k + i] = Xhat[(a_idx - 1) * k + i]
+                end
+            end
+            copyto!(Xhat, x_buf)
+            fill!(tmp, 0.0)
+            @inbounds for col in 1:M
+                for i in 1:k
+                    phi_i = phis[i]
+                    ni = size(phi_i, 1)
+                    for b_idx in 1:ni
+                        pval = P[(b_idx - 1) * k + i, col]
+                        for a_idx in 1:ni
+                            tmp[(a_idx - 1) * k + i, col] += phi_i[a_idx, b_idx] * pval
+                        end
+                    end
+                    for a_idx in ni+1:ns
+                        tmp[(a_idx - 1) * k + i, col] = P[(a_idx - 1) * k + i, col]
+                    end
+                end
+            end
+            copyto!(P, Q)
+            @inbounds for j in 1:k
+                phi_j = phis[j]
+                nj = size(phi_j, 1)
+                for a_idx in 1:nj
+                    col = (a_idx - 1) * k + j
+                    for b_idx in 1:nj
+                        pab = phi_j[a_idx, b_idx]
+                        pab == 0.0 && continue
+                        bcol = (b_idx - 1) * k + j
+                        @simd for row in 1:M
+                            P[row, col] += tmp[row, bcol] * pab
+                        end
+                    end
+                end
+                for a_idx in nj+1:ns
+                    col = (a_idx - 1) * k + j
+                    @simd for row in 1:M
+                        P[row, col] += tmp[row, col]
+                    end
+                end
+            end
         end
         for i in 1:k # late-joining clock initialized against highest-weight active clock
             (started[i] || !isfinite(cc.x[n, i])) && continue
@@ -455,7 +552,7 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
             j = others[argmax(a[others])]
             x0, P0 = _model_start(d[:, j], models[i]; widen=1e5)
             own = [idx(i, s) for s in eachindex(x0)]
-            T = Matrix{Float64}(I, ns * k, ns * k)
+            T = Matrix{Float64}(I, M, M)
             T[own, :] .= 0
             T[own[1], :] = G[j, :]
             T[own[2], :] = F[j, :]
@@ -466,55 +563,113 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
             P[own, own] += P0
             started[i] = true
         end
-        use = [i for i in 1:k if started[i] && isfinite(cc.x[n, i])]
-        xpred = G * Xhat
+        empty!(use)
+        @inbounds for i in 1:k
+            started[i] && isfinite(cc.x[n, i]) && push!(use, i)
+        end
+        mul!(xpred, G, Xhat)
         if length(use) >= 2
-            p, rest = use[1], use[2:end]
+            p = use[1]
+            rest = view(use, 2:length(use))
             m = length(rest)
-            H = G[rest, :] .- G[p:p, :]
+            H = Matrix{Float64}(undef, m, M)
+            @inbounds for col in 1:M
+                gp = G[p, col]
+                for row in 1:m
+                    H[row, col] = G[rest[row], col] - gp
+                end
+            end
             R = fill(r[p], m, m)
-            for (row, j) in enumerate(rest)
+            @inbounds for (row, j) in enumerate(rest)
                 R[row, row] += r[j]
             end
-            z = cc.x[n, rest] .- cc.x[n, p]
-            D = Symmetric(H * P * H' + R)
+            z = Vector{Float64}(undef, m)
+            @inbounds for row in 1:m
+                j = rest[row]
+                z[row] = (cc.x[n, j] - cc.x[n, p]) - (xpred[j] - xpred[p])
+            end
+            PHt = P * H'
+            D = Symmetric(H * PHt + R)
             K = try
-                _rdiv_cov(P * H', Matrix(D))
+                _rdiv_cov(PHt, Matrix(D))
             catch e
                 e isa SingularException && algorithm === :jones_tryon || rethrow()
                 throw(ArgumentError(
                     "timescale: the phase covariance of :jones_tryon grows without bound, and at sample $n " *
                     "the differences of the clocks are lost in it; :greenhall reduces it at every sample"))
             end
-            Xhat = Xhat + K * (z - H * Xhat)
-            P = P - K * H * P
-            P = (P + P') ./ 2
-            lam = vec(mean(I - K[1:k, :] * H[:, 1:k]; dims=1))
+            mul!(Xhat, K, z, 1.0, 1.0)
+            mul!(P, K, transpose(PHt), -1.0, 1.0)
+            @inbounds for col in 1:M, row in 1:col
+                v = 0.5 * (P[row, col] + P[col, row])
+                P[row, col] = v
+                P[col, row] = v
+            end
+            fill!(lam, 1.0 / k)
+            @inbounds for row in 1:m
+                csum = 0.0
+                for i in 1:k
+                    csum += K[i, row]
+                end
+                lam[p] += csum / k
+                lam[rest[row]] -= csum / k
+            end
         end
         if !isempty(use)
             split = length(use) >= 2 ? lam[use] : [1.0]
             a_red = _iem_weights(P[use, use], Bool[r[i] == 0 for i in use], split)
-            a = zeros(k)
+            fill!(a, 0.0)
             a[use] = a_red !== nothing ? a_red : split ./ sum(split)
         end
         if algorithm === :greenhall # Greenhall (2006) covariance reduction
-            S[1:k, 1:k] = I - ones(k) * a'
-            P = S * P * S'
+            @inbounds for j in 1:M
+                s = 0.0
+                for i in 1:k
+                    s += a[i] * P[i, j]
+                end
+                u_vec[j] = s
+            end
+            @inbounds for j in 1:M
+                uj = u_vec[j]
+                for i in 1:k
+                    P[i, j] -= uj
+                end
+            end
+            fill!(v_vec, 0.0)
+            @inbounds for j in 1:k
+                aj = a[j]
+                aj == 0.0 && continue
+                @simd for i in 1:M
+                    v_vec[i] += P[i, j] * aj
+                end
+            end
+            @inbounds for j in 1:k
+                @simd for i in 1:M
+                    P[i, j] -= v_vec[i]
+                end
+            end
         end
         p = pivot in use ? pivot : (isempty(use) ? 0 : use[1])
         u = p == 0 ? NaN : Xhat[p] - cc.x[n, p]
-        yhat = F * Xhat
-        for i in findall(started)
+        mul!(yhat, F, Xhat)
+        @inbounds for i in 1:k
+            started[i] || continue
             X[n, i] = isfinite(cc.x[n, i]) ? cc.x[n, i] + u : Xhat[i]
             Xh[n, i], Y[n, i] = Xhat[i], yhat[i]
         end
-        n > 1 && (E[n, use] = X[n, use] .- xpred[use])
-        W[n, :] .= algorithm === :jones_tryon ? NaN : a
+        if n > 1
+            @inbounds for i in use
+                E[n, i] = X[n, i] - xpred[i]
+            end
+        end
+        @inbounds for i in 1:k
+            W[n, i] = algorithm === :jones_tryon ? NaN : a[i]
+        end
     end
     return TimescaleResult(algorithm, cc, collect((0:N-1) .* tau0), X, Y, W, E, Xh)
 end
 
-function _inverse_weights(v::Vector{Float64}, use::Vector{Int}, wmax::Float64)
+function _inverse_weights(v::AbstractVector{Float64}, use::Vector{Int}, wmax::Float64)
     w = zeros(length(v))
     zeros_idx = [i for i in use if v[i] <= 0]
     if !isempty(zeros_idx)
@@ -576,55 +731,129 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
     members = findall(isfinite, cc.x[1, :])
     xs = zeros(ns)
     for m in 1:ns
-        w = _inverse_weights(V[m, :], members, wmax)
+        w = _inverse_weights(view(V, m, :), members, wmax)
         m == 1 && (W[1, :] = w)
         for i in members
             xs[m] -= w[i] * S[m, i]
         end
     end
     from = [something(findfirst(isfinite, view(cc.x, :, i)), N + 1) for i in 1:k]
+    use, kept, prev_kept = Int[], Int[], Int[]
+    sizehint!(use, k)
+    sizehint!(kept, k)
+    in_use = falses(k)
+    xs_pred = Vector{Float64}(undef, ns)
+    S_pred = Matrix{Float64}(undef, ns, k)
+    pred = Vector{Float64}(undef, k)
+    nu = Vector{Float64}(undef, k)
+    K = Matrix{Float64}(undef, ns, k)
+    Pm = Matrix{Float64}(undef, ns, ns)
+    tmpP = Matrix{Float64}(undef, ns, ns)
+    w_cache = Matrix{Float64}(undef, k, ns)
     for n in 1:N
-        use = [i for i in 1:k if isfinite(cc.x[n, i])]
-        xs_pred = Phi * xs
-        pred = Float64[xs_pred[1] + (i == p ? 0.0 : (Phi * S[:, i])[1]) for i in 1:k]
+        empty!(use)
+        @inbounds for i in 1:k
+            ok = isfinite(cc.x[n, i])
+            in_use[i] = ok
+            ok && push!(use, i)
+        end
         if n > 1
-            nu, K = zeros(k), zeros(ns, k)
-            live = p in use
+            mul!(xs_pred, Phi, xs)
+            mul!(S_pred, Phi, S)
+            @inbounds for i in 1:k
+                pred[i] = xs_pred[1] + (i == p ? 0.0 : S_pred[1, i])
+            end
+            fill!(nu, 0.0)
+            fill!(K, 0.0)
+            live = in_use[p]
             for i in 1:k
                 i == p && continue
-                Pm = Phi * P[i] * Phi' + Diagonal(V[:, i] .+ V[:, p])
-                if live && i in use
-                    nu[i] = cc.x[n, i] - cc.x[n, p] - (Phi * S[:, i])[1]
-                    K[:, i] = Pm[:, 1] ./ (Pm[1, 1] + r[i] + r[p])
-                    S[:, i] = Phi * S[:, i] + K[:, i] .* nu[i]
-                    P[i] = Pm - K[:, i] * Pm[1:1, :]
-                    P[i] = (P[i] + P[i]') ./ 2
+                Pi = P[i]
+                @inbounds for b in 1:ns, a in 1:ns
+                    s = 0.0
+                    for l in 1:ns
+                        s += Phi[a, l] * Pi[l, b]
+                    end
+                    tmpP[a, b] = s
+                end
+                @inbounds for b in 1:ns, a in 1:ns
+                    s = a == b ? (V[a, i] + V[a, p]) : 0.0
+                    for l in 1:ns
+                        s += tmpP[a, l] * Phi[b, l]
+                    end
+                    Pm[a, b] = s
+                end
+                if live && in_use[i]
+                    @inbounds begin
+                        nui = cc.x[n, i] - cc.x[n, p] - S_pred[1, i]
+                        nu[i] = nui
+                        denom = Pm[1, 1] + r[i] + r[p]
+                        for a in 1:ns
+                            ka = Pm[a, 1] / denom
+                            K[a, i] = ka
+                            S[a, i] = S_pred[a, i] + ka * nui
+                        end
+                        for b in 1:ns, a in 1:ns
+                            tmpP[a, b] = Pm[a, b] - K[a, i] * Pm[1, b]
+                        end
+                        for b in 1:ns, a in 1:b
+                            v = 0.5 * (tmpP[a, b] + tmpP[b, a])
+                            Pi[a, b] = v
+                            Pi[b, a] = v
+                        end
+                    end
                 else
-                    S[:, i] = Phi * S[:, i]
-                    P[i] = Pm
+                    @inbounds for a in 1:ns
+                        S[a, i] = S_pred[a, i]
+                    end
+                    copyto!(Pi, Pm)
                 end
             end
-            xs = xs_pred
-            kept = [i for i in use if isfinite(cc.x[n - 1, i])]
-            isempty(kept) && (kept = use)
+            copyto!(xs, xs_pred)
+            empty!(kept)
+            @inbounds for i in use
+                isfinite(cc.x[n - 1, i]) && push!(kept, i)
+            end
+            if isempty(kept)
+                resize!(kept, length(use))
+                copyto!(kept, use)
+            end
             if live && length(use) >= 2
-                for m in 1:ns
-                    w = _inverse_weights(V[m, :], kept, wmax)
-                    xs[m] -= sum(w[i] * K[m, i] * nu[i] for i in kept)
-                    m == 1 && (W[n, :] .= w)
+                if kept != prev_kept
+                    for m in 1:ns
+                        w_cache[:, m] .= _inverse_weights(view(V, m, :), kept, wmax)
+                    end
+                    resize!(prev_kept, length(kept))
+                    copyto!(prev_kept, kept)
+                end
+                @inbounds for m in 1:ns
+                    s = 0.0
+                    for i in kept
+                        s += w_cache[i, m] * K[m, i] * nu[i]
+                    end
+                    xs[m] -= s
+                end
+                @inbounds for i in 1:k
+                    W[n, i] = w_cache[i, 1]
                 end
             else
-                W[n, :] .= W[n - 1, :]
+                @inbounds for i in 1:k
+                    W[n, i] = W[n - 1, i]
+                end
             end
         end
-        u = isfinite(cc.x[n, p]) ? xs[1] - cc.x[n, p] : 0.0
-        for i in 1:k
+        u = in_use[p] ? xs[1] - cc.x[n, p] : 0.0
+        @inbounds for i in 1:k
             n < from[i] && continue
             Xh[n, i] = xs[1] + (i == p ? 0.0 : S[1, i])
-            X[n, i] = isfinite(cc.x[n, i]) && isfinite(cc.x[n, p]) ? cc.x[n, i] + u : Xh[n, i]
+            X[n, i] = in_use[i] && in_use[p] ? cc.x[n, i] + u : Xh[n, i]
             Y[n, i] = xs[2] + (i == p ? 0.0 : S[2, i])
         end
-        n > 1 && (E[n, use] = X[n, use] .- pred[use])
+        if n > 1
+            @inbounds for i in use
+                E[n, i] = X[n, i] - pred[i]
+            end
+        end
     end
     return TimescaleResult(:stein, cc, collect((0:N-1) .* tau0), X, Y, W, E, Xh)
 end
