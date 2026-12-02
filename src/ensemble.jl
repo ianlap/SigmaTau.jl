@@ -266,13 +266,13 @@ function groslambert(pairwise::AbstractMatrix{<:AbstractTimingData}, m_values::V
         denom_scale = 2 * (m * tau0)^2
         for p in 1:n_pairs
             xp, sgn = x_pair[p], pair_sign[p]
-            @inbounds for t in 1:len
+            @inbounds @simd for t in 1:len
                 d_buf[t, p] = sgn * (xp[t + 2m] - 2xp[t + m] + xp[t])
             end
         end
         if is_klts
             s_cl = 0.0
-            @inbounds for t in 1:len
+            @inbounds @simd for t in 1:len
                 dc = d_buf[t, 1] + d_buf[t, 3] - d_buf[t, 2] # Δ²(x₁₂ + x₂₃ + x₃₁)
                 s_cl += dc * dc
             end

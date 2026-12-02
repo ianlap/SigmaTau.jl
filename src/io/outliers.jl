@@ -19,7 +19,7 @@ function _mad_outliers(v::AbstractVector{<:Real}, nsigma::Real)
     end
     sort!(finite)
     med = _median_sorted(finite)
-    @inbounds for i in eachindex(finite)
+    @inbounds @simd for i in eachindex(finite)
         finite[i] = abs(finite[i] - med)
     end
     sort!(finite)
@@ -76,7 +76,7 @@ function remove_outliers(data::PhaseData; nsigma::Real=5)
     pd = has_gaps ? fillgaps(data) : data
     x, T, t0 = pd.x, eltype(pd.x), pd.tau0
     y = Vector{T}(undef, length(x) - 1)
-    @inbounds for i in eachindex(y)
+    @inbounds @simd for i in eachindex(y)
         y[i] = (x[i + 1] - x[i]) / t0
     end
     fd_in = FrequencyData(y, t0; source=pd.source)

@@ -189,7 +189,7 @@ function _preprocess(x::Vector{Float64})
     s = std(x; mean=mu)
     s < eps() && return x
     thr, nkeep = 5.0 * s, 0
-    @inbounds for v in x
+    @inbounds @simd for v in x
         nkeep += abs(v - mu) < thr ? 1 : 0
     end
     nkeep == length(x) && return x

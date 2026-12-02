@@ -239,7 +239,7 @@ function holdover(data::PhaseData; train::Union{Real,Nothing}=nothing, grow::Uni
             C = _sliding_fits(x, n, d)
         end
         empty!(errs)
-        for s in n:N-h
+        @inbounds for s in n:N-h
             c = view(C, s - n + 1, :)
             y = x[s + h] - (anchor ? x[s] - c[1] : 0.0) - evalpoly(float(h), c)
             isfinite(y) && push!(errs, y)
@@ -299,16 +299,20 @@ function holdover(data::PhaseData, m::ClockModel; train::Union{Real,Nothing}=not
         if gap_free
             mul!(pred, kf.x, phi)
             resize!(errs, N - h - b + 1)
-            @inbounds for k in b:N-h
+            @inbounds @simd for k in b:N-h
                 errs[k - b + 1] = z[k + h] - pred[k]
             end
             var_sum = dot(phi, view(P_cum, :, :, N - h - b + 1), phi)
         else
             empty!(errs)
             var_sum = 0.0
-            for k in b:N-h
+            @inbounds for k in b:N-h
                 isfinite(z[k]) && isfinite(z[k + h]) || continue
-                push!(errs, z[k + h] - dot(phi, view(kf.x, k, :)))
+                pred_k = 0.0
+                for j in 1:ns
+                    pred_k += phi[j] * kf.x[k, j]
+                end
+                push!(errs, z[k + h] - pred_k)
                 var_sum += dot(phi, view(kf.P, :, :, k), phi)
             end
         end
@@ -389,12 +393,12 @@ function _flicker_form!(a::Vector{Float64}, st::_FlickerWork, L_req::Int)
     copyto!(st.buf_real, 1, a, 1, L)
     fill!(view(st.buf_real, L+1:length(st.buf_real)), 0.0)
     mul!(st.buf_freq, st.pf, st.buf_real)
-    @inbounds for m in eachindex(st.buf_freq)
+    @inbounds @simd for m in eachindex(st.buf_freq)
         st.buf_freq[m] = ComplexF64(abs2(st.buf_freq[m]), 0.0)
     end
     mul!(st.buf_real, st.pb, st.buf_freq)
     s = 0.0
-    @inbounds for m in 1:L-1
+    @inbounds @simd for m in 1:L-1
         s += st.buf_real[m + 1] / (1 - 4.0 * m^2)
     end
     return st.buf_real[1] + 2 * s

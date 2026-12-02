@@ -107,7 +107,7 @@ end
 function _slots(dt::Vector{Float64}, step::Float64)
     slots = Vector{Int}(undef, length(dt) + 1)
     slots[1] = 1
-    for i in eachindex(dt)
+    @inbounds for i in eachindex(dt)
         k = dt[i] / step
         k < 2.0^31 || throw(ArgumentError("read: a gap of " * string(k) * " samples in the time column"))
         abs(k - round(k)) <= _GRID_TOL || return Int[]
@@ -117,37 +117,42 @@ function _slots(dt::Vector{Float64}, step::Float64)
 end
 
 function _on_grid(t::AbstractVector{<:Real}, slots::Vector{Int}, step::Float64)
-    for i in eachindex(slots)
+    Base.require_one_based_indexing(t)
+    length(t) == length(slots) || throw(DimensionMismatch("length(t) != length(slots)"))
+    @inbounds for i in eachindex(slots)
         abs(t[i] - t[1] - (slots[i] - 1) * step) <= _GRID_TOL * step || return false
     end
     return true
 end
 
 function _step_tolerance(t::AbstractVector{<:Real}, slots::Vector{Int})
+    Base.require_one_based_indexing(t)
     n = length(slots)
+    length(t) == n || throw(DimensionMismatch("length(t) != length(slots)"))
     xb, tb = sum(slots) / n, 0.0
-    for i in 1:n
+    @inbounds @simd for i in 1:n
         tb += t[i] - t[1]
     end
     tb /= n
     sxx = sxy = sax = 0.0
-    for i in 1:n
+    @inbounds @simd for i in 1:n
         dx = slots[i] - xb
         sxx += dx^2
         sax += abs(dx)
         sxy += dx * (t[i] - t[1] - tb)
     end
     b, r = sxy / sxx, 0.0
-    for i in 1:n
+    @inbounds @simd for i in 1:n
         r = max(r, abs(t[i] - t[1] - tb - b * (slots[i] - xb)))
     end
     return b, max(2r * sax / sxx, 1e-9 * abs(b)) # (lsq_step, max_round_tol)
 end
 
 function _time_grid(t::AbstractVector{<:Real})
+    Base.require_one_based_indexing(t)
     n, none = length(t), (Int[], NaN)
     n >= 2 || return none
-    for i in 2:n
+    @inbounds for i in 2:n
         t[i] > t[i - 1] || return none
     end
     dt = diff(t)

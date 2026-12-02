@@ -107,7 +107,7 @@ end
 
 _field_string(buf::Vector{UInt8}, r::UnitRange{Int}) = String(buf[r])
 
-function _digits(buf::Vector{UInt8}, s::Int, n::Int)
+Base.@propagate_inbounds function _digits(buf::Vector{UInt8}, s::Int, n::Int)
     v = 0
     for k in s:s+n-1
         b = buf[k]
@@ -120,37 +120,40 @@ end
 function _iso_seconds(buf::Vector{UInt8}, r::UnitRange{Int})
     s, n = first(r), length(r)
     n >= 19 || return NaN
-    (buf[s+4] == UInt8('-') && buf[s+7] == UInt8('-') && buf[s+13] == UInt8(':') &&
-     buf[s+16] == UInt8(':') && (buf[s+10] == UInt8('T') || buf[s+10] == UInt8(' '))) || return NaN
-    y, mo, d = _digits(buf, s, 4), _digits(buf, s + 5, 2), _digits(buf, s + 8, 2)
-    h, mi, se = _digits(buf, s + 11, 2), _digits(buf, s + 14, 2), _digits(buf, s + 17, 2)
-    (min(y, mo, d, h, mi, se) < 0 || !(1 <= mo <= 12 && 1 <= d <= 31)) && return NaN
-    k, frac = s + 19, 0.0
-    if k <= last(r) && buf[k] == UInt8('.')
-        e = k + 1
-        while e <= last(r) && 0x30 <= buf[e] <= 0x39
-            e += 1
+    checkbounds(buf, r)
+    @inbounds begin
+        (buf[s+4] == UInt8('-') && buf[s+7] == UInt8('-') && buf[s+13] == UInt8(':') &&
+         buf[s+16] == UInt8(':') && (buf[s+10] == UInt8('T') || buf[s+10] == UInt8(' '))) || return NaN
+        y, mo, d = _digits(buf, s, 4), _digits(buf, s + 5, 2), _digits(buf, s + 8, 2)
+        h, mi, se = _digits(buf, s + 11, 2), _digits(buf, s + 14, 2), _digits(buf, s + 17, 2)
+        (min(y, mo, d, h, mi, se) < 0 || !(1 <= mo <= 12 && 1 <= d <= 31)) && return NaN
+        k, frac = s + 19, 0.0
+        if k <= last(r) && buf[k] == UInt8('.')
+            e = k + 1
+            while e <= last(r) && 0x30 <= buf[e] <= 0x39
+                e += 1
+            end
+            f = _parse_f64(buf, k:e-1)
+            f === nothing && return NaN
+            frac, k = f, e
         end
-        f = _parse_f64(buf, k:e-1)
-        f === nothing && return NaN
-        frac, k = f, e
-    end
-    off = 0
-    if k <= last(r)
-        b = buf[k]
-        if b == UInt8('Z')
-            k += 1
-        elseif b == UInt8('+') || b == UInt8('-')
-            hh = k + 2 <= last(r) ? _digits(buf, k + 1, 2) : -1
-            j = k + 3
-            j <= last(r) && buf[j] == UInt8(':') && (j += 1)
-            mm = j + 1 <= last(r) ? _digits(buf, j, 2) : -1
-            min(hh, mm) < 0 && return NaN
-            off = (b == UInt8('+') ? 1 : -1) * (hh * 3600 + mm * 60)
-            k = j + 2
+        off = 0
+        if k <= last(r)
+            b = buf[k]
+            if b == UInt8('Z')
+                k += 1
+            elseif b == UInt8('+') || b == UInt8('-')
+                hh = k + 2 <= last(r) ? _digits(buf, k + 1, 2) : -1
+                j = k + 3
+                j <= last(r) && buf[j] == UInt8(':') && (j += 1)
+                mm = j + 1 <= last(r) ? _digits(buf, j, 2) : -1
+                min(hh, mm) < 0 && return NaN
+                off = (b == UInt8('+') ? 1 : -1) * (hh * 3600 + mm * 60)
+                k = j + 2
+            end
         end
+        k == last(r) + 1 || return NaN
     end
-    k == last(r) + 1 || return NaN
     days = Dates.value(Dates.Date(y, mo, d) - Dates.Date(2000, 1, 1))
     return days * 86400.0 + h * 3600 + mi * 60 + se + frac - off # UTC seconds since 2000-01-01
 end

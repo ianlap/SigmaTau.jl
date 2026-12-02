@@ -107,7 +107,7 @@ function _independent_averages(w::Vector{Float64}, U::Float64, step::Int, nseg::
     @inbounds for k in 1:nseg-1
         k * step >= L && break
         dot_k = 0.0
-        for i in 1:(L - k * step)
+        @simd for i in 1:(L - k * step)
             dot_k += w[i] * w[i + k * step]
         end
         rho = dot_k / U

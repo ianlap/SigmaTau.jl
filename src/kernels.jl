@@ -198,8 +198,10 @@ Fill `Vb[1:L+1]` and reversed `Vr[1:L+1]` with detrended cumsum of `o+1:o+L` (re
 @inline function _fill_window_cumsum!(Vb::Vector{Float64}, Vr::Vector{Float64},
                                       hi::Vector{Float64}, lo::Vector{Float64},
                                       o::Int, L::Int, c::Float64, mid::Float64)
-    h0, l0, Lf = hi[o + 1], lo[o + 1], Float64(L)
-    mu = (((hi[o + 1 + L] - h0) + (lo[o + 1 + L] - l0)) - c * (0.5 * Lf * (Lf - 1.0) - mid * Lf)) / Lf
+    @inbounds begin
+        h0, l0, Lf = hi[o + 1], lo[o + 1], Float64(L)
+        mu = (((hi[o + 1 + L] - h0) + (lo[o + 1 + L] - l0)) - c * (0.5 * Lf * (Lf - 1.0) - mid * Lf)) / Lf
+    end
     @inbounds @simd for k in 0:L
         kf = Float64(k)
         val = ((hi[o + 1 + k] - h0) + (lo[o + 1 + k] - l0)) - (c * (0.5 * kf * (kf - 1.0) - mid * kf) + mu * kf)
@@ -211,8 +213,10 @@ end
 
 @inline function _fill_window_cumsum!(Vb::Vector{Float64}, Vr::Vector{Float64}, xs::Vector{Float64},
                                       o::Int, L::Int, c::Float64, mid::Float64)
-    x0, Lf = xs[o + 1], Float64(L)
-    mu = ((xs[o + 1 + L] - x0) - c * (0.5 * Lf * (Lf - 1.0) - mid * Lf)) / Lf
+    @inbounds begin
+        x0, Lf = xs[o + 1], Float64(L)
+        mu = ((xs[o + 1 + L] - x0) - c * (0.5 * Lf * (Lf - 1.0) - mid * Lf)) / Lf
+    end
     @inbounds @simd for k in 0:L
         kf = Float64(k)
         val = (xs[o + 1 + k] - x0) - (c * (0.5 * kf * (kf - 1.0) - mid * kf) + mu * kf)
@@ -538,8 +542,10 @@ Fill `Vb[1:L+1]` and reversed `Vr[1:L+1]` with the cumsum of window `o+1:o+L` af
         s1 += w * p1[j]
         s2 += w * p2[j]
     end
-    h0, l0 = hi[o + 1], lo[o + 1]
-    a0, a1, a2 = ((hi[o + 1 + L] - h0) + (lo[o + 1 + L] - l0)) / L, s1 / s11, s2 / s22
+    @inbounds begin
+        h0, l0 = hi[o + 1], lo[o + 1]
+        a0, a1, a2 = ((hi[o + 1 + L] - h0) + (lo[o + 1 + L] - l0)) / L, s1 / s11, s2 / s22
+    end
     @inbounds @simd for k in 0:L
         val = ((hi[o + 1 + k] - h0) + (lo[o + 1 + k] - l0)) - (a0 * Float64(k) + a1 * P1[k + 1] + a2 * P2[k + 1])
         Vb[k + 1] = val
@@ -742,7 +748,7 @@ function _theo1_dev_at(x::Vector{Float64}, m::Int, tau0::Float64)
         _theo1_block!(s, A, x, half, L, 0, half - 1)
     end
     total = 0.0
-    @inbounds for d in 0:half-1
+    @inbounds @simd for d in 0:half-1
         total += s[d + 1] / (half - d)
     end
     return sqrt(total / (0.75 * L * (m * tau0)^2))
@@ -833,7 +839,7 @@ function _theobr_ratio(x::Vector{Float64}, tau0::Float64; exact::Bool=false, how
         end
     end
     total, cnt, j = 0.0, 0, 1
-    for i in 0:n
+    @inbounds for i in 0:n
         while j < length(idx) && idx[j + 1] <= i
             j += 1
         end

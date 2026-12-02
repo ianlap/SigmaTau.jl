@@ -17,11 +17,11 @@ end
 function _welch_taper!(out::Vector{ComplexF64}, plan, seg::Vector{Float64},
                        win::Vector{Float64}, wsum::Float64, z::Vector{Float64}, off::Int, nperseg::Int)
     mu = 0.0 # remove taper-weighted mean so DC bin is zero
-    @inbounds for i in 1:nperseg
+    @inbounds @simd for i in 1:nperseg
         mu += win[i] * z[off + i]
     end
     mu /= wsum
-    @inbounds for i in 1:nperseg
+    @inbounds @simd for i in 1:nperseg
         seg[i] = (z[off + i] - mu) * win[i]
     end
     return mul!(out, plan, seg)
@@ -55,12 +55,12 @@ function _welch_core(a::Vector{Float64}, b::Vector{Float64}, fs::Float64;
     for s in 0:nseg-1
         _welch_taper!(A, plan, seg, win, wsum, a, s * step, nperseg)
         if same
-            @inbounds for k in 1:nfreq
+            @inbounds @simd for k in 1:nfreq
                 Saa[k] += abs2(A[k])
             end
         else
             _welch_taper!(B, plan, seg, win, wsum, b, s * step, nperseg)
-            @inbounds for k in 1:nfreq
+            @inbounds @simd for k in 1:nfreq
                 Saa[k] += abs2(A[k])
                 Sbb[k] += abs2(B[k])
                 Sab[k] += conj(A[k]) * B[k]
@@ -197,7 +197,7 @@ function _jitter(f::Vector{Float64}, S::Vector{Float64}, quantity::Symbol,
            throw(ArgumentError("integrated_jitter: quantity must be :L, :Sphi, :Sx or :Sy, got :$quantity"))
     fk, Sk, lo, hi = _spectrum_points("integrated_jitter", f, Sphi, band)
     phi_sq = fm_sq = 0.0
-    for k in 1:length(fk)-1
+    @inbounds for k in 1:length(fk)-1
         a, b = max(fk[k], lo), min(fk[k + 1], hi)
         a < b || continue
         slope = log(Sk[k + 1] / Sk[k]) / log(fk[k + 1] / fk[k])
@@ -253,7 +253,7 @@ function spectrum_sigma(f::AbstractVector{<:Real}, S::AbstractVector{<:Real},
     for (i, t) in enumerate(tau)
         w = π * Float64(t)
         v = 0.0
-        for k in k1:kn
+        @inbounds for k in k1:kn
             v += Sk[k] * _lobe_integral(slopes[k], p, q, w * fk[k], w * max(fk[k], lo), w * min(fk[k + 1], hi))
         end
         dev[i] = sqrt(c * v / w)

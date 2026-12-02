@@ -145,21 +145,28 @@ function steer(data::PhaseData, m::ClockModel, g::SteeringGains)
         "steer: the gains' interval of $(g.interval) s is not a whole multiple of tau0 = $tau0 s"))
     X = _kalman_states(data, m)
     y, ahead = _steering_rows(m, g.interval)
-    N = size(X, 1)
+    N, ns = size(X)
     cum_phase, cum_freq, steers = zeros(N), zeros(N), zeros(N)
     phase_est, freq_est = zeros(N), zeros(N)
     int_phase = 0.0
-    for k in 1:N
+    @inbounds for k in 1:N
         if k > 1
             cum_freq[k] = cum_freq[k - 1] + steers[k - 1]
             cum_phase[k] = cum_phase[k - 1] + tau0 * cum_freq[k]
         end
-        xhat = view(X, k, :)
-        phase_est[k] = xhat[1] + cum_phase[k]
-        freq_est[k] = dot(y, xhat) + cum_freq[k]
+        phase_est[k] = X[k, 1] + cum_phase[k]
+        fy = 0.0
+        for j in 1:ns
+            fy += y[j] * X[k, j]
+        end
+        freq_est[k] = fy + cum_freq[k]
         k % n == 0 || continue
         int_phase += phase_est[k]
-        steers[k] = -(g.phase * phase_est[k] + g.frequency * freq_est[k] + g.integral * int_phase + dot(ahead, xhat))
+        fa = 0.0
+        for j in 1:ns
+            fa += ahead[j] * X[k, j]
+        end
+        steers[k] = -(g.phase * phase_est[k] + g.frequency * freq_est[k] + g.integral * int_phase + fa)
     end
     steered = PhaseData(Float64.(data.x) .+ cum_phase, tau0; source=data.source, start=data.start)
     return SteeringResult(g, steered, steers, cum_freq, phase_est, freq_est)

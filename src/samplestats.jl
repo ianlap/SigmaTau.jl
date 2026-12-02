@@ -109,7 +109,7 @@ function _acf(x::Vector{Float64}, z::Vector{Float64}, m::Integer, lags::Integer,
     zbar = mean(z)
     L = nextpow(2, N + K) # zero-padded to avoid circular wrap-around
     pad = zeros(L)
-    @inbounds for t in 1:N
+    @inbounds @simd for t in 1:N
         pad[t] = z[t] - zbar
     end
     c = irfft(abs2.(rfft(pad)), L)  # Lagged products before normalization by c[1].

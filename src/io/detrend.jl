@@ -144,7 +144,7 @@ function _detrend_core!(x::Vector{Float64}, mode::Symbol)
     if mode === :mean
         nok == 0 && return x
         s = 0.0
-        @inbounds for i in eachindex(x)
+        @inbounds @simd for i in eachindex(x)
             ok[i] && (s += x[i])
         end
         x .-= s / nok
@@ -153,7 +153,7 @@ function _detrend_core!(x::Vector{Float64}, mode::Symbol)
         nok < 2 && return x
         i1, i2 = findfirst(ok), findlast(ok)
         x1, slope = x[i1], (x[i2] - x[i1]) / (i2 - i1)
-        @inbounds for i in eachindex(x)
+        @inbounds @simd for i in eachindex(x)
             x[i] -= x1 + slope * (i - i1)
         end
         return x
@@ -162,7 +162,7 @@ function _detrend_core!(x::Vector{Float64}, mode::Symbol)
     nok > deg || return x
     c1, c2, c3 = _index_polyfit_coeffs(x, ok, deg)
     mu = (length(x) - 1) / 2
-    @inbounds for i in eachindex(x)
+    @inbounds @simd for i in eachindex(x)
         t = (i - 1) - mu
         x[i] -= c1 + (c2 + c3 * t) * t
     end

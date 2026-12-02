@@ -21,11 +21,13 @@ function _make_howe_plan(n::Int)
 end
 
 function _howe_filter(x::AbstractVector{<:Real}, span::Int, plan::_HowePlan)
+    Base.require_one_based_indexing(x)
     n = length(x)
     n == 0 && return Float64[]
     L = 3n # mirror-pad both sides, apply exp(-span*|k|/L), return middle third
     buf, spec = plan.buf, plan.spec
-    @inbounds for i in 1:n
+    length(buf) >= L || throw(DimensionMismatch("howe buffer too short"))
+    @inbounds @simd for i in 1:n
         v = Float64(x[i])
         buf[n - i + 1] = v
         buf[n + i] = v
@@ -51,11 +53,12 @@ function _howe_filter(x::AbstractVector{<:Real}, span::Int, cache::Dict{Int,P}) 
 end
 
 function _howe_filter(x::AbstractVector{<:Real}, span::Int)
+    Base.require_one_based_indexing(x)
     n = length(x)
     n == 0 && return Float64[]
     L = 3n # mirror-pad both sides, apply exp(-span*|k|/L), return middle third
     buf = Vector{Float64}(undef, L)
-    @inbounds for i in 1:n
+    @inbounds @simd for i in 1:n
         v = Float64(x[i])
         buf[n - i + 1] = v
         buf[n + i] = v
@@ -84,9 +87,10 @@ function _edge_filtered(x::Vector{Float64}, i::Int, dir::Int, w::Int, span::Int,
 end
 
 function _identify_gaps(x::AbstractVector{<:Real})
+    Base.require_one_based_indexing(x)
     gaps = Tuple{Int,Int}[]
     n, i = length(x), 1
-    while i <= n
+    @inbounds while i <= n
         if !isnan(x[i])
             i += 1
             continue
@@ -244,7 +248,7 @@ function _fillgaps(v::AbstractVector{<:Real}, phase::Bool, form::Symbol)
         out[gap] = (_howe_fill(x0, first(_level_span(x0))) .+ line2)[gap]
     else
         x0 = fill(NaN, length(y0) + 1) # integrate each contiguous run from 0
-        for k in eachindex(y0)
+        @inbounds for k in eachindex(y0)
             isnan(y0[k]) && continue
             isnan(x0[k]) && (x0[k] = 0.0)
             x0[k + 1] = x0[k] + y0[k]

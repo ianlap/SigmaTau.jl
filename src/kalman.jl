@@ -207,21 +207,21 @@ function kalman_filter(data::PhaseData, m::ClockModel;
     Ppred_buf = Matrix{Float64}(undef, n, n)
     tmp = Matrix{Float64}(undef, n, n)
     IKH = Matrix{Float64}(undef, n, n)
-    for k in 1:N
+    @inbounds for k in 1:N
         k > 1 && _kalman_predict!(xhat, P, Phi, Q, x_buf, Ppred_buf, tmp)
-        @inbounds for i in 1:n
+        for i in 1:n
             Xp[k, i] = xhat[i]
         end
-        @inbounds for j in 1:n, i in 1:n
+        for j in 1:n, i in 1:n
             Pps[i, j, k] = P[i, j]
         end
         if isfinite(z[k])
             innov[k], S[k] = _kalman_update!(xhat, P, z[k], h, R, Ph, K, IKH, Ppred_buf, tmp)
         end
-        @inbounds for i in 1:n
+        for i in 1:n
             X[k, i] = xhat[i]
         end
-        @inbounds for j in 1:n, i in 1:n
+        for j in 1:n, i in 1:n
             Ps[i, j, k] = P[i, j]
         end
     end
@@ -243,10 +243,10 @@ function _kalman_states(data::PhaseData, m::ClockModel) # state-only Kalman filt
     X = Matrix{Float64}(undef, N, n)
     x_buf, Ph, K = Vector{Float64}(undef, n), Vector{Float64}(undef, n), Vector{Float64}(undef, n)
     Ppred_buf, tmp, IKH = Matrix{Float64}(undef, n, n), Matrix{Float64}(undef, n, n), Matrix{Float64}(undef, n, n)
-    for k in 1:N
+    @inbounds for k in 1:N
         k > 1 && _kalman_predict!(xhat, P, Phi, Q, x_buf, Ppred_buf, tmp)
         isfinite(z[k]) && _kalman_update!(xhat, P, z[k], h, R, Ph, K, IKH, Ppred_buf, tmp)
-        @inbounds for i in 1:n
+        for i in 1:n
             X[k, i] = xhat[i]
         end
     end
@@ -408,12 +408,15 @@ function simulate_clock(m::ClockModel, N::Int; rng=nothing)
         @inbounds for i in 1:n
             w_buf[i] = rng === nothing ? randn() : randn(rng)
         end
-        mul!(x_next, Phi, x_cur)
-        mul!(x_next, L, w_buf, 1.0, 1.0)
         @inbounds for i in 1:n
-            X[k, i] = x_next[i]
+            s = 0.0
+            for j in 1:n
+                s += Phi[i, j] * x_cur[j] + L[i, j] * w_buf[j]
+            end
+            x_next[i] = s
+            X[k, i] = s
         end
-        copyto!(x_cur, x_next)
+        x_cur, x_next = x_next, x_cur
     end
     h = _reading_row(m)
     z = rng === nothing ? randn(N) : randn(rng, N)

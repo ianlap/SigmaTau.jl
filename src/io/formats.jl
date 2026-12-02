@@ -164,8 +164,10 @@ function _read_stable32(path::AbstractString, tau0::Float64, hint::Int, do_fill:
     (t, v), ncols, _ = _read_cols(path, nskip, nothing, [1, 0])
     length(v) >= 2 || throw(ArgumentError("read_data: fewer than 2 samples in " * String(path)))
     ncols >= 2 || (t = Float64[])
-    keep_zeros || for i in eachindex(v) # Stable32 encodes gaps as 0 (except phase endpoints)
-        v[i] == 0 && !(phase && (i == 1 || i == length(v))) && (v[i] = NaN)
+    if !keep_zeros # Stable32 encodes gaps as 0 (except phase endpoints)
+        @inbounds for i in eachindex(v)
+            v[i] == 0 && !(phase && (i == 1 || i == length(v))) && (v[i] = NaN)
+        end
     end
     start = hstart
     if length(t) >= 2 && t[1] > _MJD_RANGE[1] && _median_step(t) < 1

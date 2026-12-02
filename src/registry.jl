@@ -180,7 +180,7 @@ summarize(data::FrequencyData) = _summary(
 function _summary(n::Int, tau0::Float64, gaps::Int, outliers::Vector{Int}, y::Vector{Float64})
     sum_t = sum_y = sum_ty = sum_tt = 0.0
     k = 0
-    for i in eachindex(y)
+    @inbounds for i in eachindex(y)
         isfinite(y[i]) || continue
         t = (i - 1) * tau0
         sum_t += t

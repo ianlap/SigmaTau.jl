@@ -136,23 +136,29 @@ function _gap_core(est::Symbol, g::_GapRecord, m_values::Vector{Int})
     devs = Vector{Float64}(undef, length(m_values))
     counts = Vector{Int}(undef, length(m_values))
     for (k, m) in enumerate(m_values)
+        if m < 1
+            devs[k] = NaN
+            counts[k] = 0
+            continue
+        end
         if est === :adev
-            s, n = _gap_sum(i -> x[i + 2m] - 2x[i + m] + x[i], g, 2m, (0, m, 2m))
+            s, n = _gap_sum(i -> @inbounds(x[i + 2m] - 2x[i + m] + x[i]), g, 2m, (0, m, 2m))
             v, nmin = s / (2.0 * n * Float64(m)^2 * g.tau0^2), 2
         elseif est === :hdev
-            s, n = _gap_sum(i -> x[i + 3m] - 3x[i + 2m] + 3x[i + m] - x[i], g, 3m, (0, m, 2m, 3m))
+            s, n = _gap_sum(i -> @inbounds(x[i + 3m] - 3x[i + 2m] + 3x[i + m] - x[i]), g, 3m, (0, m, 2m, 3m))
             v, nmin = s / (6.0 * n * Float64(m)^2 * g.tau0^2), 2
         elseif est === :mdev
-            s, n = _gap_sum(i -> cs[i + 3m] - 3cs[i + 2m] + 3cs[i + m] - cs[i], g, 3m - 1, ())
+            s, n = _gap_sum(i -> @inbounds(cs[i + 3m] - 3cs[i + 2m] + 3cs[i + m] - cs[i]), g, 3m - 1, ())
             v, nmin = s / (2.0 * n * Float64(m)^4 * g.tau0^2), 2
         elseif est === :mhdev
-            s, n = _gap_sum(i -> cs[i + 4m] - 4cs[i + 3m] + 6cs[i + 2m] - 4cs[i + m] + cs[i], g, 4m - 1, ())
+            s, n = _gap_sum(i -> @inbounds(cs[i + 4m] - 4cs[i + 3m] + 6cs[i + 2m] - 4cs[i + m] + cs[i]),
+                            g, 4m - 1, ())
             v, nmin = s / (6.0 * n * Float64(m)^4 * g.tau0^2), 2
         else # :tierms
-            s, n = _gap_sum(i -> x[i + m] - x[i], g, m, (0, m))
+            s, n = _gap_sum(i -> @inbounds(x[i + m] - x[i]), g, m, (0, m))
             v, nmin = s / n, 1
         end
-        ok = m >= 1 && n >= nmin
+        ok = n >= nmin
         devs[k] = ok ? sqrt(v) : NaN
         counts[k] = ok ? n : 0
     end
