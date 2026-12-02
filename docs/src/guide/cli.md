@@ -1,16 +1,16 @@
 # Command line
 
 `sigmatau` is the package as one compiled program. It reads a record from a
-file, runs one analysis and writes a table, CSV or JSON. It needs no Julia and
-starts in a few tens of milliseconds. It is compiled from the code of the
+file, runs one analysis, and writes a table, CSV, or JSON. It needs no Julia
+and starts in a few tens of milliseconds. It is compiled from the code of the
 Julia functions, and the tests require its results to equal theirs within
 a relative difference of ``10^{-12}``. The
-[explorer](../explorer/index.md) runs this program for every analysis it
-shows.
+[Explorer](../explorer/index.md) runs this program for every analysis it
+displays.
 
 This page covers the common tasks. The
 [Command-line reference](../reference/cli.md) lists every command and
-option, the columns of the CSV output, the JSON schema and the exit codes.
+option, the columns of the CSV output, the JSON schema, and the exit codes.
 
 ```@setup cli
 using SigmaTau
@@ -48,7 +48,7 @@ start-up on each call.
 
 Every command that reads a file takes `--synth N` in its place: a
 simulated record of `N` phase samples at 1 s, white FM with random-walk FM
-below it. It serves to try a command before there is a file:
+below it. This allows testing commands without an input file:
 
 ```@example cli
 sigmatau("analyze --synth 4096 --devs adev,mdev --m 1,10,100"; tty = true) # hide
@@ -56,10 +56,10 @@ sigmatau("analyze --synth 4096 --devs adev,mdev --m 1,10,100"; tty = true) # hid
 
 There is a table for each deviation, with a row for each averaging time:
 the deviation, the limits of its confidence interval, the EDF, the number
-of terms averaged and the noise type identified. What is the same on every
-row, such as the source, is said once above. Without `--devs` the
-deviations are `adev,mdev,hdev,mhdev`, and without `--m` the averaging
-factors are the octave grid of each one.
+of terms averaged, and the noise type identified. Fields shared by every row,
+such as the source, appear once in the header above the table. Without
+`--devs` the deviations are `adev,mdev,hdev,mhdev`, and without `--m` the
+averaging factors are the octave grid of each one.
 
 This table, with four significant digits, is what a terminal shows. In a
 pipe or a file (`--out`) the program writes CSV instead, one row for each
@@ -73,7 +73,7 @@ sigmatau("analyze --synth 4096 --devs adev,mdev --m 1,10,100 --format csv") # hi
 transcripts on this page show the CSV, with the numbers cut to four
 significant digits.
 
-## Your own file
+## Input files
 
 ```bash
 sigmatau analyze clock.dat                   # time in column 1, phase in column 2
@@ -85,12 +85,12 @@ sigmatau analyze trace.tim                   # a TimeLab file
 sigmatau analyze gnss.clk --column G08       # one clock of a RINEX clock file
 ```
 
-A file of plain columns holds phase in seconds unless `--freq` says
-otherwise. The sample interval is `--tau0`, else the one in the file's
-header, else the step of the time column. The files of instruments, and
-tables whose first line names the columns, are recognized and read as
-[`read_data`](@ref) reads them, with the kind of record and the unit taken
-from the file.
+A plain-column file holds phase in seconds unless `--freq` is specified.
+The sample interval comes from `--tau0` if provided, otherwise from the
+file header, and otherwise from the spacing of the time column. Instrument
+files and tables whose first line names the columns are recognized and read
+by [`read_data`](@ref), which extracts the record kind and unit from the
+file.
 
 `check` reads the record the same way and summarizes it, which shows
 whether the file was understood before any analysis:
@@ -114,8 +114,9 @@ sigmatau analyze clock.dat --range 3600:86400          # seconds 3600 to 86400 o
 sigmatau analyze clocks.dat --column 3 --reference-column 2   # column 3 less column 2
 ```
 
-The Allan and Hadamard families, MTIE and TIE rms skip gaps in a phase
-record. The other deviations need the record filled first, and say so:
+The Allan and Hadamard families, MTIE, and TIE rms skip gaps in a phase
+record. The other deviations require a filled record and exit with an error
+if gaps are present:
 
 ```@example cli
 sigmatau("analyze clock.dat --devs adev,totdev --m 1,100") # hide
@@ -127,8 +128,8 @@ sigmatau("analyze clock.dat --devs adev,totdev --m 1,100 --fill-gaps") # hide
 
 `--remove-drift quadratic` fits a parabola to the phase by least squares
 and removes it, which takes out a frequency offset and a linear frequency
-drift. `linear` removes the offset alone. The fit leaves out the samples
-that `--fill-gaps` put in.
+drift. `linear` removes only the frequency offset. The fit leaves out the
+samples that `--fill-gaps` inserted.
 
 A frequency file is integrated to phase as it is read, so one with missing
 samples needs `--fill-gaps` for every command.
@@ -143,7 +144,7 @@ sigmatau analyze clock.dat --tau-min 10 --tau-max 1000 # part of the grid
 sigmatau analyze clock.dat --confidence 0.95           # 95 % intervals
 sigmatau analyze clock.dat --noise WFM                 # the noise type, stated
 sigmatau analyze clock.dat --bias stable32             # Stable32's bias convention
-sigmatau analyze clock.dat --no-ci                     # deviations alone
+sigmatau analyze clock.dat --no-ci                     # deviations only
 sigmatau analyze counter.csv --freq --tau0 100 --dead-time 3500 \
          --devs adev --noise FFM                       # 100 s readings, one an hour
 ```
@@ -152,9 +153,9 @@ sigmatau analyze counter.csv --freq --tau0 100 --dead-time 3500 \
 estimators, with `exact` for `true` and `none` for `false`
 ([Confidence intervals](../explanation/confidence.md),
 [Bias correction](../explanation/bias.md)). The intervals are at 68.3 %
-unless `--confidence` says otherwise. `--dead-time` is the `dead_time` of
-[`adev`](@ref), for frequency readings with time unmeasured between them
-([Dead time](@ref)).
+unless `--confidence` specifies another level. `--dead-time` is the
+`dead_time` of [`adev`](@ref), for frequency readings with time unmeasured
+between them ([Dead time](@ref)).
 
 ## Other analyses
 
@@ -173,18 +174,19 @@ sigmatau phasenoise ocxo.txt --carrier 10e6            # σ(τ) from a table of 
 ```
 
 `report` takes the options of `analyze` and writes one HTML file with the
-record, the settings, the plots, a table for each deviation and the command
-line that made it. The file refers to nothing outside itself and prints to
-PDF from a browser.
+record, the settings, the plots, a table for each deviation, and the command
+line that generated it. The file is self-contained and prints to PDF from a
+browser.
 
 `phasenoise` reads a table of offset frequency and ``ℒ(f)`` in place of a
 record, and integrates it to the deviations over the band of the table
 ([Power-law noise](../explanation/noise.md#A-measured-spectrum)). Each
-line of its answer tells how much the noise outside the table could add.
+output row reports how much noise outside the tabulated frequency band
+could add.
 
 ## Live measurement
 
-`sigmatau live SOURCE` keeps the Allan, modified Allan, Hadamard and
+`sigmatau live SOURCE` keeps the Allan, modified Allan, Hadamard, and
 modified Hadamard deviations up to date while readings arrive
 ([`LiveStability`](@ref)). The source is one of:
 
@@ -192,10 +194,10 @@ modified Hadamard deviations up to date while readings arrive
   interval, or as fast as they compute with `--fast`;
 - `tcp://HOST:PORT`, the SCPI socket of an instrument on the network,
   usually port 5025. The query `READ?` is sent before each reading, or the
-  one that `--query` gives. This source needs macOS or Linux;
+  string specified by `--query`. This source needs macOS or Linux;
 - a path: a serial port, set up with `stty` first (`stty -F` on Linux,
   `stty -f` on macOS), or a file of readings, read to its end. Without
-  `--query` the instrument is expected to send readings on its own.
+  `--query`, `sigmatau` reads unsolicited lines sent by the instrument.
 
 ```bash
 sigmatau live sim --count 1000 --fast
@@ -208,11 +210,11 @@ frequency with `--freq`, or a counter's frequency in hertz with `--hz`,
 taken against `--nominal`. `--tau0` is the time between readings, 1 s by
 default. The program writes one line of JSON for every reading, or every
 `--every N` readings, and stops after `--count N` readings or when the
-source ends. The values carry no confidence intervals. Run `analyze` on
+source ends. The values carry no confidence intervals; run `analyze` on
 the saved readings for those.
 
-A reading of `9.91E+37`, with which a counter reports a gate without a
-measurement, stops the run: a running estimate cannot leave a sample out.
+A reading of `9.91E+37` (the SCPI sentinel for a gate without a measurement)
+stops the run, because a running estimate cannot skip a sample.
 
 ## In scripts
 
@@ -226,16 +228,16 @@ sigmatau analyze clock.dat --format json |
 ```
 
 The exit code is 0 on success, 1 for a mistake in the command line, 2 for
-a file that cannot be read, 3 for a record that the analysis cannot use and
+a file that cannot be read, 3 for a record that the analysis cannot use, and
 4 for output that cannot be written. An error prints one line on standard
 error, and with `--format json` a command that fails also writes an object
-with `error` and `exit_code` on standard output. A word that is no command,
-or a `--format` that is neither of the two, gets the line alone.
+with `error` and `exit_code` on standard output. If the command name is
+invalid or `--format` is unrecognized, only that error line is printed.
 
 ## Shell completion
 
 `sigmatau completion SHELL` prints a script that completes the commands,
-the options and their values, and leaves file names to the shell:
+the options, and their values, and leaves file names to the shell:
 
 ```bash
 # bash, for this session

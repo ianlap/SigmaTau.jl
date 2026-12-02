@@ -1,10 +1,10 @@
 # Preprocessing
 
-These functions prepare a record for the analysis: they remove a trend,
-fill missing samples, and find or replace outliers. Each returns a new
-record and leaves its argument as it was.
-[Gaps, outliers and drift](../guide/preparing.md) says when each step is
-called for and what it costs.
+These functions prepare a record for analysis by removing a trend,
+filling missing samples, and finding or replacing outliers. Each returns a
+new record without modifying its input.
+[Gaps, outliers and drift](../guide/preparing.md) explains when each step
+is needed and what biases or artifacts it can introduce.
 
 [`read_phase`](@ref) and [`read_frequency`](@ref) apply the first two
 while they read, with the keywords `detrend` and `fillgaps`, and
@@ -40,8 +40,9 @@ which adds the first step and the passing over of the fifth:
    Where neither holds half, the gap is passed over and returned to after
    step 4.
 
-The steps repeat until no gap remains. An `ErrorException` is thrown when
-a repeat fills nothing: the gaps are too long for the data between them.
+The steps repeat until no gap remains. An `ErrorException` is thrown if an
+iteration fills no gaps, because the gaps exceed the available surrounding
+data.
 
 The reflected samples carry the noise of the record only where the series
 that is filled lies between white noise and a random walk. In a smoother
@@ -53,11 +54,11 @@ package sets both from the record:
 
 - **Series.** `form=:auto` reads the two-sample deviation of the frequency
   samples past the gaps, at the averaging factors ``m = 1, 2, 4, …`` that
-  at least ``8m`` terms measure. The frequency is filled when that
+  are supported by at least ``8m`` terms. The frequency is filled when that
   deviation has nowhere fallen to ``1/\sqrt{2}`` of its value at ``τ_0``,
   the fall of white FM in one octave, or has risen more than 10 % above
-  its lowest value by the last factor: flicker or random-walk FM is then
-  present. Otherwise the phase is filled.
+  its minimum by the last factor, which indicates flicker or random-walk
+  FM. Otherwise the phase is filled.
 - **Filter.** The script's filter averages over about 16 samples. Here it
   averages over the longest of those factors at which the two-sample
   deviation of the series being filled is within 10 % of its lowest value.
@@ -70,21 +71,23 @@ package sets both from the record:
 
 ### Differences from the reference script
 
-Five details differ from the script on purpose. It fills the gaps before
-the longest run from the data before them, without the reversal of step 4.
-Its filter gain is one bin off in the mirrored half of the spectrum. Its
-line stops short of the end offset. Where half the fill comes from each
-side it filters the left half twice and adds a middle sample only for gaps
-of 4j + 1 samples. And it filters whole runs for the levels beside a gap,
-where a window serves here.
+Five implementation details intentionally differ from the reference script.
+The reference script fills the gaps before the longest run from the data
+before them, without the reversal of step 4. Its filter gain is one bin
+off in the mirrored half of the spectrum, and its line stops short of the
+end offset. Where half the fill comes from each side, it filters the left
+half twice and adds a middle sample only for gaps of 4j + 1 samples, and
+it filters whole runs for the levels beside a gap, whereas this
+implementation filters only a local window around each gap.
 
 !!! warning "A filled record is not the record"
     Fill only for a function that needs a complete record, such as the
-    spectra, the total, Thêo, parabolic and dynamic deviations and the
+    spectra, the total, Thêo, parabolic, and dynamic deviations, and the
     cross estimators. The Allan and Hadamard deviations, their modified
-    and time forms and [`tierms`](@ref) leave out the terms a missing
-    sample enters, which does not bias them, and [`mtie`](@ref) takes the
-    peak-to-peak of the samples measured (see [Timestamps and gaps](@ref)).
+    and time forms, and [`tierms`](@ref) omit terms that reference a
+    missing sample without introducing bias, and [`mtie`](@ref) takes the
+    peak-to-peak of the valid samples in each window (see
+    [Timestamps and gaps](@ref)).
 
     In simulation (4096 samples; the five power-law noises and seven sums
     of two of them; phase and frequency records; one to six gaps removing
@@ -93,7 +96,7 @@ where a window serves here.
     filled record was within 6 % of that of the whole record from ``τ_0``
     to ``256τ_0``, and within 10 % at ``256τ_0`` for a gap of 30 % at the
     end of the record. The modified Allan deviation was within 4 % up to
-    ``16τ_0``. A fill does not recover three things:
+    ``16τ_0``. Gap filling does not preserve three features:
 
     - The modified Allan deviation of white PM at long ``τ``, which
       resolves an error of level that the Allan deviation does not. With
@@ -106,7 +109,7 @@ where a window serves here.
       in the modified one), flicker PM 1.5 times high at ``256τ_0`` and
       white FM 7 % high, and white PM with flicker FM read 14 % low there.
       The same gaps in a phase record left the Allan deviation within 9 %.
-    - A periodic term that stands out of the noise. On a phase record of
+    - A periodic term above the noise floor. On a phase record of
       white FM with a sine in the frequency, of period 512 samples and
       amplitude ``3σ_y(τ_0)``, the Allan deviation read 1.15 times high
       and the modified one 1.39 times at ``256τ_0`` across one gap of
@@ -114,7 +117,8 @@ where a window serves here.
       gaps of 1 to 12 samples, where the phase is filled in nine records
       in ten, it read 1.44 times high at ``τ_0`` (1.00 with
       `form=:frequency`), and 1.05 times at a third of that amplitude.
-      Remove such a term before filling and put it back after.
+      Remove any strong periodic component before filling and restore it
+      afterward.
 
     The choice of series matters most where gaps are many. Random-walk FM
     filled as phase read 1.4 times high at ``τ_0`` with one gap of 30 %
@@ -124,10 +128,11 @@ where a window serves here.
 ## Frequency drift
 
 [`drift_fit`](@ref) fits a model to the fractional frequency of a record
-and reports the drift rate with its standard error. A linear drift has five
-estimators, each suited to a noise. It measures the drift and removes
-nothing: [`detrend`](@ref) removes a line or a parabola fitted to the
-samples, or the model of a fit.
+and reports the drift rate with its standard error. Five estimators are
+available for linear drift, each suited to a different dominant noise
+type. [`drift_fit`](@ref) estimates the drift without modifying the record,
+whereas [`detrend`](@ref) subtracts a fitted line, parabola, or `DriftFit`
+model.
 
 ### Drift models
 
@@ -137,7 +142,7 @@ samples, or the model of a fit.
 - `:log`, ``y(t) = a\ln(1 + bt) + c``: the stabilization of an oscillator.
 - `:diffusion`, ``y(t) = a + b\sqrt{t + c}``.
 
-The linear, log and diffusion models are the frequency drift models of
+The linear, log, and diffusion models are the frequency drift models of
 [SP1065 §5.22](@cite riley-2008-sp1065) and of the Drift function of
 [Stable32](@cite hamilton-2008-stable32-manual); the constant ``c`` of the
 log model is in the form its test suite reports. ``t`` runs from 0 at the
@@ -179,7 +184,7 @@ Every method returns the true drift on a record without noise. On a noisy
 record the variance of the estimate depends on the noise, and
 [Greenhall 1997, Table 1](@cite greenhall-1997-drift-estimator) gives it
 for each method and power-law noise. The variance of the bisection is
-within a factor 1.4 of the least on white FM, flicker FM and random-walk
+within a factor 1.4 of the least on white FM, flicker FM, and random-walk
 FM. That of the four-point estimator is within a factor 1.6 of the least
 on all five noises, white PM to random-walk FM. At a given record length,
 the variances of the bisection and of the frequency fit on white PM, and
@@ -192,11 +197,12 @@ The standard errors of `:frequency_fit` and `:phase_fit` are those of
 least squares, from the scatter of the residuals, and that of
 `:second_difference` is the standard deviation of the mean of the second
 differences ([Barnes 1983, §II to §IV](@cite barnes-1983-drift)). Each
-assumes the noise on which its method has the least variance. On a redder
-noise it is too small, as on a record with flicker FM or random-walk FM:
-on the quartz oscillators of Barnes 1983, Table 6, about 17 times for the
-fit to phase and 5 times for the fit to frequency. On a whiter noise it is
-too large. The deviation of the residuals shows whether they are white.
+standard error assumes the noise type for which its estimator has minimum
+variance. On a redder noise it is too small, as on a record with flicker
+FM or random-walk FM: on the quartz oscillators of Barnes 1983, Table 6,
+about 17 times for the fit to phase and 5 times for the fit to frequency.
+On a whiter noise it is too large. The deviation of the residuals shows
+whether they are white.
 
 `:bisection` and `:four_point` have no standard error computed from the
 record (`NaN`). On a record of length ``T`` their variances are
@@ -213,7 +219,7 @@ for any of the five noises
 [Greenhall 1997, §5](@cite greenhall-1997-drift-estimator)), with the
 deviations of the record less its true drift. The record itself cannot
 measure them at these averaging times, so they are extrapolated from the
-deviations at shorter ones, by judgment of the noise type.
+deviations at shorter ones based on the identified or assumed noise type.
 
 ### Missing readings in drift fits
 

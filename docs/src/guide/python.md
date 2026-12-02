@@ -20,12 +20,12 @@ path in the checkout. The first `import sigmatau` finds a Julia of version
 Python environment and precompiles the package, which takes a few minutes.
 Later imports take a few seconds.
 
-Import `sigmatau` before `juliacall`. On import it asks juliacall to let
-Julia handle signals, so that Ctrl-C interrupts a long calculation, and to
-start Julia with all threads, for the total and Thêo estimators. It cannot
-do either once `juliacall` is loaded, and warns. Leave Python's
-`faulthandler` off: it takes the signals that Julia's threads use among
-themselves for crashes.
+Import `sigmatau` before `juliacall`. On import, it configures `juliacall`
+so Julia handles signals (allowing Ctrl-C to interrupt a long calculation)
+and starts with all available threads (for the total and Thêo estimators).
+It cannot do either once `juliacall` is loaded, and warns. Leave Python's
+`faulthandler` off, because it takes the signals that Julia's threads use
+among themselves for crashes.
 
 ## A first analysis
 
@@ -45,9 +45,9 @@ suite["mdev"].dev
 st.save("adev.tsv", r)            # st.load reads it back
 ```
 
-A record of your own is `st.PhaseData(x, tau0)` or
-`st.FrequencyData(y, tau0)` from a NumPy array, or the result of
-`st.read_phase`, `st.read_frequency` or `st.read_data` on a file.
+Construct a record from a NumPy array with `st.PhaseData(x, tau0)` or
+`st.FrequencyData(y, tau0)`, or read a file with `st.read_phase`,
+`st.read_frequency`, or `st.read_data`.
 
 ## From Julia to Python
 
@@ -62,7 +62,7 @@ follow from the languages:
 | `r.ci`, a vector of `(lo, hi)` | `r.ci_lower`, `r.ci_upper`, two arrays |
 | `suite[:mdev]` | `suite["mdev"]` |
 | a named tuple, `summarize(p).gaps` | a dict, `st.summarize(p)["gaps"]` |
-| indices that count from 1 | indices that count from 0: `find_outliers`, the `outliers` of `summarize`, the `reference` and `pivot` of the ensemble functions |
+| indices that count from 1 | indices that count from 0: `find_outliers`, the `outliers` of `summarize`, and the `reference` and `pivot` arguments of the ensemble functions |
 | `find_outliers(p; nsigma = 5)` | `st.find_outliers(p, n_sigma=5)` |
 | `mask_check(r, :G811).pass` | `st.mask_check(r, "G811").passed` |
 | `FrequencyData(p)`, `PhaseData(f)` | `p.to_frequency()`, `f.to_phase()` |
@@ -82,8 +82,8 @@ Arrays come back as NumPy arrays and results as Python objects with the
 fields of the Julia types.
 
 Not wrapped: live measurement ([`LiveStability`](@ref) and its sources)
-and the plot recipes. Plot a result with any Python library from `r.tau`
-and `r.dev`.
+and the plot recipes. Results can be plotted with any Python library using
+`r.tau` and `r.dev`.
 
 ## More of the package
 

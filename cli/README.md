@@ -5,27 +5,27 @@ program. `sigmatau help` lists its commands. The
 [guide](https://ianlap.github.io/SigmaTau.jl/dev/guide/cli/) covers the
 common tasks, and the
 [reference](https://ianlap.github.io/SigmaTau.jl/dev/reference/cli/) lists
-every command and option, the columns of the CSV output, the JSON schema
-and the exit codes. The explorer (`app/web`, `app/desktop`) runs this
-program for every analysis it shows.
+every command and option, the columns of the CSV output, the JSON schema,
+and the exit codes. The Explorer (`app/web`, `app/desktop`) runs this
+program for every analysis it displays.
 
 ```text
 cli/
   Project.toml        SigmaTau from this repository, FFTW from a fork
   src/SigmaTauCLI.jl  entry point, errors, exit codes
-  src/options.jl      the table of options, read by the parser, the help and completion
+  src/options.jl      the table of options, read by the parser, the help, and completion
   src/record.jl       reads or simulates the record
   src/commands.jl     the analysis commands
   src/report.jl       the HTML report
   src/live.jl         readings from an instrument or the simulator
   src/output.jl       the JSON and CSV writers
-  src/completion.jl   the bash, zsh, fish and PowerShell scripts
+  src/completion.jl   the bash, zsh, fish, and PowerShell scripts
   test/runtests.jl    the tests
 ```
 
 ## Build
 
-With Julia 1.13 or later. On Julia 1.12 the build stops: a program that
+Building requires Julia 1.13 or later. On Julia 1.12 the build stops: a program that
 1.12 trims cannot start a task, so the threaded loops of the total
 deviations and Thêo1 would fail in it. With juliaup, `juliaup add 1.13`
 and `julia +1.13` in the first two lines leave the default version as it is.

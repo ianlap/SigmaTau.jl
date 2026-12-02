@@ -40,10 +40,10 @@ x = cross_adev(a, b, [1, 4, 16, 64, 256])
 [x.tau x.dev x.dev_a]
 ```
 
-The second column is the cross Allan deviation and the third the Allan
-deviation of channel `a` alone, which its reference sets. The device was
-simulated at ``σ_y(1\,\mathrm{s}) = 7.1 × 10^{-13}``, falling as
-``τ^{-1/2}``:
+The second column is the cross Allan deviation, and the third column is the
+Allan deviation of channel `a` by itself, which is dominated by its
+reference. The device was simulated at ``σ_y(1\,\mathrm{s}) = 7.1 × 10^{-13}``,
+falling as ``τ^{-1/2}``:
 
 ```@example cross
 using Plots
@@ -81,9 +81,9 @@ s.nseg, mean(s.psd[band]), mean(s.psd_a[band]), mean(s.floor[band])
 ```
 
 Over the band the cross-spectrum reads the ``10^{-24}`` per hertz of the
-device, where channel `a` alone reads ``1.1 × 10^{-23}``. `floor` is the
-level that the unshared noise leaves after `nseg` averages. A bin whose
-`psd` is not well above it is not resolved.
+device, while channel `a` by itself reads ``1.1 × 10^{-23}``. `floor` is
+the level that the unshared noise leaves after `nseg` averages. Any bin
+whose `psd` is not well above `floor` is unresolved.
 
 The floor falls as the inverse square root of the number of segments, so
 the segment length trades resolution in frequency for depth. The default,
@@ -92,7 +92,7 @@ Give `nperseg` when the aim is to see below the channels.
 
 ## What the method cannot remove
 
-- **Noise the channels share.** A common reference, a common supply or the
+- **Noise the channels share.** A common reference, a common supply, or the
   temperature of the room appears in both records and is counted as the
   device.
 - **Unequal timing.** The two records must be simultaneous, with the same
@@ -114,5 +114,5 @@ sigmatau cross ab.dat --column 2,3             # both channels in one file
 ```
 
 `--with` names the second channel, which is read with the options of the
-first ([Command line](cli.md)). The [explorer](../explorer/ensemble.md)
+first ([Command line](cli.md)). The [Explorer](../explorer/ensemble.md)
 draws both estimates for two channels of one file.

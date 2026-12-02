@@ -31,9 +31,9 @@ s = summarize(p)
 s.gaps, s.outliers, s.drift_per_day
 ```
 
-Plot the record as well, as phase and as frequency. SP1065 asks that
-automatic checks add to an inspection of the data and not replace it
-([§10.11](@cite riley-2008-sp1065)).
+Plot the record as well, as phase and as frequency. SP1065 recommends
+using automatic checks alongside visual inspection rather than replacing
+it ([§10.11](@cite riley-2008-sp1065)).
 
 ```@example prep
 using Plots
@@ -47,7 +47,7 @@ A missing sample is `NaN`. The readers place one wherever the time column
 skips a reading, so the samples around it keep their true spacing
 ([Timestamps and gaps](@ref)).
 
-The Allan and Hadamard deviations, their modified and time forms, `mtie`
+The Allan and Hadamard deviations, their modified and time forms, `mtie`,
 and `tierms` skip gaps: a term counts when every sample it reads was
 measured ([SP1065 §10.4](@cite riley-2008-sp1065)). The result reports the
 number of terms used, and the EDF follows from it:
@@ -56,9 +56,9 @@ number of terms used, and the EDF follows from it:
 adev(p, [1, 16, 256]).neff
 ```
 
-The total estimators, `pdev`, `theo1`, `theoh` and the dynamic deviations
+The total estimators, `pdev`, `theo1`, `theoh`, and the dynamic deviations
 need a complete record and throw an error on one with gaps. The spectra
-return `NaN`. There are two ways to give them one:
+return `NaN`. There are two ways to supply a complete record:
 
 - analyze the longest stretch without gaps, for example
   `PhaseData(p.x[1230:end], p.tau0)`;
@@ -68,7 +68,7 @@ return `NaN`. There are two ways to give them one:
 Filled samples are not measurements. SP1065 calls a result suspect when
 there are many of them ([§10.6](@cite riley-2008-sp1065)), and the
 [`fillgaps`](@ref) reference gives the error the fill causes in simulation.
-Where an estimator can skip the gaps, let it.
+Use a gap-skipping estimator whenever possible.
 
 !!! note "Gaps in a frequency record"
     A missing phase sample is one reading lost from a time scale that is
@@ -137,15 +137,17 @@ plot([adev(p), adev(detrend(q; method = :quadratic))];
      label = ["as measured" "prepared"])
 ```
 
-The step raised the short averaging times and the drift the long ones.
+The phase step raised the deviation at short averaging times, and the
+frequency drift raised it at long averaging times.
 
 The standard error of the fit assumes white residuals and is too small
 where they are not. Judge a model by its residuals: random residuals are
 the sign that it fits, and the physics of the device can help choose it
-([SP1065 §5.26, Table 14](@cite riley-2008-sp1065)). [`drift_fit`](@ref)
-also fits the logarithmic and diffusion models of an oscillator that is
-still stabilizing. The Hadamard family needs no fit at all
-([Choosing an estimator](choosing.md#Drift)).
+([SP1065 §5.26, Table 14](@cite riley-2008-sp1065)).
+
+[`drift_fit`](@ref) also fits the logarithmic and diffusion models of an
+oscillator that is still stabilizing. The Hadamard family needs no fit at
+all ([Choosing an estimator](choosing.md#Drift)).
 
 The line through the frequency is the estimate of least variance where the
 noise is white FM, as it is here. `method` chooses another estimator of the
@@ -167,7 +169,7 @@ linear drift for another noise
 `:four_point` needs a record without gaps, such as `fillgaps(q)`.
 
 The variance of the bisection is within a factor 1.4 of the least on white,
-flicker and random-walk FM, and that of the four-point estimator within a
+flicker, and random-walk FM, and that of the four-point estimator within a
 factor 1.6 on all five power-law noises
 ([Greenhall 1997, Table 1](@cite greenhall-1997-drift-estimator)). These
 two have no standard error from the record itself: [`drift_fit`](@ref)
@@ -189,6 +191,6 @@ The readers can remove a trend and fill gaps as they read:
 p = read_phase("clock.txt"; detrend = :quadratic, fillgaps = true)
 ```
 
-The explorer does this page's checks on its Data page
-([The explorer](../explorer/data.md)), and `sigmatau check` prints them on
+The Explorer performs these checks on its Data page
+([The Explorer](../explorer/data.md)), and `sigmatau check` prints them on
 the command line ([Command line](cli.md)).

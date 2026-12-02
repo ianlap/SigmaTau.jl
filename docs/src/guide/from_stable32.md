@@ -25,7 +25,7 @@ f = read_data("clock.frd")      # fractional frequency
 Without a `Tau:` line the sample interval comes from the time tags. MJD
 time tags give the record its date ([`start_time`](@ref)), and `scaling=`
 does the work of the Multiplier. The `Addend:`, `Multiplier:`,
-`Tag Scale:` and `Tag Offset:` lines of a header are not applied.
+`Tag Scale:`, and `Tag Offset:` lines of a header are not applied.
 
 !!! note "Zeros are gaps in a Stable32 file"
     Stable32 marks a missing sample with a zero: every zero of a frequency
@@ -56,7 +56,7 @@ does the work of the Multiplier. The `Addend:`, `Multiplier:`,
 | Scale | `scaling=` on the readers, or arithmetic on the samples |
 | Fill | [`fillgaps`](@ref), by another method ([below](@ref stable32-differences)) |
 | Check | [`find_outliers`](@ref), by the same test, with five scaled median absolute deviations as the default. [`remove_outliers`](@ref) puts a filled value where Stable32 leaves a gap |
-| Statistics | [`sample_statistics`](@ref), and [`summarize`](@ref) for gaps, outliers and drift |
+| Statistics | [`sample_statistics`](@ref), and [`summarize`](@ref) for gaps, outliers, and drift |
 | Drift | [`drift_fit`](@ref) for the fit, [`detrend`](@ref) for the removal ([Drift types](@ref stable32-drift)) |
 | Sigma | an estimator at one averaging factor, `adev(p, [16])` |
 | Run | an estimator, or [`stability`](@ref) for several |
@@ -70,11 +70,11 @@ does the work of the Multiplier. The `Addend:`, `Multiplier:`,
 | 3-Cornered Hat | [`ncornered_hat`](@ref), for three clocks or more, and [`groslambert`](@ref); [`sigmatau hat`](../reference/cli.md#hat) from a file |
 | Plot | the plot recipes ([Plotting and tables](plotting.md)) |
 
-The [explorer](../explorer/index.md) does these steps in a window, and the
-[command line](cli.md) in a shell.
+The [Explorer](../explorer/index.md) performs these steps in a graphical
+window, and the [CLI](cli.md) runs them from a shell.
 
 Not in this package: the Filter function, the detection of frequency
-jumps and the scaling of a result for one of two identical units. For the
+jumps, and the scaling of a result for one of two identical units. For the
 last, divide `r.dev` by ``\sqrt{2}``.
 
 ## [Drift types](@id stable32-drift)
@@ -96,7 +96,7 @@ a quadratic model of the frequency and the four-point estimator of
 [Greenhall 1997](@cite greenhall-1997-drift-estimator). Its slopes are per
 second and its drift rate per day, where the Drift function gives a slope
 per sample interval. On the 1000-point test suite of
-[SP1065 §12.4](@cite riley-2008-sp1065) the linear, bisection and
+[SP1065 §12.4](@cite riley-2008-sp1065) the linear, bisection, and
 first-difference slopes agree with the published values to their seven
 digits.
 
@@ -157,14 +157,14 @@ ratio below that. They differ in these steps, for the reasons that
 | Hadamard family | on the reference record, the noise type of the other overlapping estimators | its own, found with up to three differences on the record less its frequency drift, and without the ``B_1`` ratio: below 30 averaged points an FM type is the one found at the longest ``τ`` that has 30 |
 
 `identify_noise(x, m; remove_drift = false, b1_length = :record)` undoes the
-first, fourth and fifth steps, and its labels go to any estimator as
+first, fourth, and fifth steps, and its labels go to any estimator as
 `noise`. `remove_drift = false` on a Hadamard estimator undoes the last. No
 option undoes the second and third.
 
 The labels differ in two places. One is the longest averaging times, where
 few averaged points remain. The other is flicker PM beyond about
 ``16τ_0``: on the flicker PM record from Stable32's own noise generator
-that is among the test fixtures, Stable32 labels 32 s, 64 s and 128 s
+that is among the test fixtures, Stable32 labels 32 s, 64 s, and 128 s
 white PM and 256 s white FM, where this package reads flicker PM. Its
 interval for the Allan deviation at 32 s is half as wide as the one here.
 
@@ -178,22 +178,24 @@ interval for the Allan deviation at 32 s is half as wide as the one here.
 | Thêo1 | the factor of the noise type set, or ThêoBR with Auto | ThêoBR |
 | ThêoBR, ThêoH | the ratio comes from at most 3000 samples of the record | from the whole record |
 
-`correct_bias = :stable32` on an estimator, on [`deviation`](@ref) or on
+`correct_bias = :stable32` on an estimator, on [`deviation`](@ref), or on
 [`stability`](@ref) applies Stable32's convention to the total deviations
-and to Thêo1. The command line takes `--bias stable32`, and the explorer
-**As Stable32** under **Bias correction**.
+and to Thêo1. The command line takes `--bias stable32`, and in the
+Explorer, **As Stable32** is under **Bias correction**.
 
-For [`theo1`](@ref) the setting gives the ThêoBR of a Stable32 run with
-automatic noise identification. It agrees with Stable32 to the five digits
-that Stable32 prints on the two records compared
+For [`theo1`](@ref), the setting gives the ThêoBR of a Stable32 run with
+automatic noise identification, and agrees with Stable32 to the five
+digits that Stable32 prints on the two records compared
 ([Validation](../explanation/validation.md)). The default averages the
 same ratio over the same range, up to half the record, from every sample,
-where Stable32 takes 3000 at most. On the record of 1001 samples the two
-agree within 0.1 %, and on the record of 8192 the default reads 1.8 %
-lower. `correct_bias = :published` averages the ratio up to a tenth of the
+whereas Stable32 takes 3000 samples at most.
+
+On the record of 1001 samples the two agree within 0.1 %, and on the
+record of 8192 samples the default reads 1.8 % lower.
+`correct_bias = :published` averages the ratio up to a tenth of the
 record only and can differ by far more
 ([Bias correction](../explanation/bias.md#Thêo1)).
-`correct_bias = false` gives Stable32's Thêo1 with white FM set. The
+`correct_bias = false` gives Stable32's Thêo1 with white FM set; the
 factor that Stable32 applies for another noise type set by hand has no
 counterpart here.
 
@@ -203,21 +205,21 @@ Stable32 ThêoH run on more than 3000 samples, call `theo1` with
 
 ### Gaps
 
-Stable32 skips gaps in the Allan, Hadamard, modified total, time total and
-Hadamard total deviations, Thêo1, ThêoH and TIE rms, and fills them itself
-for the modified Allan, time and total deviations and MTIE. This package
-never fills on its own. The Allan and Hadamard families, MTIE and TIE rms skip
-gaps, and the other estimators stop with an error until the record is
-filled ([Gaps, outliers and drift](preparing.md)). Its [`fillgaps`](@ref)
-reflects the neighboring samples into a gap, where the Fill function
-interpolates linearly, so filled records differ.
+Stable32 skips gaps in the Allan, Hadamard, modified total, time total, and
+Hadamard total deviations, Thêo1, ThêoH, and TIE rms, and fills them itself
+for the modified Allan, time, and total deviations, and MTIE. This package
+never fills on its own: the Allan and Hadamard families, MTIE, and TIE rms
+skip gaps, while the other estimators stop with an error until the record is
+filled ([Gaps, outliers and drift](preparing.md)). Because [`fillgaps`](@ref)
+reflects the neighboring samples into a gap whereas the Fill function
+interpolates linearly, the filled records differ.
 
 ### Smaller points
 
 - The longest averaging time of a default grid is each estimator's own
-  limit and can differ from Stable32's by a step: on a record of 8192
-  points Stable32's total deviation ends at 4096 s and `totdev(p)` at
-  2048 s. Give the factors to get a row.
+  limit and can differ from Stable32's by a step: on an 8192-point record,
+  Stable32's total deviation ends at 4096 s, whereas `totdev(p)` ends at
+  2048 s. Give the factors explicitly to get a specific row.
 - TIE rms, MTIE and Thêo1 take a frequency record here, and integrate it.
   Stable32 computes them for phase data only.
 - The intervals are two-sided. Stable32 also offers single-sided limits.

@@ -8,7 +8,7 @@ of a carrier are derived from it, through the response of the first
 difference that takes phase to frequency. Each is returned as a
 [`SpectralResult`](@ref). [Conventions](../explanation/conventions.md#Spectra)
 gives their units and the relations between them, and
-[Plotting and tables](../guide/plotting.md#Spectra) draws them.
+[Plotting and tables](../guide/plotting.md#Spectra) shows how to plot them.
 
 ```@docs
 psd_y
@@ -50,10 +50,10 @@ suite compares them.
     shares the main lobe of the taper with the mean that was removed. In
     simulation with the Hann taper it reads between 0.56 times the spectrum,
     on flicker FM, and 1.08 times, on white PM, at any segment length, and
-    should not be read. From the second bin on, the expected value of the
+    should be disregarded. From the second bin on, the expected value of the
     Hann estimate is the spectrum itself on flicker PM and white FM. It is
     8 % high at the second bin and 4 % at the third on white PM, 11 % and
-    4 % on flicker FM, and on random-walk FM 48 %, 15 % and 7 % high at the
+    4 % on flicker FM, and on random-walk FM 48 %, 15 %, and 7 % high at the
     second to fourth bins and within 2 % from the eighth.
 
     The side lobes of the Hamming and rectangular tapers fall slowly, and
@@ -64,19 +64,20 @@ suite compares them.
     rectangular taper is also a factor of 2 high at every bin on
     random-walk FM.
 
-    A linear frequency drift is not removed, and it raises the lowest
-    bins. Take it out first with [`detrend`](@ref): `method=:quadratic` for
-    a phase record, `:linear` for a frequency record.
+    Linear frequency drift is not removed automatically, so it raises the
+    lowest bins. Remove it first with [`detrend`](@ref), using
+    `method=:quadratic` for a phase record or `:linear` for a frequency
+    record.
 
 ## Deviation of a measured spectrum
 
 [`spectrum_sigma`](@ref) converts a table of ``ℒ(f)``, ``S_φ(f)``,
-``S_x(f)`` or ``S_y(f)`` to the Allan, modified Allan, Hadamard or
-modified Hadamard deviation, by integrating over the band of the table.
-[Power-law noise](../explanation/noise.md#A-measured-spectrum) works an
-example and tells what the bandwidth of the measurement changes. The way
-back, from a deviation to a spectrum, exists only through the
-[power-law model](#Power-law-model) of the next section.
+``S_x(f)``, or ``S_y(f)`` to the Allan, modified Allan, Hadamard, or
+modified Hadamard deviation by integrating over the band of the table.
+[Power-law noise](../explanation/noise.md#A-measured-spectrum) provides
+a worked example and explains the effect of measurement bandwidth.
+Converting back from a time-domain deviation to a spectrum is possible
+only through the [power-law model](#Power-law-model) described below.
 
 ```@docs
 spectrum_sigma
@@ -90,8 +91,8 @@ record or to a spectrum, and [`powerlaw_sigma`](@ref) and
 [`powerlaw_psd`](@ref) give the deviation and the spectra of a model.
 [Power-law noise](../explanation/noise.md) has the conversions.
 
-The spectrum can be a table of points, such as the phase noise on a data
-sheet:
+The input spectrum can be a discrete table of points, such as phase-noise
+specifications from a datasheet:
 
 ```@example spectra
 using SigmaTau
@@ -108,11 +109,12 @@ record sampled every millisecond:
 powerlaw_sigma(f, [0.001, 0.01, 0.1]; tau0 = 1e-3)
 ```
 
-The table says nothing of the noise below 1 Hz, which sets the deviation
-at averaging times of a second and more, so the model is evaluated only
-where the table supports it. [`spectrum_sigma`](@ref) integrates the
-table itself, without a model, and reports what the noise outside it
-could add.
+Because the table provides no data below 1 Hz, which governs stability at
+averaging times of 1 s and longer, [`powerlaw_sigma`](@ref) is evaluated
+only across the averaging times supported by the table's frequency band. By
+contrast, [`spectrum_sigma`](@ref) integrates the table directly without
+fitting a model and bounds the potential contribution from out-of-band
+noise.
 
 ```@docs
 powerlaw_fit
@@ -125,9 +127,9 @@ powerlaw_psd
 
 [`noise_fit`](@ref) builds the model one noise type at a time. Each
 component has the slope of its noise type and is fitted over a chosen
-range of the ``τ`` grid to what the other components leave. It serves
-where the noise types and their ranges are known, and where
-[`powerlaw_fit`](@ref) spends a component on a bump of the curve.
+range of the ``τ`` grid to the residual left by the other components. Use
+it when the active noise types and their ``τ`` ranges are known, or when
+[`powerlaw_fit`](@ref) assigns a component to a local bump in the curve.
 
 ```@example spectra
 using Random
@@ -155,13 +157,13 @@ noise_residual
 
 [`clock_model`](@ref) turns a power-law model into the
 [`ClockModel`](@ref) on which the [Kalman filter](kalman.md) and the
-[time scales](ensemble.md) run. White, random-walk and random-run FM drive
-the phase, the frequency and the drift, and PM noise becomes the variance
+[time scales](ensemble.md) run. White, random-walk, and random-run FM drive
+the phase, the frequency, and the drift, and PM noise becomes the variance
 of a reading. Flicker FM and flicker PM each become a set of Markov
-states. With `flicker = false` they do not: flicker FM is left out, and
-the model then holds less noise than the fit found.
-[The clock model](../explanation/clock_model.md) derives the mapping and
-measures what the states change.
+states. With `flicker = false`, flicker states are omitted, so the model
+leaves out flicker FM noise and captures less total noise than the fit.
+[The clock model](../explanation/clock_model.md) derives this state-space
+mapping and quantifies the impact of the flicker states.
 
 ```@example spectra
 clock_model(m)
@@ -179,9 +181,9 @@ process_noise
 [`cross_psd_y`](@ref) and [`cross_psd_x`](@ref) average the cross-spectrum
 of two simultaneous records that share a device and nothing else, so that
 the noise of the two channels averages toward zero.
-[Two-channel measurements](../guide/cross.md) says when the method applies
-and what it cannot remove. [`cross_adev`](@ref) is its counterpart in the
-time domain.
+[Two-channel measurements](../guide/cross.md) explains when this method
+applies and which noise sources it cannot cancel. [`cross_adev`](@ref) is
+its counterpart in the time domain.
 
 ```@docs
 cross_psd_y

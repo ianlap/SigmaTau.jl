@@ -1,21 +1,20 @@
 # Noise and statistics
 
-An estimator called with `ci=true` identifies the noise type at each
-averaging time, computes the equivalent degrees of freedom and the
-confidence limits, and corrects the bias of a total estimator. The
-functions that do each step are exported for use on their own, beside
-[`noise_gen`](@ref), which simulates the records that this documentation
-tries them on.
+When called with `ci=true`, an estimator identifies the noise type at each
+averaging time, computes the equivalent degrees of freedom (EDF) and
+confidence limits, and applies any total-estimator bias correction. The
+underlying functions are exported for standalone use alongside
+[`noise_gen`](@ref), which simulates test records for this documentation.
 
 | Function | Step |
 |:---------|:-----|
 | [`noise_gen`](@ref) | Simulates power-law noise ([Simulated noise](../explanation/noise.md#Simulated-noise)) |
-| [`identify_noise`](@ref) | Names the noise type at each ``τ`` ([Noise identification](../explanation/noise_identification.md)) |
-| [`noise_id_nnls`](@ref) | Fits an amount of every noise type ([Fitting a model to a record](../explanation/noise.md#Fitting-a-model-to-a-record)) |
-| [`calculate_edf`](@ref) | Gives the equivalent degrees of freedom ([Confidence intervals](../explanation/confidence.md#Equivalent-degrees-of-freedom)) |
-| [`bias_correction`](@ref) | Gives the bias factor of a total estimator ([Bias correction](../explanation/bias.md)) |
-| [`confidence_intervals`](@ref) | Gives the confidence limits ([Confidence intervals](../explanation/confidence.md)) |
-| [`bias_b1`](@ref), [`bias_b2`](@ref), [`bias_b3`](@ref) | Give Barnes's bias functions for samples with dead time ([Dead time](../explanation/dead_time.md)) |
+| [`identify_noise`](@ref) | Identifies the noise type at each ``τ`` ([Noise identification](../explanation/noise_identification.md)) |
+| [`noise_id_nnls`](@ref) | Fits a nonnegative mixture of all noise types ([Fitting a model to a record](../explanation/noise.md#Fitting-a-model-to-a-record)) |
+| [`calculate_edf`](@ref) | Computes the equivalent degrees of freedom ([Confidence intervals](../explanation/confidence.md#Equivalent-degrees-of-freedom)) |
+| [`bias_correction`](@ref) | Computes the bias factor of a total estimator ([Bias correction](../explanation/bias.md)) |
+| [`confidence_intervals`](@ref) | Computes χ² confidence limits ([Confidence intervals](../explanation/confidence.md)) |
+| [`bias_b1`](@ref), [`bias_b2`](@ref), [`bias_b3`](@ref) | Compute Barnes's bias functions for samples with dead time ([Dead time](../explanation/dead_time.md)) |
 
 ## Noise
 
@@ -29,82 +28,45 @@ noise_id_nnls
 
 ### EDF by estimator
 
-- `:adev`, `:mdev`, `:hdev`, `:mhdev`: the full version of the algorithm of
-  [Greenhall and Riley (2003), §3.6](@cite greenhall-2003-edf-stability),
-  for the overlapping estimator. The result is `NaN` where the variance
-  does not converge for the noise type (flicker-walk and random-run FM with
-  `:adev` and `:mdev`).
-- `:totdev`: ``b\,T/τ - c`` on white, flicker and random-walk FM
-  ([Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar), with
-  the coefficients as rounded in
-  [SP1065 Table 7](@cite riley-2008-sp1065)). On white and flicker PM, the
-  model of [Total estimators on PM noise](@ref). At ``m = 1``, the EDF of
-  `:adev`.
-- `:mtotdev`: ``(T/τ)/(b_0 + b_1τ/T)`` from ``τ = 16τ_0``
-  ([Howe and Peppler (2001), Table 2](@cite howe-2001-total-estimators)),
-  and the EDF of `:mdev` below it. SP1065 Table 8 gives a different
-  approximation, which is not used.
-- `:htotdev`: the same form on white FM to random-run FM, with the
-  coefficients of
-  [Howe et al. (2005), Eq. (7) and Table I](@cite howe-2005-tothvar). The
-  paper states it for ``τ ≥ 16τ_0``; it is applied here from ``m = 2``. On
-  white and flicker PM, the model of [Total estimators on PM noise](@ref).
-  At ``m = 1``, the EDF of `:hdev`.
-- `:mhtotdev`: the model of [MHTOTDEV bias and EDF](@ref), and the EDF of
-  `:mhdev` at ``m = 1``.
-- `:theo1`: the empirical formulas of
-  [SP1065 §5.2.15, Table 3](@cite riley-2008-sp1065), for white PM to
-  random-walk FM, not taken below 1.
-- `:theobr`: Thêo1 with the bias removed, as [`theo1`](@ref) returns it by
-  default. On white, flicker and random-walk FM the EDF of `:theo1` is
-  reduced for the scatter of the bias ratio, which is estimated from the
-  same record (see [`theo1`](@ref)); on PM it is that of `:theo1`.
-- `:pdev`: the approximation of
-  [Vernotte et al. (2021), Eqs. (16), (18) and (22) to (24)](@cite vernotte-2021-pvar-noninteger),
-  for white PM to random-walk FM, and the EDF of `:adev` at ``m = 1``.
+[`calculate_edf`](@ref) selects the EDF model by estimator and noise type,
+returning `NaN` when the variance diverges (flicker-walk and random-run FM
+for `:adev` and `:mdev`). Full formulas, parameter tables, and simulation
+coverage results appear in [Confidence intervals](../explanation/confidence.md),
+[Total estimators on PM noise](../explanation/total_pm.md), and
+[MHTOTDEV bias and EDF](../explanation/mhtotdev.md).
+
+| Estimator | Noise range | Model summary | Source |
+|:----------|:------------|:--------------|:-------|
+| `:adev`, `:mdev`, `:hdev`, `:mhdev` | Convergent power laws | Full overlapping generalized-autocovariance algorithm | [Greenhall and Riley (2003), §3.6](@cite greenhall-2003-edf-stability) |
+| `:totdev` | WPM to RWFM | ``b\,T/τ - c`` on FM; package PM model for WPM and FPM; `:adev` EDF at ``m = 1`` | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [SP1065 Table 7](@cite riley-2008-sp1065); [Total estimators on PM noise](../explanation/total_pm.md) |
+| `:mtotdev` | WPM to RWFM | ``(T/τ)/(b_0 + b_1 τ/T)`` from ``τ = 16τ_0`` (SP1065 Table 8 is not used); `:mdev` EDF below ``16τ_0`` | [Howe and Peppler (2001), Table 2](@cite howe-2001-total-estimators) |
+| `:htotdev` | WPM to RRFM | Same rational form from ``m = 2`` on FM; package PM model for WPM and FPM; `:hdev` EDF at ``m = 1`` | [Howe et al. (2005), Eq. (7) and Table I](@cite howe-2005-tothvar); [Total estimators on PM noise](../explanation/total_pm.md) |
+| `:mhtotdev` | WPM to RRFM | Package four-term polynomial in ``τ/T`` from ``m = 2``; `:mhdev` EDF at ``m = 1`` | [MHTOTDEV bias and EDF](../explanation/mhtotdev.md) |
+| `:theo1` | WPM to RWFM | Empirical formulas, clamped to at least 1 | [SP1065 §5.2.15, Table 3](@cite riley-2008-sp1065) |
+| `:theobr` | WPM to RWFM | `:theo1` EDF reduced on WFM, FFM, and RWFM for bias-ratio scatter; `:theo1` EDF on PM | [`theo1`](@ref); [Confidence intervals](../explanation/confidence.md) |
+| `:pdev` | WPM to RWFM | Non-integer-stride PDEV approximation; `:adev` EDF at ``m = 1`` | [Vernotte et al. (2021), Eqs. (16), (18), and (22) to (24)](@cite vernotte-2021-pvar-noninteger) |
 
 ### Total-estimator bias factors
 
-The formulas below use ``s = τ/T = m/(N-1)``.
+[`bias_correction`](@ref) returns the variance ratio
+``B = E[\text{total variance}] / E[\text{parent variance}]`` so estimators
+divide the deviation by ``\sqrt{B}``; any unlisted noise type or
+`var_type` returns ``B = 1``. Full formulas, exact values for ``m < 16``,
+and derivations appear in [Bias correction](../explanation/bias.md),
+[Total estimators on PM noise](../explanation/total_pm.md), and
+[MHTOTDEV bias and EDF](../explanation/mhtotdev.md).
 
-- `var_type = :totvar` (total variance against Allan variance):
-  ``B = 1 - a\,s`` with ``a = 1/(3\ln 2)`` for flicker FM and ``a = 3/4``
-  for random-walk FM
-  ([Greenhall et al. (1999), Eq. (25) and Table I](@cite greenhall-1999-totvar);
-  [SP1065 §5.11, Eq. (52)](@cite riley-2008-sp1065)), and ``B = 1`` for
-  white FM. On PM noise the estimator reads high:
-  ``B = 1 + (8/3)⌊m/2⌋/(N-2)`` for white PM, which is exact, and
-  ``B = 1 + (0.593 + 0.068\ln m)\,s`` for flicker PM.
-- `:mtot` (modified total against modified Allan): ``B = 0.995``, 0.851,
-  0.771, 0.717 and 0.679 for white PM, flicker PM, white FM, flicker FM and
-  random-walk FM, independent of ``τ`` from ``τ = 16τ_0``
-  ([Howe and Peppler (2001), Table 2](@cite howe-2001-total-estimators),
-  which lists ``a = B - 1``). At ``m = 2, …, 15`` the exact expectation at
-  that ``m`` is used, up to 6 % from the published value, and ``B = 1/2``
-  at ``m = 1``, exactly.
-- `:htot` (Hadamard total against Hadamard): the same five values for white
-  FM to random-run FM
-  ([Howe et al. (2005), Table I](@cite howe-2005-tothvar)), with the same
-  values below ``m = 16``. On PM noise the estimator reads high:
-  ``B = 1.384 - 0.28/m`` (even ``m``) or ``1.370 - 0.82/m`` (odd ``m``) for
-  white PM, and ``(5.15 + 1.44\ln m)/(4.75 + \ln m)`` less ``0.11/m``
-  (even) or ``0.40/m`` (odd) for flicker PM. ``B = 1`` at ``m = 1``, where
-  the estimate is the Hadamard deviation.
-- `:mhtot` (modified Hadamard total against modified Hadamard):
-  ``B = 0.900``, 0.822, 0.792, 0.783, 0.787, 0.800 and 0.820 for white PM
-  to random-run FM from ``m = 16``, the exact value at each
-  ``m = 2, …, 15``, and 124/225 at ``m = 1``.
+| `var_type` | Parent | Noise range | Bias factor ``B`` | Source |
+|:-----------|:-------|:------------|:------------------|:-------|
+| `:totvar` | Allan | WFM, FFM, RWFM; WPM, FPM | ``1`` (WFM) or ``1 - a\,τ/T`` (FFM, RWFM); package ``τ/T`` forms above 1 on PM | [Greenhall et al. (1999), Eq. (25) and Table I](@cite greenhall-1999-totvar); [SP1065 §5.11, Eq. (52)](@cite riley-2008-sp1065); [Total estimators on PM noise](../explanation/total_pm.md) |
+| `:mtot` | Modified Allan | WPM to RWFM | ``0.995`` to ``0.679`` for ``m ≥ 16``; exact expectation for ``2 ≤ m ≤ 15``; ``1/2`` at ``m = 1`` | [Howe and Peppler (2001), Table 2](@cite howe-2001-total-estimators); [Bias correction](../explanation/bias.md) |
+| `:htot` | Hadamard | WFM to RRFM; WPM, FPM | ``0.995`` to ``0.679`` on FM for ``m ≥ 16`` (exact for ``2 ≤ m ≤ 15``); package ``m``-dependent forms above 1 on PM; ``1`` at ``m = 1`` | [Howe et al. (2005), Table I](@cite howe-2005-tothvar); [Total estimators on PM noise](../explanation/total_pm.md) |
+| `:mhtot` | Modified Hadamard | WPM to RRFM | ``0.900`` to ``0.783`` across all seven noises for ``m ≥ 16``; exact for ``2 ≤ m ≤ 15``; ``124/225`` at ``m = 1`` | [MHTOTDEV bias and EDF](../explanation/mhtotdev.md) |
 
-A noise type not listed for a `var_type`, or any other `var_type`, gives
-``B = 1``.
-
-The PM values of `:totvar` and `:htot`, the values of `:mtot` and `:htot`
-below ``m = 16`` and all of `:mhtot` have no published source: they are the
-expectation of each statistic, computed in this package (see
-[Total estimators on PM noise](@ref) and [MHTOTDEV bias and EDF](@ref)).
-`published=true` leaves them out. It gives ``B = 1`` on PM for `:totvar` and
-`:htot`, and the published value of `:mtot` and `:htot` at every ``m > 1``.
-`:mhtot` is unchanged.
+Passing `published=true` omits the package-derived PM models and exact
+``m < 16`` values: `:totvar` and `:htot` return ``B = 1`` on PM noise,
+`:mtot` and `:htot` apply their published ``m ≥ 16`` constants to every
+``m > 1``, and `:mhtot` is unchanged.
 
 !!! note "SP1065 Table 11"
     [SP1065 §5.12](@cite riley-2008-sp1065) lists modified total bias

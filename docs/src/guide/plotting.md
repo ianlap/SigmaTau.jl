@@ -65,7 +65,8 @@ plot(stability(p; devs = (:adev, :mdev, :tdev)); legend = :bottomleft)
 ```
 
 Such a figure has two panels, so `plot!` cannot add a mix of the two kinds
-to a figure of one: draw them together, or give `plot!` one kind.
+to a single-panel figure: draw them together in one `plot` call, or pass
+`plot!` one kind of curve.
 
 ## A reference line
 
@@ -82,7 +83,7 @@ plot!(r.tau, line; ls = :dash, color = :gray, label = "τ^(-1/2), white FM")
 
 ## Spectra
 
-[`psd_y`](@ref), [`psd_x`](@ref) and [`ssb_phase_noise`](@ref) return a
+[`psd_y`](@ref), [`psd_x`](@ref), and [`ssb_phase_noise`](@ref) return a
 [`SpectralResult`](@ref), which plots against a logarithmic frequency axis:
 
 ```@example plotting
@@ -118,20 +119,21 @@ heatmap(d.t, d.tau, log10.(d.dev'); yscale = :log10, xlabel = "time (s)",
         ylabel = "τ (s)", title = "log10 of the Allan deviation")
 ```
 
-## Models, holdover, steering and time scales
+## Models, holdover, steering, and time scales
 
-A [`PowerLawFit`](@ref) plots the measured points, the model through them
-and, dashed, each noise type of the model alone:
+A [`PowerLawFit`](@ref) plots the measured points, the fitted model, and
+dashed lines for each noise component of the model individually:
 
 ```@example plotting
 fit = powerlaw_fit(r)
 plot(fit; legend = :bottomleft)
 ```
 
-A [`HoldoverResult`](@ref) plots the RMS time error, the error that a
-share of the trials stay within and the largest, against holdover time,
-with the limit asked for as a line. A [`HoldoverPrediction`](@ref) plots
-the error the noise model predicts and what each noise type adds to it:
+A [`HoldoverResult`](@ref) plots the RMS time error, the bound that a
+given share of trials stay within, and the maximum error against holdover
+time, with the target limit shown as a line. A [`HoldoverPrediction`](@ref)
+plots the error predicted by the noise model and the contribution of each
+noise type:
 
 ```@example plotting
 plot(holdover(p; train = 512, tau = [16, 64, 256, 1024], limit = 1e-9);
@@ -168,7 +170,7 @@ adev(p, [1, 10, 100, 1000])
 
 A result or a suite is also a table in the sense of `Tables.jl`, with the
 columns `deviation_type`, `tau`, `dev`, `noise_type`, `ci_lower`,
-`ci_upper`, `edf` and `neff`, and so is a [`HatResult`](@ref), with a
+`ci_upper`, `edf`, and `neff`, and so is a [`HatResult`](@ref), with a
 `clock` column in front. Any package that reads such tables takes one
 directly:
 

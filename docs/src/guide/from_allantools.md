@@ -10,7 +10,7 @@ in Julia.
 
 ## The call
 
-An allantools function takes an array, a sample rate and averaging times in
+An allantools function takes an array, a sample rate, and averaging times in
 seconds, and returns four arrays. Here a function takes a record, which
 carries its sample interval, and averaging factors ``m``, and returns one
 result:
@@ -42,8 +42,8 @@ r = adev(PhaseData(x, 0.1), [10, 100])
 | the `ns` returned | `r.neff` |
 | the `errs` returned, ``σ/\sqrt{n}`` | `r.ci`, a χ² interval ([below](@ref allantools-differences)) |
 
-allantools rounds each requested time to a multiple of ``τ_0`` and leaves
-out the ones the record cannot support. This package keeps a row for every
+allantools rounds each requested time to a multiple of ``τ_0`` and omits
+those beyond the length of the record. This package keeps a row for every
 factor asked for, with `NaN` where the record is too short.
 
 ## Names
@@ -73,6 +73,7 @@ standard recommends over them for their better confidence
 | `mask.prc_tdev`, `mask.prc_mtie` | `telecom_mask(:G811, :tdev, τ)`, `telecom_mask(:G811, :mtie, τ)`; [`mask_check`](@ref) |
 | `mask.prtcA_*`, `prtcB_*`, `eprtc_*` | [`telecom_mask`](@ref) with `:G8272_PRTC_A`, `:G8272_PRTC_B`, `:G8272_1`, which is `NaN` outside the range of ``τ`` of the tables |
 | `realtime.oadev_realtime`, `ohdev_realtime`, `tdev_realtime` | [`StreamingStability`](@ref) |
+| `psd2allan` | [`spectrum_sigma`](@ref), which integrates a tabulated spectrum to Allan, modified Allan, Hadamard, or modified Hadamard deviation |
 | `Dataset` | [`stability`](@ref) for several estimators, [`save`](@ref) for the file |
 | `Plot` | the plot recipes ([Plotting and tables](plotting.md)) |
 
@@ -99,9 +100,6 @@ the comparison with allantools 2024.6 on every change.
 
 ## Not in this package
 
-- `psd2allan`, which integrates a tabulated spectrum to an Allan or modified
-  Allan deviation. [`powerlaw_sigma`](@ref) gives the deviations of a
-  power-law model.
 - `phase2radians` and `frequency2fractional`. [`read_data`](@ref) converts
   counter readings in hertz to fractional frequency as it reads them.
 
@@ -117,13 +115,13 @@ with its Kalman filter and time scales. The
 
 ## Reading a file
 
-allantools takes arrays that you load yourself. This package reads text
-columns, Stable32 and TimeLab files and counter logs, with their sample
-interval and their gaps:
+allantools takes arrays loaded externally. This package reads text columns,
+Stable32 and TimeLab files, and counter logs, along with their sample
+intervals and gaps:
 
 ```python
 p = st.read_data("clock.dat")
 ```
 
 [Reading and saving data](../tutorials/02_reading_your_data.md) covers the
-formats, and [Python](python.md) the rest of the Python interface.
+formats, and [Python](python.md) covers the rest of the Python interface.

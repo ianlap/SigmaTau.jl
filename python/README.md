@@ -1,7 +1,8 @@
 # sigmatau
 
-The Python package of [SigmaTau.jl](https://github.com/ianlap/SigmaTau.jl),
-for the analysis of clock and oscillator stability. It is a wrapper, not a
+`sigmatau` is the Python wrapper for
+[SigmaTau.jl](https://github.com/ianlap/SigmaTau.jl), providing clock and
+oscillator stability analysis. It is a wrapper, not a
 second implementation: each function calls the Julia function of the same
 name in a Julia runtime inside the Python process, through
 [juliacall](https://github.com/JuliaPy/PythonCall.jl). The numbers are
@@ -24,15 +25,15 @@ path in the checkout.
 The first `import sigmatau` sets up Julia through
 [juliapkg](https://github.com/JuliaPy/pyjuliapkg): it finds a Julia of
 version 1.11 or later, or installs one, creates a Julia environment inside
-the Python environment, installs SigmaTau.jl there and precompiles it. That
+the Python environment, installs SigmaTau.jl there, and precompiles it. That
 takes a few minutes. Later imports take a few seconds.
 
 Import `sigmatau` before `juliacall`. On import it sets
 `PYTHON_JULIACALL_HANDLE_SIGNALS=yes`, so that Ctrl-C interrupts a long
 calculation in Julia, and `PYTHON_JULIACALL_THREADS=auto`, so that the
-estimators that use threads run on all cores. It leaves a value that you
-have set yourself. Once `juliacall` is loaded neither can take effect, and
-`sigmatau` warns.
+estimators that use threads run on all cores. Existing environment
+variable settings are preserved. Once `juliacall` is loaded neither can
+take effect, and `sigmatau` warns.
 
 Leave Python's `faulthandler` off: it takes the signals that Julia's
 threads use among themselves for crashes. Under pytest that is
@@ -51,12 +52,12 @@ r.tau, r.dev, r.ci_lower, r.ci_upper, r.noise_type
 suite = st.stability(p)            # ADEV, MDEV, HDEV and MHDEV in one call
 suite["mdev"].dev
 
-st.mhtotdev(p, [1, 2, 4, 8])       # averaging factors of your own
+st.mhtotdev(p, [1, 2, 4, 8])       # custom averaging factors
 st.deviation("theo1", p)           # any estimator by name: st.estimators()
 st.save("adev.tsv", r)             # st.load("adev.tsv") reads it back
 ```
 
-A record of your own comes from a file or from a NumPy array:
+Records can also be read from a file or constructed from a NumPy array:
 
 ```python
 p = st.read_data("clock.csv")      # also st.read_phase, st.read_frequency
@@ -86,8 +87,8 @@ st.timescale(cc, algorithm="at1").weights        # a time scale from three clock
 ```
 
 Of the Julia package, the Python package leaves out live measurement
-(`LiveStability`, the instrument sources and `read_reading`), the plot
-recipes, and the helpers `nsamples`, `tau_mode` and `INPUT_FORMATS`.
+(`LiveStability`, the instrument sources, and `read_reading`), the plot
+recipes, and the helpers `nsamples`, `tau_mode`, and `INPUT_FORMATS`.
 
 ## Development
 
@@ -126,9 +127,9 @@ General registry, `"version": "=X.Y.Z"`, and stops when that version is
 not registered.
 
 `.github/workflows/PythonPublish.yml` runs on a tag `python-vX.Y.Z`. It
-checks that the tag, `__version__` and `Project.toml` agree, runs the pin
+checks that the tag, `__version__`, and `Project.toml` agree, runs the pin
 script, builds the source distribution and the wheel, installs the wheel
-on a clean runner, runs the tests against it and publishes through PyPI
+on a clean runner, runs the tests against it, and publishes through PyPI
 trusted publishing. Push the tag only after that version of SigmaTau.jl is
 in the General registry. The header of the workflow lists the one-time
 setup on PyPI and on GitHub.

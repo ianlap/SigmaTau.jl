@@ -15,8 +15,8 @@ DEFAULT_DEVIATIONS
 
 [`deviation`](@ref) runs the estimator of a given name, for a choice that
 is made at run time. [`estimators`](@ref) lists the names with the label,
-the family and the unit of each. The command-line program and the explorer
-offer the same list.
+the family, and the unit of each. The CLI and Explorer list the same
+estimators.
 
 ```@docs
 estimators
@@ -25,11 +25,11 @@ deviation
 
 ## τ grids
 
-An estimator takes its averaging factors as a vector, as a range or as a
+An estimator takes its averaging factors as a vector, a range, or a
 grid. The six grids are the instances of [`TauMode`](@ref): `AllTaus`,
-`Octave`, `HalfOctave`, `QuarterOctave`, `Decade` and `HalfDecade`.
-[Averaging times](../guide/choosing.md#Averaging-times) says which to
-choose.
+`Octave`, `HalfOctave`, `QuarterOctave`, `Decade`, and `HalfDecade`.
+[Averaging times](../guide/choosing.md#Averaging-times) describes when
+to use each grid.
 
 ```@docs
 TauMode
@@ -39,9 +39,10 @@ tau_values
 
 ## Streaming
 
-[`StreamingStability`](@ref) keeps running sums for ADEV, MDEV, HDEV or
-MHDEV and updates them with each phase sample. The deviation is available
-while the measurement runs, and the record need not be kept.
+[`StreamingStability`](@ref) maintains running sums for ADEV, MDEV, HDEV, or
+MHDEV and updates them with each phase sample. Because the accumulator
+updates incrementally, the deviation is available while the measurement
+runs without storing the full record.
 
 ```julia
 acc = StreamingStability(:adev, 1.0, [1, 10, 100])
@@ -61,10 +62,10 @@ nsamples
 
 ## Live measurement
 
-[`LiveStability`](@ref) holds one accumulator for each deviation and takes
-the readings as an instrument gives them: phase, fractional frequency, or
-the frequency of a counter in hertz. [`read_reading`](@ref) returns the
-next reading of a source, and `NaN` once its stream has ended:
+[`LiveStability`](@ref) maintains one accumulator per deviation and accepts
+raw instrument readings: phase, fractional frequency, or counter
+frequency in hertz. [`read_reading`](@ref) returns the next reading from a
+source, or `NaN` once the stream ends:
 
 ```julia
 using Sockets
@@ -80,9 +81,9 @@ end
 snapshot(live)            # one StabilityResult for each deviation
 ```
 
-[`SimulatedSource`](@ref) stands in for the instrument while a setup is
-tried out. The command line follows a measurement with
-[`sigmatau live`](cli.md), and the explorer on its
+[`SimulatedSource`](@ref) simulates an instrument stream for testing a
+measurement loop. The CLI tracks live measurements with
+[`sigmatau live`](cli.md), and Explorer displays live updates on the
 [Live](../explorer/live.md) page.
 
 ```@docs

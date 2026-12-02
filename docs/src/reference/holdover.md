@@ -1,20 +1,21 @@
 # Holdover
 
-A clock that loses its reference runs on what it learned while it had one.
-[`holdover`](@ref) measures how well that works on a phase record. It
-learns the frequency from a training stretch, and the drift as well with
-`drift = true`, lets the clock run from the last reading of the stretch,
-at time ``t``, and compares with what the record did next:
+When a clock loses its reference, it runs freely using the frequency (and
+optional drift) estimated before the outage. [`holdover`](@ref) evaluates
+holdover accuracy across a phase record by estimating the frequency over a
+training stretch, and the drift as well when `drift = true`, then projecting
+from the final reading of that stretch at time ``t`` and comparing against the
+subsequent record:
 
 ```math
 e(τ) = x(t + τ) - x(t) - \hat{y}\,τ - \tfrac{1}{2} \hat{D}\,τ^2 .
 ```
 
-That is the time interval error ``x(t + τ) - x(t)`` of
-[ITU-T G.810, clause 4.5.14](@cite ITU-G810), less the learned frequency
-and drift. Every sample that the record allows is a start, as in the
-sliding test of [Delporte et al. (2000)](@cite delporte-2000-extrapolation),
-so the statistics at each holdover time come from the whole record.
+This residual is the time interval error ``x(t + τ) - x(t)`` defined in
+[ITU-T G.810, clause 4.5.14](@cite ITU-G810), minus the estimated frequency
+and drift terms. Every valid sample serves as a starting point, following the
+sliding test of [Delporte et al. (2000)](@cite delporte-2000-extrapolation), so
+the statistics at each holdover time draw on the entire record.
 
 ```@example holdover
 using SigmaTau, Random
@@ -25,32 +26,33 @@ p = noise_gen(PhaseData, 65_536, 1.0; h = Dict(0 => 2e-22, -2 => 1e-28),
 h = holdover(p; train = 512, tau = [16, 64, 256, 1024], limit = 1e-9)
 ```
 
-The columns are the holdover time, the RMS error, the error that 95 % of
-the starts stay within, the largest error and the number of starts. With
-`limit`, the line above the table gives the holdover time at which the
-95 % column reaches that error.
+The output columns list the holdover time, the RMS error, the 95 % quantile
+error, the largest error, and the number of trials. When `limit` is provided,
+the line above the table reports the holdover time at which the 95 % column
+reaches that threshold.
 
 ## The training stretch
 
-No clock model enters the test. The learned frequency is the slope of a
-least-squares line through the stretch, and what limits it depends on the
-noise. For white FM of level ``q_1`` and random-walk FM of level ``q_2``
-([Noise levels](@ref)) and a line over ``T`` seconds, the variance of the
-error is
+This mode requires no clock model because the frequency is estimated directly
+as the slope of a least-squares line over the training stretch. For white FM
+of level ``q_1`` and random-walk FM of level ``q_2`` ([Noise levels](@ref))
+fitted over ``T`` seconds, the variance of the holdover error is
 
 ```math
 σ_e^2(τ) = q_1 τ \left(1 + \frac{6τ}{5T}\right)
          + q_2 \left(\frac{τ^3}{3} + \frac{13\,T τ^2}{35}\right) .
 ```
 
-In each bracket the first term is the noise of the clock over ``τ`` and
-the second the error of the learned frequency. The first terms,
-``q_1 τ`` and ``q_2 τ^3/3``, are ``τ^2 σ_y^2(τ)``, the mean square of the
-optimum prediction on each noise
-([Allan (1987), Table III](@cite allan-1987-prediction)). The second are
-the price of learning the frequency from a finite stretch: a longer one
-averages the white FM down and lets the frequency walk away, so there is a
-best `train`, ``\sqrt{42 q_1 / 13 q_2}``, about 400 s for this clock.
+Within each bracket, the first term gives the clock noise accumulated over
+``τ``, while the second term gives the error from estimating the frequency over
+a finite stretch. The first terms, ``q_1 τ`` and ``q_2 τ^3/3``, equal
+``τ^2 σ_y^2(τ)``, which is the mean square error of an optimal predictor on
+each noise type ([Allan (1987), Table III](@cite allan-1987-prediction)).
+
+The second terms impose a trade-off on the training duration: a longer
+stretch averages down white FM, whereas random-walk FM causes the true
+frequency to wander over that span. Balancing both terms yields an optimal
+`train` duration of ``\sqrt{42 q_1 / 13 q_2}``, about 400 s for this clock.
 
 ```@example holdover
 q1, q2 = 1e-22, 2π^2 * 1e-28              # h₀/2 and 2π²h₋₂
@@ -60,20 +62,23 @@ T = [64, 128, 256, 512, 1024, 4096]
 [T  [holdover(p; train, tau = [256]).rms[1] for train in T]  σe.(256, T)]
 ```
 
-The form is that of a line through a continuous stretch. With 64 samples
-in the stretch it holds within 0.1 % on white FM and 2 % on random-walk
-FM, and with 1024 within 0.2 % on both. One record scatters about it: over
-1000 records like this one the median of the measured RMS was within
-0.5 % of the form at stretches up to 1024 samples and 1.5 % below it at
-4096, and the mean square agreed within 1 % at every stretch. Four records
-in five were within 3 % of the form with 64 samples in the stretch and
-within 15 % with 4096.
+This expression assumes a continuous fit over the stretch. With 64 samples, it
+matches discrete white FM within 0.1 % and random-walk FM within 2 %; with
+1024 samples, it agrees within 0.2 % on both.
 
-A parabola, `drift = true`, also learns a frequency drift. Under a line a
-drift ``D`` leaves a mean error of ``\tfrac{1}{2} D τ (τ + T)``, which
-shows in the `mean` of the result. The parabola pays for its third
-coefficient in noise. Its RMS error over that of a line, on a clock
-without drift and with 256 samples in the stretch:
+Individual realizations vary around the theoretical curve. Across 1000
+simulated records with these parameters, the median measured RMS stayed within
+0.5 % of the formula for stretches up to 1024 samples and 1.5 % below it at
+4096 samples, while the mean square agreed within 1 % at every stretch; 80 % of
+records fell within 3 % at 64 samples and within 15 % at 4096 samples.
+
+Setting `drift = true` fits a parabola to estimate frequency drift as well.
+Under a linear fit, an unmodeled drift ``D`` leaves a systematic mean error of
+``\tfrac{1}{2} D τ (τ + T)``, which appears in the `mean` field of the result.
+
+Estimating a third polynomial coefficient increases sensitivity to noise. For a
+clock without drift and a 256-sample training stretch, the ratio of the
+parabolic RMS error to the linear RMS error is:
 
 | Noise | ``τ = T/16`` | ``T/4`` | ``T`` | ``4T`` |
 |:---|---:|---:|---:|---:|
@@ -81,125 +86,129 @@ without drift and with 256 samples in the stretch:
 | flicker FM | 1.11 | 1.31 | 2.07 | 4.81 |
 | random-walk FM | 0.82 | 0.92 | 1.27 | 2.18 |
 
-On random-walk FM the parabola predicts better than the line while the
-holdover is shorter than two fifths of the stretch.
+On random-walk FM, the parabolic fit outperforms the linear fit when the
+holdover duration is shorter than two-fifths of the training stretch.
 
-With `anchor = false` the value of the fit at ``t`` takes the place of the
-last reading, which is the extrapolated fit that Delporte et al. analyze.
-It averages the white PM of the readings down, and on a clock with
-random-walk FM it starts from the misfit of the fit.
+With `anchor = false`, each prediction starts from the fitted value at ``t``
+rather than the last reading, matching the extrapolated polynomial analyzed
+by Delporte et al. This option averages down white PM in the readings, but on
+random-walk FM it introduces the fit residual at ``t`` as an initial phase
+offset.
 
 ## Predicted from a noise model
 
-The same call on a noise model gives the error that a record of that noise
-should show. The model is a [`PowerLawFit`](@ref), a [`NoiseFit`](@ref), a
-[`ClockModel`](@ref), or a `Dict` of the levels ``h_α``, such as those of
-a data sheet.
+Calling [`holdover`](@ref) directly on a noise model computes the expected
+holdover error for that noise process. The input can be a [`PowerLawFit`](@ref),
+a [`NoiseFit`](@ref), a [`ClockModel`](@ref), or a `Dict` of the power-law
+levels ``h_α``, such as those from a datasheet.
 
 ```@example holdover
 fit = powerlaw_fit(p)
 pred = holdover(fit; train = 512, tau = [16, 64, 256, 1024], limit = 1e-9)
 ```
 
-The columns after the 95 % error are the shares of the noise types, as
-standard deviations. Measured over predicted, for this record:
+The columns following the 95 % error break down the contribution of each noise
+type as a standard deviation. For this record, the ratios of measured RMS error
+to predicted standard deviation are:
 
 ```@example holdover
 h.rms ./ pred.sigma
 ```
 
-The error is a weighted sum of phase samples, so its variance follows
-without approximation from the spectrum of the sampled record, the one
-that [`powerlaw_sigma`](@ref) integrates. The flicker noises are predicted
-on the same footing as the others, and no state model stands in for them.
-The tables of this page are such predictions. For a long stretch and
-`anchor = false` the prediction gives the closed forms of
-[Delporte et al. (2000), Eqs. (11)–(13) and (17)–(19)](@cite delporte-2000-extrapolation)
-for a parabola and for a line on white, flicker and random-walk FM, within
-0.2 % at 4096 samples in the stretch.
+Because the holdover error is a weighted sum of phase samples, its variance
+follows directly from the spectrum of the sampled record integrated by
+[`powerlaw_sigma`](@ref). Flicker noise is therefore evaluated without
+approximation, with no state model standing in for it.
 
-The prediction holds noise only. A drift that a line does not learn adds
-its mean error.
+The comparison tables on this page are computed from these analytical
+predictions. For a long stretch with `anchor = false`, they agree within 0.2 %
+at 4096 samples with the closed-form expressions of
+[Delporte et al. (2000), Eqs. (11)–(13) and (17)–(19)](@cite delporte-2000-extrapolation)
+for a parabola and a line on white, flicker, and random-walk FM. The
+prediction models random noise only; any unmodeled drift under a linear fit
+adds its deterministic mean error.
 
 ## With a Kalman filter as the predictor
 
-A record and a [`ClockModel`](@ref) together run the test with the
-[Kalman filter](kalman.md) in place of the fit. The filter passes once
-over the record, and from every sample past the first `train` seconds its
-estimate is carried ``τ`` ahead with no further readings and compared
-with the reading there.
+Passing both a record and a [`ClockModel`](@ref) runs the holdover test using
+the [Kalman filter](kalman.md) as the predictor. After a single pass over the
+record, the filter propagates its state estimate ``τ`` ahead from every sample
+past the first `train` seconds without further updates and compares the
+prediction against the reading at that future time.
 
 ```@example holdover
 m = clock_model(fit)
 k = holdover(p, m; tau = [16, 64, 256, 1024])
 ```
 
-`claimed` is the standard deviation that the filter itself gives the
-error: [`holdover_error`](@ref) with the noise of the reading it is
-compared with. The two columns side by side test the model where it
-matters for holdover. An `rms` well above `claimed` says that the model
-holds too little noise at that ``τ``.
+`claimed` is the standard deviation predicted by the filter itself, equal to
+[`holdover_error`](@ref) combined with the noise of the target reading.
+Placing `rms` and `claimed` side by side tests whether the model captures the
+clock noise at each holdover horizon: an `rms` well above `claimed` indicates
+that the model underestimates noise at that ``τ``.
 
-A model made from a fit keeps the flicker FM that the fit finds, as Markov
-states where it holds a quarter of the model's Allan variance
-([Where the states sit](@ref)). This clock has none and the fit finds a
-little, too little for a state, so `m` has two states. With
-`flicker = false` that noise is left out of the model, and in simulation
-the filter of a clock on its flicker floor claimed 1.4 to 9.1 times less
-than the error it made ([What the states buy](@ref)).
-`sigmatau holdover --kalman` and the explorer fit the model to the first
-training stretch alone, so that the levels are not learned from the
-readings that the predictions are compared with.
+A [`ClockModel`](@ref) built from a fit retains flicker FM as Markov states
+wherever it accounts for at least a quarter of the model's Allan variance
+([Where the states sit](@ref)). Because this simulated clock has no true
+flicker FM and the fit finds too little for a state, `m` has only two states.
+Setting `flicker = false` omits those states unconditionally; in simulation,
+the filter for a clock on its flicker floor understated the realized error by
+a factor of 1.4 to 9.1 ([What the states buy](@ref)).
 
-With the right model the filter's prediction is the conditional mean of
-the phase, which no predictor betters in mean square
+Both `sigmatau holdover --kalman` and the Explorer fit the clock model solely
+to the initial training stretch. Consequently, the noise levels are not learned
+from the later readings used to score the predictions.
+
+Given the true model, the filter's prediction is the conditional mean of the
+phase, which minimizes mean square error among all predictors
 ([Särkkä and Svensson (2023), §2.4 and Theorem 6.6](@cite sarkka-2023-bayesian-filtering)).
-A least-squares line comes close at its best stretch and falls behind away
-from it. For a clock of white and random-walk FM, the standard deviation
-of the line's error over that of the filter's, at holdover times from a
-tenth of the best stretch to six times it:
+A least-squares line approaches this bound only near its optimal stretch and
+falls behind away from it. For a clock of white and random-walk FM across
+holdover times from 0.1 to 6 times the optimal stretch, the ratio of the
+line's standard deviation to the filter's is:
 
 | Stretch, over the best | 1/4 | 1/2 | 1 | 2 | 4 | 16 |
 |:---|:---|:---|:---|:---|:---|:---|
 | line over filter | 1.12 to 1.35 | 1.04 to 1.14 | 1.02 to 1.07 | 1.04 to 1.14 | 1.12 to 1.35 | 1.53 to 2.33 |
 
-The measured RMS errors of a simulated record of that clock gave the same
-ratios within 5 %.
+Measured RMS errors from simulated records of that clock matched these ratios
+within 5 %.
 
 !!! note "At the longest holdover times"
     The ratio of `rms` to `claimed` is least certain at the longest
-    holdover times. The RMS there rests on few independent trials, and
-    the claim on what one stretch shows of the slow noise. In simulation,
-    on 2000 records of 8192 samples for each clock, with the first quarter
-    as the stretch, the ratio at 2048 s was, in four records out of five:
+    holdover times because `rms` rests on fewer independent trials while
+    `claimed` depends on how well one training stretch resolves slow noise.
+    Across 2000 simulated records of 8192 samples for each clock, using the
+    first quarter as the training stretch, the ratio at 2048 s fell within
+    these bounds in four records out of five:
 
     | Clock | With the true model | With the model fitted to the stretch |
     |:---|:---|:---|
     | white FM | 0.58 to 1.5 | 0.31 to 1.3 |
     | white FM, random-walk FM from 390 s | 0.59 to 1.4 | 0.51 to 8.1 |
 
-    At ``τ_0`` it was 0.98 to 1.04 with the fitted model. On white FM the
-    fit found some flicker or random-walk FM in 57 % of the records, and
-    in the median the claim was 1.5 times that of the true model. On the
-    second clock the fit found less than 1 % of the random-walk FM in
-    64 % of the records, and in the median the claim was half that of the
-    true model. A ratio well above 1 at long ``τ`` says that the stretch
-    was too short to show the slow noise.
+    At ``τ_0``, the ratio with the fitted model was 0.98 to 1.04. On white FM
+    alone, the fit detected spurious flicker or random-walk FM in 57 % of the
+    records, giving a median claim 1.5 times that of the true model. On the
+    second clock, the fit found less than 1 % of the random-walk FM in 64 % of
+    the records, giving a median claim half that of the true model; a ratio
+    well above 1 at long ``τ`` therefore indicates that the training stretch
+    was too short to capture the slow noise.
 
-    The fit of the stretch has points up to between an eighth and a
-    quarter of it, 256 s here, and a claim past that extrapolates the
-    model. On the same records the claim of the fitted model over that of
-    the true model was 0.97 to 1.8 at 256 s and 0.97 to 6.2 at 2048 s on
-    white FM, and 0.63 to 1.4 and 0.20 to 1.7 on the second clock. The
-    limits of this note have a standard error of 3.5 % or less.
-    `sigmatau holdover --kalman` gives that averaging time as
-    `fit_tau_max`, and the explorer dots the claimed curve past it.
+    Because the stretch fit spans averaging times up to one-eighth to
+    one-quarter of the stretch (256 s here), claims past that range
+    extrapolate the model. On those same records, the fitted model's claim
+    over that of the true model was 0.97 to 1.8 at 256 s and 0.97 to 6.2 at
+    2048 s on white FM, and 0.63 to 1.4 and 0.20 to 1.7 on the second clock
+    (standard errors of 3.5 % or less). `sigmatau holdover --kalman` reports
+    that upper fit limit as `fit_tau_max`, and the Explorer draws the claimed
+    curve as dotted past it.
 
 ## Holdover and the time deviation
 
-The time variance is the mean square of an error of the same kind. With
-``\bar{x}`` the phase averaged over ``τ``, the definitions of
-``\mathrm{Mod}\,σ_y(τ)`` and ``σ_x(τ)``
+The time variance measures the mean square of a closely related prediction
+error. With ``\bar{x}`` denoting the phase averaged over ``τ``, the definitions
+of ``\mathrm{Mod}\,σ_y(τ)`` and ``σ_x(τ)``
 ([IEEE Std 1139-2022, Eqs. (A.26) and (A.29)](@cite ieee1139-2022-definitions))
 give
 
@@ -208,17 +217,17 @@ give
            + \bar{x}(t) \right)^2 \right\rangle ,
 ```
 
-and the bracket is the next ``τ``-average less the line through the two
-before it. So ``\sqrt{6}`` [`tdev`](@ref) is the RMS error of a holdover
-test that learns the frequency from two ``τ``-averages and predicts the
-third. The third difference does the same with three averages and a
-parabola, drift learned: its mean square is
-``6τ^2\,\mathrm{Mod}\,σ_H^2(τ)``, which makes that error ``\sqrt{20}``
-[`htdev`](@ref). [The Hadamard time deviation](@ref) has the steps.
+where the expression inside the expectation is the next ``τ``-average minus the
+line through the two preceding averages. Thus, ``\sqrt{6}`` [`tdev`](@ref)
+equals the RMS error of a holdover predictor that estimates frequency from two
+``τ``-averages and predicts the third. The third difference acts identically on
+three averages with a parabolic fit (estimating drift): its mean square is
+``6τ^2\,\mathrm{Mod}\,σ_H^2(τ)``, making that holdover error ``\sqrt{20}``
+[`htdev`](@ref), as shown in [The Hadamard time deviation](@ref).
 
-`grow = k` in place of `train` gives the measured test the matching
-stretch, ``k`` times each holdover time, so that a longer holdover is
-learned over a longer stretch:
+Passing `grow = k` instead of `train` sets each training stretch to ``k``
+times the holdover time, so longer predictions are trained over
+proportionally longer stretches:
 
 ```@example holdover
 g = holdover(p; grow = 2)                 # a line over 2τ, then τ ahead
@@ -226,11 +235,11 @@ mτ = Int.(g.tau ./ p.tau0)
 [g.tau  g.rms ./ (sqrt(6) .* tdev(p, mτ; ci = false).dev)]
 ```
 
-The two differ in the readings: TDEV averages them over ``τ``, and the
-test compares one reading with a least-squares line. At ``τ = τ_0`` an
-average is a reading and the two are equal. Above it the ratio depends on
-the noise type. On FM noise it settles within a few octaves, and on PM
-noise it keeps rising. At long ``τ``:
+The two quantities differ in how they treat readings: TDEV averages phase over
+``τ``, whereas the holdover test compares a single future reading against a
+least-squares fit. At ``τ = τ_0``, an average reduces to a single reading and
+the two values are equal; above ``τ_0``, the ratio depends on the noise type,
+settling within a few octaves on FM noise while continuing to rise on PM noise:
 
 | Noise | Line over ``2τ``, over ``\sqrt{6}`` TDEV | Parabola over ``3τ``, over ``\sqrt{20}`` HTDEV |
 |:---|:---|:---|
@@ -240,13 +249,14 @@ noise it keeps rising. At long ``τ``:
 | flicker PM | 1.3 at ``4τ_0``, 1.9 at ``4096τ_0`` | 1.1 at ``4τ_0``, 1.4 at ``4096τ_0`` |
 | white PM | ``\sqrt{τ/3τ_0}`` | ``\sqrt{τ/10τ_0}`` |
 
-The record above goes from the white FM value toward that of random-walk
-FM as that noise takes over. On FM noise the test runs parallel to the
-scaled time deviation, 1.2 to 1.4 times it, so a scaled time deviation
-read as a holdover error understates the error of a least-squares fit by
-that factor. On white PM the averages smooth what a single reading does
-not, and the two part. With a fixed `train` there is no such relation,
-because the stretch no longer scales with ``τ``.
+The simulated record above transitions from the white FM ratio toward the
+random-walk FM ratio as random-walk noise takes over. On FM noise, the
+holdover error runs parallel to the scaled time deviation at 1.2 to 1.4 times
+its value, so reading a scaled time deviation as a holdover error understates
+the error of a least-squares fit by that factor. On white PM, block averaging
+smooths noise that a single target reading does not, causing the two curves to
+diverge; with a fixed `train` length, this relation disappears because the
+stretch no longer scales with ``τ``.
 
 ```@docs
 holdover

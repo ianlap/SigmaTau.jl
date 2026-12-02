@@ -2,7 +2,8 @@
 
 Every estimator takes a [`PhaseData`](@ref) or a [`FrequencyData`](@ref)
 record and returns a [`StabilityResult`](@ref). The averaging factors
-``m``, with ``τ = mτ_0``, come second, in one of three forms:
+``m``, with ``τ = mτ_0``, are passed as the second argument in one of three
+forms:
 
 ```julia
 adev(data)                  # the octave grid, up to the limit of the estimator
@@ -14,24 +15,24 @@ The common keywords and their defaults are listed below.
 
 | Keyword | Taken by | Effect |
 |:--------|:---------|:-------|
-| `ci=true` | all | Identify the noise type at each ``τ`` and report the equivalent degrees of freedom and the confidence interval. `false` returns the deviation and the number of terms, and from `totdev`, `mtotdev`, `ttotdev`, `htotdev` and `mhtotdev` the noise type that their bias factor rests on |
-| `confidence=0.683` | all | The level of the interval |
-| `noise=:auto` | all but `mtie` and `tierms` | The noise type behind the interval and the bias factor: identified at each ``τ``, or stated |
-| `correct_bias=true` | the total estimators and `theo1` | The bias factors divided out: those of this package, `:published`, `:stable32`, or none with `false` |
-| `remove_drift=true` | `hdev`, `mhdev`, `htdev`, `htotdev`, `mhtotdev` | Identify the noise type on the record less its frequency drift. `false` identifies it on the record as given, as Stable32 does |
-| `overlapping=true` | `adev`, `hdev` | `false` gives the non-overlapped estimator |
-| `dead_time=0` | `adev` | Correct a complete frequency record for the time between readings, with `noise` specified. See [Dead time](@ref) |
+| `ci=true` | all | Identify the noise type at each ``τ`` and report the equivalent degrees of freedom and the confidence interval. `false` returns only the deviation and `neff` (plus the noise type used for the bias factor in `totdev`, `mtotdev`, `ttotdev`, `htotdev`, and `mhtotdev`) |
+| `confidence=0.683` | all | The confidence level of the interval |
+| `noise=:auto` | all but `mtie` and `tierms` | The noise type used for the interval and bias factor: identified automatically at each ``τ``, or specified explicitly |
+| `correct_bias=true` | the total estimators and `theo1` | The bias factors divided out: package defaults (`true`), `:published`, `:stable32`, or none (`false`) |
+| `remove_drift=true` | `hdev`, `mhdev`, `htdev`, `htotdev`, `mhtotdev` | Identify the noise type after removing linear frequency drift from the record; `false` identifies it on the unmodified record, matching Stable32 |
+| `overlapping=true` | `adev`, `hdev` | `false` selects the non-overlapped estimator |
+| `dead_time=0` | `adev` | Correct a complete frequency record for dead time between readings, with `noise` specified; see [Dead time](@ref) |
 
 `mtie` and `tierms` report no interval and accept `ci` and `confidence`
 without effect.
 
 [Choosing an estimator](../guide/choosing.md) compares the estimators.
 [Noise identification](../explanation/noise_identification.md),
-[Confidence intervals](../explanation/confidence.md) and
+[Confidence intervals](../explanation/confidence.md), and
 [Bias correction](../explanation/bias.md) explain what the keywords
-select. Some estimators leave out the terms that a missing sample enters
-and the others need a complete record:
-[Timestamps and gaps](@ref) lists them.
+select. Some estimators omit terms that reference a missing sample,
+whereas others require a complete record; see
+[Timestamps and gaps](@ref) for the full list.
 
 ## Allan family
 
@@ -44,22 +45,23 @@ For ``N`` phase samples ``x_i`` at interval ``τ_0`` and averaging time
 σ_y^2(τ) = \frac{1}{2τ^2(N-2m)} \sum_{i=1}^{N-2m} \left(x_{i+2m} - 2x_{i+m} + x_i\right)^2 .
 ```
 
-[`adev`](@ref) returns its square root and integrates frequency records to
-phase for the ordinary estimator. The overlapping form uses every start
+[`adev`](@ref) returns the square root of this variance and integrates
+frequency records to phase before evaluating the difference. The overlapping
+form uses every start
 ([IEEE Std 1139-2022, Eq. (A.23)](@cite ieee1139-2022-definitions),
 [SP1065 §5.2.4, Eq. (11)](@cite riley-2008-sp1065), and
-[Allan (1966)](@cite allan-1966-statistics)). The non-overlapped form uses
-one start every ``m`` samples. It has the same expectation and fewer
-degrees of freedom. It is Stable32's Normal Allan deviation and allantools'
+[Allan (1966)](@cite allan-1966-statistics)). The non-overlapped form takes
+one start every ``m`` samples; it has the same expectation but fewer degrees
+of freedom, and matches Stable32's Normal Allan deviation and allantools'
 `adev` ([SP1065 §5.2.2, Eq. (7)](@cite riley-2008-sp1065)).
 
 Both forms use the EDF algorithm of
 [Greenhall and Riley (2003), §3.6](@cite greenhall-2003-edf-stability),
 with stride 1 in units of the averaging time for the non-overlapped form.
-For overlapping ADEV with gaps, the EDF follows the number of terms that
-could be summed. Use `noise` to state a known noise type when a slow
-periodic or wandering term makes the automatic identification unreliable
-at long averaging times.
+For overlapping ADEV with gaps, the EDF is computed from the number of valid
+terms summed. Specify `noise` explicitly when a slow periodic or wandering
+component makes automatic noise identification unreliable at long averaging
+times.
 
 ```@docs
 adev
@@ -121,11 +123,11 @@ Allantools reports the same deviations at ``mτ_0``.
   type. On white and flicker PM the bias changes with ``m`` throughout
   ([Howe (2006), Table 3](@cite howe-2006-theoh)), and the corrected
   variance was 1.04 to 1.25 times the Allan variance at 0.2 to 0.7 of the
-  record length in simulation (``N = 2048``). It needs ``N ≥ 19``. `false`
-  returns Thêo1 uncorrected.
+  record length in simulation (``N = 2048``). This correction requires
+  ``N ≥ 19``; `false` returns Thêo1 uncorrected.
 - `correct_bias=:published`: the same correction with
-  ``n = \lfloor N/30 - 3 \rfloor``, as
-  [Howe (2006), Eq. (6)](@cite howe-2006-theoh) prints it, which stops at a
+  ``n = \lfloor N/30 - 3 \rfloor``, as given in
+  [Howe (2006), Eq. (6)](@cite howe-2006-theoh), which stops at a
   tenth of the record. Where the noise type changes within the record
   beyond that point, the ratio is that of the short averaging times at which
   it is measured: with PM giving way to FM the corrected variance at long
@@ -134,19 +136,19 @@ Allantools reports the same deviations at ``mτ_0``.
   run with automatic noise identification. The
   [Stable32 User Manual](@cite hamilton-2008-stable32-manual) gives it as
   the default ratio, computed from at most 3000 phase samples (its setting
-  `MaxTheoBRPts`), and names
+  `MaxTheoBRPts`), and cites
   [Taylor and Howe (2010)](@cite taylor-2010-fast-theobr) as the method.
   For a longer record this package takes every ``b``-th sample,
   ``b = \lceil N/3000 \rceil``, and adds ``0.00055\,(b - 1)`` to the
   ratio. The term is the linear correction that Taylor and Howe fitted on
   simulated FM noise for a record averaged in blocks of ``b`` samples
-  (their Eq. (4)). The deviations agree with Stable32's to the five digits
-  that it prints, at each of the 181 averaging factors of a Thêo1 run on
-  its 1001-point record `PHASE.DAT` (``b = 1``) and at the two Thêo1
-  points of a ThêoH run on an 8192-point record (``b = 3``), where block
-  averages give deviations 6.5 % higher. That Stable32 takes every
-  ``b``-th sample, and the value of ``b``, are inferred from that
-  agreement, and no other ``b`` has been compared.
+  (their Eq. (4)). The deviations agree to all five digits reported by
+  Stable32 at each of the 181 averaging factors of a Thêo1 run on its
+  1001-point `PHASE.DAT` record (``b = 1``) and at the two Thêo1 points of
+  a ThêoH run on an 8192-point record (``b = 3``), where block averaging
+  gives deviations 6.5 % higher. Sampling every ``b``-th point and the
+  formula for ``b`` are inferred from that agreement, and no other ``b``
+  values have been compared.
 
   With a noise type entered by hand, Stable32 applies the bias that its
   manual tabulates for the type, which is that of
@@ -156,7 +158,7 @@ Allantools reports the same deviations at ``mτ_0``.
 - `ci`, `noise`, `confidence`: as in [`adev`](@ref). Uncorrected Thêo1
   takes the EDF of the empirical formulas of
   [SP1065 Table 3](@cite riley-2008-sp1065). With the correction, the EDF on
-  white, flicker and random-walk FM also carries the scatter of the ratio
+  white, flicker, and random-walk FM also carries the scatter of the ratio
   (see the note below).
 
 !!! note "Interval of the corrected estimate"
@@ -180,17 +182,17 @@ Allantools reports the same deviations at ``mτ_0``.
     ``τ``.
 
 !!! note "Length of the ThêoBR average"
-    SP1065 Eq. (33), the Stable32 manual and IEEE Std 1139-2022 Eq. (A.37)
-    print ``n = \lfloor N/6 - 3 \rfloor``, which runs the Allan variance
+    SP1065 Eq. (33), the Stable32 manual, and IEEE Std 1139-2022 Eq. (A.37)
+    give ``n = \lfloor N/6 - 3 \rfloor``, which runs the Allan variance
     terms out to half the record. Howe (2006),
     [Howe and Tasset (2004), Eq. (4)](@cite howe-2004-theo1),
-    [McGee and Howe (2007)](@cite mcgee-2007-theoh) and
+    [McGee and Howe (2007)](@cite mcgee-2007-theoh), and
     [Taylor and Howe (2010), Eq. (1)](@cite taylor-2010-fast-theobr) all give
     ``n = \lfloor 0.1N/3 - 3 \rfloor``, which keeps them within the first
-    tenth. This package takes the longer average, and the shorter one under
-    `correct_bias=:published`. In simulation (``N = 2048``) the two fail in
-    different places. Where white or flicker PM gave way to FM within the
-    record, the shorter average read 0.18 to 0.77 of the Allan variance at
+    tenth. This package takes the longer average by default, and the shorter
+    one under `correct_bias=:published`. In simulation (``N = 2048``) the two
+    fail in different places. Where white or flicker PM gave way to FM within
+    the record, the shorter average read 0.18 to 0.77 of the Allan variance at
     long ``τ`` and the longer 0.56 to 1.12. On a record of one FM noise type
     the last terms of the longer average hold one or two Allan variance
     samples each: its ratio scattered 2.5 times more (white FM, 5 to 95 %:
@@ -229,9 +231,8 @@ synchronization interface, by masks on MTIE and TDEV over the observation
 interval ``τ``. [`mask_check`](@ref) compares an [`mtie`](@ref) or a
 [`tdev`](@ref) result with one of them, and [`TELECOM_MASKS`](@ref) lists
 the masks with the measurement that the recommendations prescribe. The
-command line checks a result with [`analyze --mask`](cli.md), and the
-explorer draws the limits on its
-[Stability](../explorer/stability.md#Masks) page.
+CLI checks a result with [`analyze --mask`](cli.md), and Explorer plots
+the limits on the [Stability](../explorer/stability.md#Masks) page.
 
 ```@docs
 TELECOM_MASKS
@@ -243,8 +244,9 @@ mask_check
 
 [`dadev`](@ref) and [`dhdev`](@ref) compute a deviation inside a window
 that slides along the record and return the map ``σ_y(t, τ)`` as a
-[`DynamicStabilityResult`](@ref).
-[Dynamic stability](../guide/plotting.md#Dynamic-stability) draws it.
+[`DynamicStabilityResult`](@ref). See
+[Dynamic stability](../guide/plotting.md#Dynamic-stability) for plotting
+examples.
 
 ```@docs
 dadev
@@ -257,7 +259,7 @@ dhdev
 of three or more clocks that are measured against each other, and return
 them as a [`HatResult`](@ref) with the names of the clocks. The tutorial
 [Three clocks and the three-cornered hat](../tutorials/03_three_cornered_hat.md)
-works through both.
+demonstrates both methods.
 
 ### Pairwise variance and EDF
 
@@ -278,9 +280,10 @@ clocks this is
 
 The estimate can be negative for a clock much more stable than the others,
 for clocks that are correlated, and where few terms are averaged, most
-often at long ``τ``; `dev` is `NaN` there. Noise of the instrument that
-measured a pair counts as noise of its two clocks.
-[`groslambert`](@ref) keeps it out, given the difference records.
+often at long ``τ``; `dev` is `NaN` there. Measurement noise on a pair
+contributes to the variance estimates of both clocks, whereas
+[`groslambert`](@ref) cancels uncorrelated instrument noise when given the
+difference records.
 
 - `edf` and `ci` are filled when every input has an EDF, at the confidence
   level of the inputs. The variance of ``\hat σ_i^2`` follows from that of
@@ -295,7 +298,7 @@ measured a pair counts as noise of its two clocks.
   narrow for a clock that is no longer resolved under the others (see
   [`groslambert`](@ref)), and none is given below 1 EDF: the limits are
   `NaN` there.
-- `noise_type` is empty, and `neff` is the smallest of the inputs' at each
+- `noise_type` is empty, and `neff` is the minimum across the inputs at each
   ``τ``.
 
 ### Groslambert covariance
@@ -339,13 +342,14 @@ reads low: for five equal clocks of 4096 samples, 0.97 of the truth at a
 sixteenth of the record, 0.94 at an eighth and 0.90 at a quarter, where the
 unweighted estimate has no bias.
 
-A phase record may have missing samples (`NaN`). A term that reads one is
-left out, of the products as of the Allan variance of each record
+A phase record may have missing samples (`NaN`). A term that references a
+missing sample is omitted from both the cross-products and the Allan
+variance of each record
 ([SP1065 §10.4](@cite riley-2008-sp1065)), and the average runs over the
-terms that remain, of all pairs ``(j, k)`` together. The handbook gives the
-rule for the Allan variance of one record; its use on the products is the
-package's own. With three clocks a sample missing in one record costs every
-clock its terms there. In simulation (three clocks, 20 000 samples; a clock
+terms that remain across all pairs ``(j, k)`` together. The handbook gives
+the rule for the Allan variance of one record; its use on the products is
+this package's extension. With three clocks, a missing sample in one record
+removes that term for every clock. In simulation (three clocks, 20 000 samples; a clock
 unread for a tenth or for half of the record, a clock that joins late, a
 tenth of all readings missing at random), the mean of the estimates of a
 resolved clock stayed within 2 % of that without gaps up to ``80τ_0``.
@@ -403,9 +407,9 @@ HatResult
 [`cross_adev`](@ref) estimates the Allan deviation of a device from two
 simultaneous records that share the device and nothing else: the noise of
 the two channels, or of the two references, averages toward zero.
-[Two-channel measurements](../guide/cross.md) says when the method
-applies and what it cannot remove. The cross-spectra are on the
-[Spectra](spectra.md#Cross-spectra) page.
+[Two-channel measurements](../guide/cross.md) explains when the method
+applies and which noise sources it cannot cancel. The cross-spectra are on
+the [Spectra](spectra.md#Cross-spectra) page.
 
 ```@docs
 cross_adev

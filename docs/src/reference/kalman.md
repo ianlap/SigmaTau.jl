@@ -1,16 +1,17 @@
 # Kalman filter
 
-[`kalman_filter`](@ref) estimates the phase and the frequency of one clock
-from its phase record, and the frequency drift where the model has a drift
-state. It runs on a [`ClockModel`](@ref), whose states and noise levels
-[The clock model](../explanation/clock_model.md) derives. The same filter
-is the predictor of the [holdover test](holdover.md) and the estimator of
-the [steering loop](steering.md), and the Kalman
-[time scales](ensemble.md) run one over several clocks.
+[`kalman_filter`](@ref) estimates the phase and frequency of a clock from its
+phase record, along with frequency drift when the [`ClockModel`](@ref)
+includes a drift state. The states and noise levels of that model are derived
+in [The clock model](../explanation/clock_model.md). The same filter serves as
+the predictor for the [holdover test](holdover.md) and the estimator for the
+[steering loop](steering.md), while the Kalman [time scales](ensemble.md) run
+it across multiple clocks.
 
 ## From a record to a filter
 
-A fit of the noise gives the model, and the model gives the filter.
+Fitting the noise spectrum yields the clock model, which in turn configures
+the filter.
 
 ```@example kalman
 using SigmaTau, Random
@@ -25,24 +26,27 @@ fit = powerlaw_fit(p)
 m = clock_model(fit)
 ```
 
-The model keeps the flicker FM that the fit found, as Markov states over
-the averaging times at which it matters ([Flicker states](@ref)).
+The model retains any flicker FM identified by the fit as Markov states
+spanning the averaging times where that noise is significant
+([Flicker states](@ref)).
 
 ```@example kalman
 kf = kalman_filter(p, m)
 kf.x[end, 1:2]                  # phase (s) and frequency at the last sample
 ```
 
-Each row of `kf.x` is the state at one sample, and `kf.P[:, :, k]` is its
-covariance at sample ``k``. A `NaN` sample is a gap, which the filter
-predicts across without an update. By default the filter fits a line to
-the first 16 finite readings, or fewer if necessary. With a drift state it
-fits a parabola.
+Each row of `kf.x` holds the state at one sample, and `kf.P[:, :, k]` holds
+its covariance at sample ``k``. A `NaN` entry marks a gap, so the filter
+predicts across it without a measurement update.
 
-[`kalman_smooth`](@ref) runs back over the result, so that every estimate
-uses the readings after it as well as those before. That suits a record
-analyzed afterwards. The filter alone gives what a clock running in real
-time can know.
+By default, the filter initializes by fitting a line to the first 16 finite
+readings (or fewer if fewer are available). When the model includes a drift
+state, it fits a parabola instead.
+
+[`kalman_smooth`](@ref) runs a backward pass over the filtered output so that
+every estimate incorporates future readings as well as past ones. Smoothing
+is appropriate for post-processed records, whereas the forward filter alone
+reflects only what is available in real time.
 
 ```@example kalman
 ks = kalman_smooth(kf)
@@ -52,12 +56,12 @@ sqrt(ks.P[1, 1, 8000] / kf.P[1, 1, 8000])
 
 ## Kalman recursion
 
-Each sample is a reading ``z_k = h^{\mathsf T} X_k + v_k`` of the state
-``X_k`` of [`ClockModel`](@ref): the phase, plus the Markov phase states of
-a model with flicker PM, plus white noise ``v_k`` of variance ``R``. From
-one sample to the next the state moves by ``Φ``
-([`state_transition`](@ref)) and gathers noise of covariance ``Q``
-([`process_noise`](@ref)). The filter is the standard recursion
+Each sample is a reading ``z_k = h^{\mathsf T} X_k + v_k`` of the
+[`ClockModel`](@ref) state ``X_k``, combining the phase, any Markov phase
+states from flicker PM, and white measurement noise ``v_k`` of variance ``R``.
+Between samples, the state advances via the transition matrix ``Φ``
+([`state_transition`](@ref)) and accumulates process noise of covariance ``Q``
+([`process_noise`](@ref)). The filter implements the standard Kalman recursion
 ([Särkkä and Svensson (2023), Theorem 6.6](@cite sarkka-2023-bayesian-filtering)):
 
 ```math
@@ -68,9 +72,9 @@ K_k &= P^-_k h / S_k, & X_k &= X^-_k + K_k ν_k .
 \end{aligned}
 ```
 
-The covariance is updated in the Joseph form
-([Stein (2003), Eq. (5.8)](@cite stein-2003-demystified)), which stays
-symmetric and positive semidefinite under round-off:
+The covariance is updated in Joseph form
+([Stein (2003), Eq. (5.8)](@cite stein-2003-demystified)), which remains
+symmetric and positive semidefinite under floating-point round-off:
 
 ```math
 P_k = (I - K_k h^{\mathsf T})\, P^-_k\, (I - K_k h^{\mathsf T})^{\mathsf T}
@@ -79,30 +83,33 @@ P_k = (I - K_k h^{\mathsf T})\, P^-_k\, (I - K_k h^{\mathsf T})^{\mathsf T}
 
 ## Testing the model
 
-The record tests the model. Under the right model the innovations, each
-reading less its prediction, are uncorrelated and have the variance that
-the filter expects, and [`innovation_check`](@ref) tests both.
+Under a well-specified model, the innovations (each reading minus its one-step
+prediction) are uncorrelated and match the variance predicted by the filter.
+[`innovation_check`](@ref) tests both properties against the record:
 
 ```@example kalman
 innovation_check(kf)
 ```
 
-`nis` is the mean square of the innovations over their expected variance,
-and `acf` is their lag-1 autocorrelation. Here both are inside their
-intervals. With `flicker = false` the model of the same fit leaves the
-flicker FM out and fails:
+`nis` is the mean square of the innovations divided by their expected variance,
+and `acf` is their lag-1 autocorrelation; here, both fall within their expected
+intervals. Setting `flicker = false` omits flicker FM from the model, causing
+the check to fail:
 
 ```@example kalman
 m0 = clock_model(fit; flicker = false)
 innovation_check(kalman_filter(p, m0))
 ```
 
-An `nis` above its interval says that the model has too little noise. On a
-long record the intervals are narrow, and the test also fails models that
-predict well ([What the states buy](@ref)). The holdover test asks the
-more direct question, whether the prediction errors are as large as the
-filter claims. [`holdover`](@ref) with a model predicts from many points of
-the record and returns the RMS error beside the claim:
+An `nis` above its upper bound indicates that the model underestimates the
+clock noise. Because long records produce narrow confidence intervals, this
+test can also reject models that still predict accurately
+([What the states buy](@ref)).
+
+A more direct check is whether multi-step prediction errors match the
+filter's predicted uncertainty. Calling [`holdover`](@ref) with a model
+evaluates predictions from many starting points across the record and lists
+the realized RMS error beside the claimed standard deviation:
 
 ```@example kalman
 tau = [10, 100, 1000]
@@ -110,29 +117,31 @@ a, b = holdover(p, m; tau), holdover(p, m0; tau)
 [a.rms ./ a.claimed  b.rms ./ b.claimed]    # with the states, and without
 ```
 
-With the states the errors are those claimed. Without them the filter
-claims too little, and more so the longer the prediction.
+With the Markov states included, the realized errors match the claimed
+values. Without them, the filter understates the uncertainty, and the
+discrepancy grows with the prediction horizon.
 
 ## Prediction
 
-[`holdover_error`](@ref) carries the last estimate forward and returns the
-standard deviation of the time error that the model gives after each
+[`holdover_error`](@ref) propagates the final state covariance forward and
+returns the model's predicted standard deviation of the time error at each
 holdover time.
 
 ```@example kalman
 holdover_error(kf, [60.0, 3600.0])    # after a minute and after an hour, in seconds
 ```
 
-[`prediction_error`](@ref) measures the same thing inside the record: the
-RMS difference between the readings and the predictions made a number of
-samples earlier.
+[`prediction_error`](@ref) measures the realized equivalent inside the record:
+the RMS difference between each reading and the prediction made a fixed number
+of samples earlier.
 
 ## Tuning in place of states
 
-[`tune_q`](@ref) is a remedy that adds no states. It keeps a model of
-white and random-walk FM and searches their two levels for the largest
-likelihood of the innovations ([Tryon and Jones (1983), Eq. (5.1)](@cite tryon-1983-parameters)),
-starting from a fit without flicker terms.
+[`tune_q`](@ref) avoids adding Markov states by keeping only white FM and
+random-walk FM, then optimizing those two diffusion levels to maximize the
+innovation likelihood
+([Tryon and Jones (1983), Eq. (5.1)](@cite tryon-1983-parameters)) from a
+flicker-free fit.
 
 ```@example kalman
 m3 = clock_model(powerlaw_fit(p; alphas = [2, 0, -2]))
@@ -142,21 +151,25 @@ c, d = holdover(p, t.model; tau), holdover(p, m3; tau)
 [c.rms ./ a.rms  d.rms ./ a.rms]
 ```
 
-The tuned levels give the innovations the variance the filter claims, so the
-error claimed one sample ahead is the error made (`t.converged` says
-that the search ended within tolerance, `t.cost` is -2 ln L). Farther ahead
-the covariance of the tuned filter, and with it [`holdover_error`](@ref),
-is not to be relied on, and the predictions are those of a model that lacks
-the flicker. In simulation they were 2 to 55 % worse than those of models
-with flicker states, and the errors the tuned models claimed at 1000 and
-10 000 s were too large, 2 to 8 times the errors made ([What the states buy](@ref)).
+Because the tuned levels match the one-step innovation variance, the
+one-sample-ahead claimed error matches the realized error (`t.converged`
+indicates whether the search ended within tolerance, and `t.cost` is -2 ln L).
+At longer horizons, however, the tuned covariance and [`holdover_error`](@ref)
+are unreliable, because the predictions still come from a model that omits
+flicker noise.
+
+In simulation, tuned models produced holdover predictions 2 % to 55 % worse
+than models with flicker states. Moreover, the errors claimed by the tuned
+models at 1000 s and 10 000 s overestimated the realized errors by a factor of
+2 to 8 ([What the states buy](@ref)).
 
 ## Simulated clocks
 
-[`simulate_clock`](@ref) draws a record from a model and returns the true
-states behind it, so that an estimate can be compared with the truth. The
-record follows the model exactly, Markov states included, which
-[`noise_gen`](@ref) records of power-law noise do only approximately.
+[`simulate_clock`](@ref) generates a phase record from a [`ClockModel`](@ref)
+and returns the underlying true states for direct comparison with filter
+estimates. The simulated record obeys the state-space model exactly, including
+Markov states, whereas power-law records from [`noise_gen`](@ref) approximate
+them.
 
 ```@example kalman
 truth_model = ClockModel(; tau0 = 1.0, R = 1e-22, q1 = 1e-24, q2 = 1e-30)
