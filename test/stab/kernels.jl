@@ -201,4 +201,13 @@ using SigmaTau
         @test identify_noise(cumsum(randn(29)), [1])[1] != :unknown
         @test identify_noise(cumsum(randn(31)), [1])[1] != :unknown
     end
+
+    @testset "total kernels are deterministic across repeated calls" begin
+        # Exercises the threaded window-chunk path when nthreads() > 1 (nwin * L >= 8192).
+        x = cumsum(randn(Xoshiro(20260529), 512))
+        for core in (_mtotdev_core, _htotdev_core, _mhtotdev_core)
+            ref = core(x, [8], 1.0)[1]
+            @test all(core(x, [8], 1.0)[1] == ref for _ in 1:12)
+        end
+    end
 end

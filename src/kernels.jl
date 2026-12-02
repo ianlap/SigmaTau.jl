@@ -405,14 +405,14 @@ function _sum_over_windows(window_sum::F, nwin::Int, Lmax::Int) where {F}
     nwin <= 0 && return 0.0
     nchunks = max(1, min(Threads.nthreads(), nwin))
     if nchunks == 1 || nwin * Lmax < 8192
-        Vb, Vr = Vector{Float64}(undef, Lmax + 1), Vector{Float64}(undef, Lmax + 1)
-        return window_sum(1, nwin, Vb, Vr)
+        return window_sum(1, nwin, Vector{Float64}(undef, Lmax + 1), Vector{Float64}(undef, Lmax + 1))
     end
     chunk_size = cld(nwin, nchunks)
     chunk_sums = zeros(nchunks)
     Threads.@threads :dynamic for c in 1:nchunks
         n_lo, n_hi = (c - 1) * chunk_size + 1, min(c * chunk_size, nwin)
-        Vb, Vr = Vector{Float64}(undef, Lmax + 1), Vector{Float64}(undef, Lmax + 1)
+        local Vb = Vector{Float64}(undef, Lmax + 1)
+        local Vr = Vector{Float64}(undef, Lmax + 1)
         chunk_sums[c] = n_lo <= n_hi ? window_sum(n_lo, n_hi, Vb, Vr) : 0.0
     end
     return sum(chunk_sums)
