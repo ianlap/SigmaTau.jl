@@ -1,106 +1,75 @@
-# The explorer
+# The Explorer
 
-The explorer is the package with a window. It opens a record, checks it and
-shows the deviations, the spectra, the dynamic deviation and the time error
-in holdover of one clock or of several, with every setting on screen. It
-also simulates clocks from a noise model, forms a time scale from a group
-of clocks and follows a measurement while it runs.
+SigmaTau Explorer is the graphical interface for the package. Load a clock record, inspect it, and view the deviations, spectra, dynamic stability, and holdover time error for one or more clocks with every setting on screen. Explorer can also simulate clocks from a noise model, form a time scale from an ensemble, and follow a live measurement as readings arrive.
 
-Every result it shows is computed by the [`sigmatau`](../guide/cli.md)
-program, which runs the code of the Julia functions. The report of an
-analysis lists the command lines that repeat it.
+Every calculation is performed by the [`sigmatau`](../guide/cli.md) CLI, which runs the same Julia functions as the package. Because the analysis report includes the exact command lines for each clock, any Explorer run can be repeated from a terminal.
 
-The explorer comes as a desktop app and as pages that a script serves to a
-browser. Both show the same pages, and [Install and run](install.md) covers
-the two.
+Explorer comes both as a standalone desktop app and as web pages served locally to a browser. Both show the same interface; [Install and run](install.md) explains how to launch each one.
 
 ## A first analysis
 
-The explorer starts with a simulated record of 16384 phase samples at 1 s
-and its analysis, so that every page has something to show before a file is
-open.
+When Explorer starts, it loads a simulated record of 16384 phase samples at 1 s and runs an initial analysis so every page has results to display before a file is opened.
 
 [![The explorer at start, on the Stability page](../assets/explorer/window.png)](../assets/explorer/window.png)
 
-1. **Open the record.** On the [Data](data.md) page press **Open a
-   file…**, or drop a file anywhere in the window. The import dialog shows
-   the top of the file and asks what each column holds, whether the
-   readings are phase or fractional frequency, and in which unit.
-2. **Check it.** The record check lists the samples, the span, the gaps, the
-   points past 5σ and the frequency drift, beside a plot of the phase.
-   Drift removal, gap filling and outlier removal are set there.
-3. **Choose the estimators.** **Settings** on the rail opens the
-   [side panel](panel.md), where **+ Add estimator** opens the list. The τ grid, the confidence level,
-   the bias correction and the noise type are under **Options**.
-4. **Run the analysis** with **Run** on the rail, **Run analysis** in the
-   panel or F5.
-5. **Read the results** on the [Stability](stability.md),
-   [Spectrum](spectrum.md), [Dynamic](dynamic.md),
-   [Holdover](holdover.md) and [Steering](steering.md) pages.
-6. **Keep them.** The **File** menu saves the plot, the numbers, a report
-   and the whole [session](export.md).
+1. **Open the record.** On the [Data](data.md) page, click **Open a file…**, or drop a file anywhere in the window. The import dialog previews the top of the file so each column role, reading type (phase or fractional frequency), and unit can be specified.
+2. **Check the data.** The record check displays the sample count, span, gaps, points past 5σ, and frequency drift beside a plot of the phase. Drift removal, gap filling, and outlier removal are configured there.
+3. **Choose the estimators.** Click **Settings** on the left rail to open the [side panel](panel.md), then click **+ Add estimator** to select from the list. Under **Options**, set the τ grid, confidence level, bias correction, noise type, and table delimiter.
+4. **Run the analysis.** Click **Run** on the rail, click **Run analysis** in the side panel, or press F5.
+5. **Read the results.** Inspect the outputs on the [Stability](stability.md), [Spectrum](spectrum.md), [Dynamic](dynamic.md), [Holdover](holdover.md), and [Steering](steering.md) pages.
+6. **Save the results.** Use the **File** menu to save plots, result tables, an HTML report, or the full [session](export.md).
 
 ## The window
 
 | Part | Holds |
 |:-----|:------|
-| Tabs | The nine pages, in four groups: where the record comes from, [Data](data.md), [Synthesis](synthesis.md) and [Live](live.md); what is computed from it, [Stability](stability.md), [Spectrum](spectrum.md) and [Dynamic](dynamic.md); what a clock model does with it, [Holdover](holdover.md) and [Steering](steering.md); and several clocks together, [Ensemble](ensemble.md) |
-| Record chip | The record in use: its name, the number of samples, the share that gap filling made, if any, the sample interval, the span and what was removed from it. With several clocks, their number and the samples in all. A click opens the Data page. A window 1140 px wide or narrower leaves the chip out |
-| **File** menu | The [exports](export.md): the plot, the results, a report, and saving and opening a session |
-| Theme button | Switches between the colors of the system, a light theme and a dark theme. The choice is remembered |
-| **?** | The [help](#The-help): a search through this manual and its sections on the page in view |
-| Rail | Along the left edge: **Settings** opens the side panel, **Results** the card of results beside the plot in a window narrower than 1280 px, and **Run**, on the Stability and Spectrum pages, runs the analysis while the panel is closed |
-| [Side panel](panel.md) | What the page uses of the clocks, the estimators, the options and the **Run analysis** button. On Synthesis, Ensemble and Live it holds the settings of that page. It starts folded into the rail, so the plot has the width |
-| Status bar | Whether the results on screen belong to the inputs on screen, and whether gap filling made more of a record than it was tested for |
+| Tabs | The nine pages in four groups: data sources ([Data](data.md), [Synthesis](synthesis.md), [Live](live.md)), single-clock analysis ([Stability](stability.md), [Spectrum](spectrum.md), [Dynamic](dynamic.md)), clock modeling ([Holdover](holdover.md), [Steering](steering.md)), and multi-clock analysis ([Ensemble](ensemble.md)) |
+| Record chip | Displays the active record: its name, sample count, percentage of samples filled across gaps (if any), sample interval, span, and any removed offset or drift. When multiple clocks are loaded, it shows the clock count and total samples. Clicking the chip opens the Data page; the chip is hidden in windows 1140 px wide or narrower |
+| **File** menu | Provides [exports](export.md) for plots, result tables, and reports, as well as saving and opening sessions |
+| Theme button | Switches between system, light, and dark themes; the selected theme is saved across sessions |
+| **?** | Opens the [help menu](#The-help) to search this manual or view sections for the active page |
+| Rail | Along the left edge: **Settings** opens the side panel, **Results** opens the result card beside the plot in windows narrower than 1280 px, and **Run** runs the analysis on the Stability and Spectrum pages while the side panel is closed |
+| [Side panel](panel.md) | Holds the clocks, estimators, options, and **Run analysis** button, or the dedicated settings on the Synthesis, Ensemble, and Live pages. It starts folded into the rail so plots can use the full window width |
+| Status bar | Indicates whether the displayed results match the current inputs and warns when gap filling exceeds the 30 % tested range |
 
 ## When results are computed
 
-A change to the record, to the estimators or to the options does not start
-an analysis, and neither does a file that has just been opened. The Run
-button and the status bar turn amber, and the Stability and Spectrum pages
-keep the results of the last run until **Run analysis** is pressed again. A
-run can be canceled, and the results from before then stay on screen.
+Changing the record, estimators, or options, or opening a new file, does not start an analysis automatically. Instead, the **Run** button and status bar turn amber, and the Stability and Spectrum pages retain the previous results until **Run analysis** is clicked again. Canceling an active run leaves the previous results on screen.
 
-The explorer runs the analysis by itself in five cases: at start, on its
-simulated record; when the reference clock changes and there are results;
-when a session is opened; when the readings of a live measurement are
-loaded; and after each change to a noise model built by hand.
+Explorer runs an analysis automatically in five situations: at startup on the default simulated record, when changing the reference clock while results are present, when opening a saved session, when loading readings from a live measurement, and when editing a hand-built noise model.
 
-| Shown | Computed |
-|:------|:---------|
-| Stability, Spectrum | By **Run analysis** |
-| The record check and the phase plot of Data | When the record or its preparation changes |
-| The frequency drift fit of Data | When its model changes |
-| Dynamic, Holdover, Steering | When the page is shown and the record or its settings have changed |
-| The predicted stability of Synthesis | When a value is entered |
-| Ensemble | When the page is shown and the clocks or its settings have changed |
-| Live | With every batch of readings |
+| Output | When computed |
+|:-------|:--------------|
+| Stability, Spectrum | When **Run analysis** is triggered |
+| Data record check and phase plot | Whenever the record or its preparation changes |
+| Data frequency drift fit | Whenever the drift model or estimator changes |
+| Dynamic, Holdover, Steering | When opening the page after the record or page settings change |
+| Synthesis predicted stability | Immediately as each parameter value is entered |
+| Ensemble | When opening the page after the clocks or page settings change |
+| Live | Continuously with each incoming batch of readings |
 
 ## Keyboard and mouse
 
 | Key | Action |
 |:----|:-------|
-| F5, or Ctrl+Enter (Cmd+Enter on macOS) | Run the analysis. During a run: cancel it, or start it again if the inputs have changed since |
-| 1 to 9 | Data, Synthesis, Live, Stability, Spectrum, Dynamic, Holdover, Steering, Ensemble |
-| ? | The help menu |
-| F1 | The help on the page in view |
-| Esc | Cancel a run, close a dialog or the help menu |
+| F5, or Ctrl+Enter (Cmd+Enter on macOS) | Run the analysis. During a run: cancel it, or restart it if the inputs have changed since it started |
+| 1 to 9 | Switch to Data, Synthesis, Live, Stability, Spectrum, Dynamic, Holdover, Steering, or Ensemble |
+| ? | Open the help menu |
+| F1 | Open the help topic for the page in view |
+| Esc | Cancel a run, close a dialog, or close the help menu |
 
-On a plot, hovering shows the values, a drag zooms and a double click
-restores the full range.
+On any plot, hover to read values, drag to zoom, and double-click to restore the full axis range.
 
 ## The help
 
-The help is this manual inside the explorer, without its screenshots.
-**?** in the top bar, or the ? key, opens the help menu:
+Explorer embeds this manual (without its screenshots) as built-in help. Click **?** in the top bar or press `?` to open the help menu:
 
 | Entry | Opens |
 |:------|:------|
-| **Search the help** | The sections in which every word typed begins a word, those with the words in their title first. `tau`, `sigma` and the names of the other Greek letters of the manual also find the letter. Enter opens the first section listed |
-| **On this page** | The sections of the manual on the page in view |
-| **Contents of the help** | The manual from its first page, with its pages listed beside the text |
-| **Keyboard and mouse**, **Estimators and noise types** | Those two parts of the manual |
-| **Documentation on the web** | The documentation of the package in the browser, with the reference of the Julia functions and of the command line |
+| **Search the help** | Finds sections where every typed word matches the start of a word, prioritizing title matches. Typing `tau`, `sigma`, or the name of another Greek symbol in the manual also matches that symbol. Press Enter to open the first result |
+| **On this page** | Lists the sections of the manual for the active page |
+| **Contents of the help** | Opens the manual from the first page with a table of contents beside the text |
+| **Keyboard and mouse**, **Estimators and noise types** | Jumps directly to those two reference pages |
+| **Documentation on the web** | Opens the full package documentation in a web browser, including the Julia API and CLI reference |
 
-F1 opens the help on the page in view. A link from the help to another part
-of the documentation opens in the browser.
+Press F1 to open the help section for the active page. Links that point outside the Explorer manual open in a web browser.

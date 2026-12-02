@@ -1,97 +1,66 @@
 # Install and run
 
-The explorer is a set of pages and the [`sigmatau`](../guide/cli.md)
-program, which does every computation. The desktop app holds both. From a
-checkout of the repository, a short script serves the pages to a browser
-and runs the program for them.
+Explorer consists of a browser-based interface and the [`sigmatau`](../guide/cli.md) CLI, which performs all calculations. The desktop app bundles both together. From a checkout of the repository, a Python script serves the interface to a web browser and invokes the CLI backend.
 
 ## Desktop app
 
-A release carries the app for macOS, on Apple silicon and on Intel, and for
-Linux on x86-64:
+Release builds are available for macOS (Apple silicon and Intel) and Linux (x86-64):
 
 | System | File | Install |
 |:-------|:-----|:--------|
-| macOS | `SigmaTau-Explorer-<version>-macos-<arch>.dmg` | Open it and drag the app to Applications |
-| Linux | the `.deb` package | `sudo apt install ./<file>.deb` |
-| Linux | the `.AppImage` | `chmod +x <file>.AppImage`, then run it |
+| macOS | `SigmaTau-Explorer-<version>-macos-<arch>.dmg` | Open the image and drag the app to Applications |
+| Linux | `.deb` package | Run `sudo apt install ./<file>.deb` |
+| Linux | `.AppImage` | Run `chmod +x <file>.AppImage`, then execute it |
 
-The app needs no Julia, no Python and no network. It takes over 100 MB on
-disk, most of it the Julia runtime of the program inside.
+The desktop app requires no Julia, Python, or network connection. It occupies just over 100 MB on disk, most of which is the embedded Julia runtime.
 
-macOS stops the first launch of a downloaded copy that Apple has not
-notarized. Right-click the app and choose **Open**, then **Open** again. On
-macOS 15, open it once and then allow it under System Settings, Privacy &
-Security. Clearing the download flag does the same:
+On macOS, Gatekeeper blocks the first launch of an unnotarized download. Right-click the app and choose **Open**, then click **Open** again. On macOS 15, attempt to open it once and then allow it under **System Settings > Privacy & Security**, or clear the quarantine attribute from a terminal:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/SigmaTau Explorer.app"
 ```
 
-The AppImage needs FUSE 2 (`sudo dnf install fuse` on Fedora,
-`sudo apt install libfuse2` on Ubuntu), or the option
-`--appimage-extract-and-run`.
+On Linux, the AppImage requires FUSE 2 (`sudo dnf install fuse` on Fedora, or `sudo apt install libfuse2` on Ubuntu). Alternatively, run it with `--appimage-extract-and-run`.
 
 ## In a browser, from the repository
 
-With Python 3 and a checkout of the repository:
+With Python 3 and a repository checkout, run:
 
 ```bash
 python3 app/web/serve.py --open
 ```
 
-The script serves the pages at `http://127.0.0.1:9385` and opens them in the
-default browser. It uses the Python standard library alone.
+The script serves the interface at `http://127.0.0.1:9385` and opens it in the default browser using only the Python standard library.
 
 | Option | Effect |
 |:-------|:-------|
-| `--open` | Open the pages in the default browser |
-| `--port N` | Serve on port `N` in place of 9385 |
-| `--host ADDRESS` | Listen on another address in place of `127.0.0.1` |
-| `--fetch-plotly` | Save the Plotly library to `app/web/ui/vendor` and exit |
+| `--open` | Open the Explorer interface in the default browser |
+| `--port N` | Serve on port `N` instead of 9385 |
+| `--host ADDRESS` | Bind to another address instead of `127.0.0.1` |
+| `--fetch-plotly` | Download the Plotly library to `app/web/ui/vendor` and exit |
 
-The script looks for the program in this order:
+The server locates the `sigmatau` backend in this order:
 
-1. the path in the environment variable `SIGMATAU_CLI`;
-2. `cli/build/bin/sigmatau`, where the
-   [build](../guide/cli.md#Install) leaves it;
-3. `julia --project=cli -m SigmaTauCLI`, which needs Julia 1.13 or later and
-   the packages of `cli` installed
-   (`julia --project=cli -e 'using Pkg; Pkg.instantiate()'`).
+1. the executable path in the `SIGMATAU_CLI` environment variable;
+2. `cli/build/bin/sigmatau`, produced by the [CLI build](../guide/cli.md#Install);
+3. `julia --project=cli -m SigmaTauCLI`, which requires Julia 1.13 or later with the `cli` environment instantiated (`julia --project=cli -e 'using Pkg; Pkg.instantiate()'`).
 
-The third way needs no build, but every request then waits for Julia to
-start and to compile the program, about half a minute each time. With the
-compiled program the first analysis of the explorer, four deviations with
-the spectra and the noise model of 16384 samples, returns in a fraction of
-a second.
+The third option requires no ahead-of-time build, but every request waits about 30 seconds for Julia to start and compile the program. With the compiled executable, the initial Explorer analysis (four deviations, power spectra, and the noise model for 16384 samples) completes in a fraction of a second.
 
 !!! warning "The script has no access control"
-    Whoever reaches its address can run the program on this computer, on a
-    record sent with the request or on a simulated one, and can start a
-    measurement. Keep the default address, `127.0.0.1`, which only this
-    computer reaches, unless everyone on the network is trusted. On another
-    address the [Live](live.md) page reads from the simulator and from the
-    network only, and not from a serial port or a file, so that no request
-    reads a file of this computer.
+    Anyone who can reach the server address can run `sigmatau` on the host machine, analyze uploaded or simulated records, and start a measurement. Keep the default `--host` address (`127.0.0.1`), which accepts connections only from the local machine, unless you trust every user on the network. When bound to another address, the [Live](live.md) page restricts inputs to the simulator and network instruments so remote requests cannot read local serial ports or files on the host machine.
 
-The pages draw with [Plotly](https://plotly.com/javascript/), which they
-load from a content delivery network unless `--fetch-plotly` has saved a
-copy. Without a network and without that copy there are no plots.
+Plot rendering uses [Plotly](https://plotly.com/javascript/), loaded from a content delivery network unless `--fetch-plotly` has saved a local copy in `app/web/ui/vendor`. Without network access or a local copy, plots will not render.
 
 ## Building the desktop app
 
-With the program built in `cli/build`, Rust and the Tauri command line
-(`cargo install tauri-cli --version "^2"`):
+With the CLI built in `cli/build`, Rust, and the Tauri CLI (`cargo install tauri-cli --version "^2"`), run:
 
 ```bash
 python3 app/web/serve.py --fetch-plotly    # optional: plots without a network
 app/desktop/bundle.sh                      # writes app/desktop/dist/
 ```
 
-On macOS the script writes the app with a `.dmg` and a `.zip` of it, and on
-Linux a `.deb` and an `.AppImage`. The Linux build needs the WebKitGTK
-development packages. `app/desktop/README.md` in the repository lists them
-and covers signing and notarization on macOS.
+On macOS, this script produces the `.app` bundle along with `.dmg` and `.zip` archives; on Linux, it produces `.deb` and `.AppImage` packages. The Linux build requires the WebKitGTK development packages listed in `app/desktop/README.md`, which also documents macOS code signing and notarization.
 
-`cd app/desktop && cargo tauri dev` runs the app from the source tree
-without bundling it.
+To run the desktop app directly from the source tree without bundling, run `cd app/desktop && cargo tauri dev`.

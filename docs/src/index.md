@@ -1,12 +1,8 @@
 # SigmaTau.jl
 
-SigmaTau.jl measures the stability of clocks and oscillators from records of
-phase or fractional frequency. It computes the Allan and Hadamard deviations
-with their modified, time and total forms, Thêo1, ThêoH and the parabolic
-deviation, and at each averaging time it identifies the noise type and gives
-a χ² confidence interval. Around them it has spectra and phase noise, MTIE
-with telecom masks, tools to prepare a record, a clock model with a Kalman
-filter, steering loops, and time scales formed from several clocks.
+SigmaTau.jl measures clock and oscillator stability from phase or fractional-frequency records. It computes Allan and Hadamard deviations (standard, modified, time, and total forms), Thêo1, ThêoH, and the parabolic deviation (`pdev`). At each averaging time τ, it identifies the dominant power-law noise type and computes χ² confidence intervals, since uncertainty bounds depend on the underlying noise slope.
+
+Beyond time-domain deviations, the package includes frequency and phase-noise spectra, MTIE with telecom masks, and multi-clock estimators. It also provides record preprocessing, Kalman clock modeling, steering loops, and multi-clock time scales.
 
 ```@example home
 using SigmaTau, Random
@@ -35,69 +31,45 @@ adev(p)
 | Steering | [`steering_gains`](@ref), [`lqg_gains`](@ref), [`steer`](@ref) |
 | Time scales | [`timescale`](@ref), [`simulate_ensemble`](@ref) |
 
-The estimators take a [`PhaseData`](@ref) or [`FrequencyData`](@ref)
-record. The [Reference](reference/estimators.md) documents every function.
+Every estimator requires a [`PhaseData`](@ref) or [`FrequencyData`](@ref) record, so the sample interval stays paired with the data. See the [Reference](reference/estimators.md) for every function signature and keyword option.
 
 ## Ways to use it
 
-| | For | Start with |
+| Interface | Best for | Start with |
 |:---|:---|:---|
-| Julia | scripts, notebooks and batch work | [Getting started](getting_started.md) |
-| Explorer | reading a file and its curves without writing code | [The explorer](explorer/index.md) |
-| Command line | shell scripts and other languages, with CSV or JSON output | [Command line](guide/cli.md) |
-| Python | the same functions from Python | [Python](guide/python.md) |
+| Julia | scripts, notebooks, and batch work | [Getting started](getting_started.md) |
+| Explorer | inspecting files and plots interactively without code | [The Explorer](explorer/index.md) |
+| CLI | shell scripts and pipelines with CSV or JSON output | [CLI guide](guide/cli.md) |
+| Python | calling SigmaTau functions directly from Python | [Python](guide/python.md) |
 
-All four run the same code. Python calls the Julia functions themselves.
-The compiled program, which the explorer also runs, is tested to give their
-results within a relative difference of ``10^{-12}``.
+All four interfaces run the same underlying numerical algorithms and produce consistent results. Python invokes the Julia functions directly, while the standalone CLI binary (which the Explorer uses as its backend) is verified against the Julia implementation to a relative tolerance of ``10^{-12}``.
 
 ## Install
+
+Install the latest registered release from the Julia package prompt (requires Julia 1.11 or later):
 
 ```julia-repl
 pkg> add SigmaTau
 ```
 
-installs the latest registered release, and
-`pkg> add https://github.com/ianlap/SigmaTau.jl` the repository as it
-stands. The package needs Julia 1.11 or later. `Plots` is optional: loading
-it turns on the plot recipes.
+To track the current development branch from GitHub instead, run `pkg> add https://github.com/ianlap/SigmaTau.jl`. `Plots` is an optional dependency; loading `Plots` enables the built-in plotting recipes.
 
-A release carries the [explorer](explorer/install.md) and the
-[command-line program](guide/cli.md#Install) as programs that need no
-Julia. Their pages say how to install them, and how to run or build them
-from the repository.
+For environments without a Julia installation, each GitHub release provides standalone binaries for the [Explorer](explorer/install.md) and the [CLI](guide/cli.md#Install). Those pages provide installation instructions as well as steps to run or build each tool from the repository.
 
 ## This documentation
 
-- **Tutorials** work through an analysis from start to finish: a first
-  result, a drifting clock, a file of your own, three clocks compared, an
-  ensemble.
-- **How-to guides** each answer one question: which estimator to use, how
-  to prepare a record, how to plot, how to run the command line or Python.
-- **The explorer** is the manual of the graphical program.
-- **Background** explains what the numbers rest on: the conventions, the
-  noise types and how they are identified, confidence intervals and bias
-  factors, and the evidence that the results are right.
-- **Reference** documents every exported function and type.
+- **Tutorials** work through complete analyses from start to finish, covering a first stability result, a drifting clock, loading data files, comparing three clocks, and building a clock ensemble.
+- **How-to guides** answer focused practical questions, such as selecting an estimator, preparing a raw record, plotting results, and running the CLI or Python interfaces.
+- **Explorer** documents the graphical desktop and web application.
+- **Background** explains the underlying theory and validation, including data conventions, power-law noise identification, confidence intervals, bias factors, and benchmark comparisons.
+- **Reference** documents every exported Julia function and type.
 
 ## Sources
 
-The definitions follow the NIST handbook of frequency stability analysis
-([Riley, 2008](@cite riley-2008-sp1065)), cited as SP1065 throughout, and
-[IEEE Std 1139-2022](@cite ieee1139-2022-definitions). Confidence intervals
-use the equivalent degrees of freedom of
-[Greenhall and Riley (2003)](@cite greenhall-2003-edf-stability). Each page
-cites what it states, with the section or equation, and the
-[Bibliography](bibliography.md) lists every source.
+The estimator definitions follow the NIST handbook of frequency stability analysis ([Riley, 2008](@cite riley-2008-sp1065)), referred to as SP1065 throughout, and [IEEE Std 1139-2022](@cite ieee1139-2022-definitions). Confidence intervals use the equivalent degrees of freedom from [Greenhall and Riley (2003)](@cite greenhall-2003-edf-stability). Specific sections and equations are cited on each documentation page, and the [Bibliography](bibliography.md) lists all references.
 
-Where the package departs from a source, or goes beyond one, the page that
-covers the subject says so and says what the choice rests on.
-[Validation](explanation/validation.md) describes the evidence for the
-results, and [Related software](explanation/related.md) the programs they
-were compared with.
+When SigmaTau.jl differs from or extends a published reference, the difference and its rationale are documented on the relevant page. See [Validation](explanation/validation.md) for verification results and [Related software](explanation/related.md) for details on the external tools used in cross-checks.
 
 ## Citing and license
 
-SigmaTau.jl is released under the MIT license. To cite it, use the entry in
-[`CITATION.cff`](https://github.com/ianlap/SigmaTau.jl/blob/main/CITATION.cff)
-of the repository.
+SigmaTau.jl is released under the MIT license. To cite the package, use the metadata in [`CITATION.cff`](https://github.com/ianlap/SigmaTau.jl/blob/main/CITATION.cff).

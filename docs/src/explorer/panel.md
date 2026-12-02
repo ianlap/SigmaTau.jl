@@ -1,68 +1,43 @@
 # The side panel
 
-The side panel holds what an analysis is made of: the clocks, the
-estimators and the options, with the **Run analysis** button below them.
-It follows the page. The [Stability](stability.md) page shows it all; the
-[Spectrum](spectrum.md) page, which a run also computes, the clocks and
-**Run analysis**; the [Data](data.md), [Dynamic](dynamic.md),
-[Holdover](holdover.md) and [Steering](steering.md) pages the clocks
-alone, since they compute themselves. With one clock those pages have no
-panel. The [Synthesis](synthesis.md), [Ensemble](ensemble.md) and
-[Live](live.md) pages show their own settings in it. The settings of the
-Spectrum, Dynamic, Holdover and Steering pages sit in a bar above their
-plots, whatever the number of clocks. Dynamic, Steering and the
-N-cornered hat and Two channels views of Ensemble show the τ grid among
-their settings too: it is one grid, shared with Stability.
+The side panel configures the analysis: the active clocks, estimators, options, and the **Run analysis** button. Its contents depend on the active page and whether multiple clocks are loaded:
 
-The panel starts folded into the rail at the left edge, so the plot has
-the width of the window. **Settings** on the rail opens it. From 1280 px
-wide, **Settings** pins it beside the page and folds it away again, and the
-explorer remembers which. In a narrower window it opens over the page and
-closes with Esc or a click elsewhere, and the card of results beside the
-plot (the per-τ table, for one) opens the same way from **Results**. While
-the panel is closed, **Run** on the rail runs the analysis on the
-Stability and Spectrum pages.
+| Page | Side panel contents |
+|:-----|:--------------------|
+| [Stability](stability.md) | Clocks (when more than one is loaded), **Estimators**, **Options**, and **Run analysis** |
+| [Spectrum](spectrum.md) | Hidden when one clock is loaded; shows clocks and **Run analysis** when multiple clocks are loaded |
+| [Data](data.md), [Dynamic](dynamic.md), [Holdover](holdover.md), [Steering](steering.md) | Hidden when one clock is loaded; shows clocks only when multiple clocks are loaded, because these pages update automatically |
+| [Synthesis](synthesis.md), [Ensemble](ensemble.md), [Live](live.md) | Clocks (when more than one is loaded) and that page's dedicated controls |
+
+The display and analysis settings for Spectrum, Dynamic, Holdover, and Steering sit in a toolbar above their plots regardless of clock count. Dynamic, Steering, and the N-cornered hat and Two channels views on Ensemble also expose the **τ grid** in their toolbars; this is the same shared grid configured under **Options**.
+
+When one clock is loaded, the Spectrum page hides the side panel because it has no estimators or options of its own. Instead, when inputs have changed or a run is active, **Run analysis** (or **Cancel**) appears directly in the Spectrum toolbar alongside **Run** on the rail and `F5`.
+
+The side panel starts folded into the left rail so plots can use the full window width. Click **Settings** on the rail to open it. In windows 1280 px wide or wider, **Settings** pins the panel beside the page and remembers this preference; in narrower windows, it overlays the page and closes with `Esc` or an outside click (the **Results** card behaves the same way). While the panel is closed, **Run** on the rail triggers the analysis on Stability and Spectrum.
 
 ## Clocks
 
-The list of clocks appears when more than one is loaded. Clocks are added
-by **+ Add clock**, which opens a file, by marking several columns of one
-file as clocks in the [import dialog](data.md#The-import-dialog), by
-simulating several on the [Data](data.md#Simulated-records) or
-[Synthesis](synthesis.md) page, and by loading the readings of a
-[live measurement](live.md).
+The **Clocks** list appears whenever more than one clock is loaded. Add clocks in four ways: click **+ Add clock** to open another file, select multiple value columns in the [import dialog](data.md#The-import-dialog), simulate multiple clocks on the [Data](data.md#Simulated-records) or [Synthesis](synthesis.md) page, or load readings from a [live measurement](live.md).
 
-Each row shows the color of the clock on every plot, its name, where it
-comes from and the number of its samples. There are eight colors, used
-again from the ninth clock on.
+Each row displays the clock's plot color, name, source, and sample count. Eight distinct colors are available and repeat from the ninth clock onward.
 
 | Control | Action |
 |:--------|:-------|
-| A click on the row | Shows that clock on the Data page |
-| ◉ | Hides the clock: it leaves the plots, the tables and the report. A run still analyzes it, and the TSV and JSON exports hold its results. ○ shows it again |
-| × | Removes the clock. Removing one of several clocks that were simulated together simulates the others again |
+| Click row | Opens that clock on the Data page |
+| ◉ | Hides the clock from plots, tables, and the report; click ○ to show it again. Hidden clocks are still analyzed and included in table and JSON exports |
+| × | Removes the clock. Removing one clock from a jointly simulated group re-simulates the remaining clocks |
 
 ### Reference
 
-Clocks read from one file were measured against one reference at the same
-instants. **Reference** exchanges that reference for one of the clocks: the
-record of every other clock of the file becomes its readings less those of
-the reference clock, ``x_i - x_R``, and the reference clock leaves the
-plots. This shows clock B against clock A when both were measured against a
-third. **As measured** returns to the records as read.
+Clocks imported from the same file were measured against a common reference at identical timestamps. Selecting a clock in **Reference** re-references every other clock in that file by subtracting the chosen clock's phase (``x_i - x_R``) and removes the chosen reference clock from the plots. Use this to compare clock B against clock A when both were measured against a third clock. Select **As measured** to restore the original readings.
 
-Clocks from other files share neither the reference nor the instants. They
-cannot be chosen as the reference, and they stay as measured when one is
-chosen.
+Clocks from separate files do not share timestamps or an original reference, so they cannot be selected as the reference and remain as measured when another file's clock is chosen.
 
 ## Estimators
 
-The list holds the estimators that **Run analysis** computes. With one
-clock each estimator has a color. With several clocks the color is that of
-the clock, and each estimator has a line style. × removes an estimator.
+The **Estimators** list selects which deviations **Run analysis** computes. With one clock, each estimator gets its own plot color; with multiple clocks, colors identify clocks and line styles identify estimators. Click `×` on a row to remove an estimator.
 
-**+ Add estimator** opens the list of all sixteen, with a field that
-searches their names and descriptions:
+Click **+ Add estimator** to open the picker for all sixteen estimators, with a search box that filters by name and description:
 
 | Group | Estimators |
 |:------|:-----------|
@@ -71,45 +46,27 @@ searches their names and descriptions:
 | Thêo | Thêo1, ThêoH |
 | Time | TDEV, HTDEV, TTOTDEV, MTIE, TIE rms |
 
-The first three groups are fractional frequency deviations ``σ_y(τ)`` and
-the last is time deviations ``σ_x(τ)``, in seconds. The Stability page
-shows one kind at a time.
-[Estimators and noise types](estimators.md) says what each one gives, which
-of them need a record without gaps and which take seconds on a long record.
+The first three groups compute fractional frequency deviations ``σ_y(τ)``, and the Time group computes time deviations ``σ_x(τ)`` in seconds. The Stability page plots one quantity at a time. See [Estimators and noise types](estimators.md) for definitions, gap compatibility, and runtime notes on long records.
 
 ## Options
 
-The options apply to every clock and every estimator. With several clocks
-they are folded under the heading **Options**, which shows the grid and the
-confidence level.
+Options apply globally to all clocks and estimators. When multiple clocks are loaded, **Options** folds into a collapsible summary showing the current τ grid and confidence level.
 
 | Option | Choices | Effect |
 |:-------|:--------|:-------|
-| **τ grid** | Octave, Half octave, Quarter octave, Decade, Half decade, All τ | The averaging times: 1, 2, 4, … sample intervals for the octave grid, and every one that the record allows for All τ |
-| **Confidence intervals** | On or off, at 68.3 %, 90 %, 95 % or 99 % | The level of the [confidence intervals](../explanation/confidence.md). Off gives the deviations alone, without intervals, EDF or noise types |
-| **τ range (s)** | A smallest and a largest averaging time | Leaves out the averaging times outside the limits. An empty field is no limit |
-| **Bias correction** | Exact, Published tables, As Stable32, None | The [bias correction](../explanation/bias.md) of TOTDEV, MTOTDEV, HTOTDEV, MHTOTDEV, TTOTDEV and Thêo1 |
-| **Noise type** | Identified at each τ, From the fitted model, or one of the seven noise types | The noise type behind the intervals and the bias factors |
+| **τ grid** | Octave, Half octave, Quarter octave, Decade, Half decade, All τ | Sets the averaging times: `1, 2, 4, …` sample intervals for Octave, or every integer multiple supported by the record for All τ |
+| **Confidence intervals** | On or off, at 68.3 %, 90 %, 95 %, or 99 % | Controls [confidence intervals](../explanation/confidence.md). Turning this off computes deviations only, without intervals, EDF, or noise identification |
+| **τ range (s)** | Minimum and maximum averaging time | Excludes averaging times outside these bounds; leave a field empty for no limit |
+| **Bias correction** | Exact, Published tables, As Stable32, None | Sets the [bias correction](../explanation/bias.md) applied to TOTDEV, MTOTDEV, HTOTDEV, MHTOTDEV, TTOTDEV, and Thêo1 |
+| **Noise type** | Identified at each τ, From the fitted model, or one of the seven noise types | Selects the noise model used for confidence intervals and bias factors |
+| **Table delimiter** | TSV (tab), CSV (comma) | Sets the delimiter used when copying result tables or exporting them from the **File** menu. The selected delimiter is saved in `localStorage` |
 
-The explorer starts with the octave grid, intervals at 68.3 %, the exact
-bias correction and the noise type identified at each τ.
+Explorer defaults to the Octave grid, 68.3 % confidence intervals, Exact bias correction, noise type identified at each τ, and `TSV (tab)` table delimiter.
 
-The four bias corrections are those of the keyword `correct_bias` of the
-estimators: **Exact** is `true`, **Published tables** is `:published`,
-**As Stable32** is `:stable32` and **None** is `false`.
+The four bias correction choices map to the `correct_bias` keyword of the Julia estimators: **Exact** is `true`, **Published tables** is `:published`, **As Stable32** is `:stable32`, and **None** is `false`.
 
-**Identified at each τ** takes the noise type from
-[noise identification](../explanation/noise_identification.md). **From the
-fitted model** takes the strongest term, at each averaging time, of the
-power-law model fitted to the record, the one that **Fit** shows on the
-[Stability](stability.md#The-noise-model) page. A stated type holds for
-every averaging time, for a record whose noise is known.
+**Identified at each τ** determines the noise type via [noise identification](../explanation/noise_identification.md). **From the fitted model** selects the dominant term at each averaging time from the power-law model fitted to the record (shown by **Fit** on the [Stability](stability.md#The-noise-model) page). Choosing a fixed noise type applies that single type at every averaging time when the clock's noise behavior is already known.
 
 ## Running
 
-**Run analysis** computes every estimator in the list for every clock but
-the reference, together with the spectra, the noise model and the mask
-checks. F5 and Ctrl+Enter do the same. The button turns amber when the
-record, the estimators or the options have changed since the last run, and
-it reads **Cancel** during a run. The line below it gives the number of
-estimators, the number of samples or clocks and the time the last run took.
+**Run analysis** computes every selected estimator for every non-reference clock, along with the spectra, noise model, and mask checks (`F5` and `Ctrl+Enter` trigger the same run). The button turns amber when the record, estimators, or options have changed since the last run, and changes to **Cancel** while a run is active. The status line beneath it reports the number of estimators, sample or clock count, and elapsed time of the last run.

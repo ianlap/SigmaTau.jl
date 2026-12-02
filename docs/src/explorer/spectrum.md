@@ -1,28 +1,16 @@
 # Spectrum
 
-The Spectrum page shows the record in the frequency domain: the spectrum of
-the fractional frequency, ``S_y(f)``, above the phase noise ``ℒ(f)`` at a
-carrier frequency or the spectrum of the phase, ``S_x(f)``. The two plots
-share the frequency axis, and a zoom in one zooms the other.
+The Spectrum page displays the record in the frequency domain: the fractional frequency power spectral density ``S_y(f)`` in the upper plot, and either the single-sideband phase noise ``ℒ(f)`` at a chosen carrier frequency or the phase spectrum ``S_x(f)`` in the lower plot. Both plots share a frequency axis, so zooming in on one zooms the other.
 
 [![The Spectrum page](../assets/explorer/spectrum.png)](../assets/explorer/spectrum.png)
 
 ## What is computed
 
-Every run computes the two spectra of each clock, from the record as
-prepared on the [Data](data.md) page and within its analysis range. The
-estimator choice of the panel has no part in them.
+Each analysis run computes both spectra for every clock from the record prepared on the [Data](data.md) page within its analysis range. The estimator selections in the side panel do not affect the spectra.
 
-Both are one-sided densities by Welch's method, as [`psd_y`](@ref) and
-[`psd_x`](@ref) compute them: the record is cut into segments that overlap
-by half, each segment is tapered with a Hann window, and the squared
-transforms are averaged. The segment is the largest power of two up to a
-quarter of the record. The frequencies run from the reciprocal of the
-segment's duration to ``1/(2τ_0)``.
+Both quantities are one-sided power spectral densities estimated by Welch's method, as [`psd_y`](@ref) and [`psd_x`](@ref) compute them: the record is split into 50 %-overlapping segments, each segment is tapered with a Hann window, and the squared transforms are averaged. The segment length is the largest power of two up to one quarter of the record length, giving Fourier frequencies from the reciprocal of the segment duration up to ``1/(2τ_0)``.
 
-A [table of phase noise](data.md#A-table-of-phase-noise) is drawn from its
-own points, marked, with no Welch estimate: ``S_x(f)`` converted from the
-table and ``S_y(f) = (2πf)^2 S_x(f)``.
+A [table of phase noise](data.md#A-table-of-phase-noise) is plotted directly from its own tabulated points without Welch averaging, converting the table values to ``S_x(f)`` and ``S_y(f) = (2πf)^2 S_x(f)``.
 
 | Plot | Quantity | Unit |
 |:-----|:---------|:-----|
@@ -31,44 +19,27 @@ table and ``S_y(f) = (2πf)^2 S_x(f)``.
 | Lower | ``S_x(f)``, phase as time | s²/Hz |
 
 !!! warning "The low end of the lower plot"
-    The phase spectrum of FM noise is steep, and the taper then leaks power
-    from the lowest frequencies into the bins above them. In simulation the
-    estimate of ``S_x(f)`` is within 2 % from the eighth bin on for white
-    and flicker FM, and on random-walk FM it is still twice too high at the
-    16th bin ([`psd_x`](@ref)). On a record with such noise, read the low
-    frequencies from ``S_y(f)``, which is less steep by ``f^2``. Its first
-    bin should not be read either ([`psd_y`](@ref)).
+    Because the phase spectrum of FM noise is steep, the Hann taper leaks power from the lowest frequencies into adjacent higher bins. In simulation, ``S_x(f)`` agrees within 2 % from the eighth bin upward for white and flicker FM, whereas on random-walk FM it remains twice too high at the 16th bin ([`psd_x`](@ref)). For records with steep FM noise, read the low-frequency behavior from ``S_y(f)``, which is shallower by ``f^2`` (skipping its first bin as well, see [`psd_y`](@ref)).
 
 ## Settings
 
-The settings sit in a bar above the plots. They change what is shown, and
-they apply at once, without a run.
+The display settings sit in a toolbar above the plots and update the view immediately without rerunning the analysis. When one clock is loaded and the results are out of date or an analysis is in progress, a **Run analysis** (or **Cancel**) button also appears in this toolbar to start or stop the analysis directly without opening the side panel.
 
 | Setting | Effect |
 |:--------|:-------|
-| **Carrier for ℒ(f)** | The carrier ``ν_0`` in hertz, 10 MHz at first. It takes a number such as `10e6` |
-| **ℒ(f) dBc/Hz** or **Sx(f)** | The phase noise in the lower plot |
-| Averaging | **Log-binned** shows the mean of the density in ten bins per decade of frequency. **Welch, every bin** shows the estimate as computed |
-| **Slope guides** | Labels the stretches of ``S_y(f)`` whose slope is close to that of a power law |
+| **Carrier for ℒ(f)** | The carrier frequency ``ν_0`` in hertz (10 MHz by default). Accepts scientific notation such as `10e6` |
+| **ℒ(f) dBc/Hz** or **Sx(f)** | Switches the lower plot between phase noise and phase spectrum |
+| Averaging | **Log-binned** averages the density into ten bins per frequency decade; **Welch, every bin** plots every raw Welch bin |
+| **Slope guides** | Labels stretches of ``S_y(f)`` whose log-log slope matches a power-law noise type |
+| **Run analysis** / **Cancel** | Appears with one clock when inputs have changed or a run is active, to start or stop the analysis from the toolbar |
 
-The phase noise follows from the phase spectrum as
-``ℒ(f) = \frac{1}{2}(2πν_0)^2 S_x(f)``, in decibels
-([IEEE Std 1139-2022, Eqs. (A.13) and (A.15)](@cite ieee1139-2022-definitions)).
-The record gives ``S_x(f)``, and the carrier only scales it: the phase
-noise of one record reads 20 dB higher at 100 MHz than at 10 MHz.
+Phase noise is derived from the phase spectrum by ``ℒ(f) = \frac{1}{2}(2πν_0)^2 S_x(f)`` in decibels ([IEEE Std 1139-2022, Eqs. (A.13) and (A.15)](@cite ieee1139-2022-definitions)). The record determines ``S_x(f)``, and the carrier frequency scales ``ℒ(f)``: the same clock record reads 20 dB higher at a 100 MHz carrier than at 10 MHz.
 
 ## Slope guides
 
-With one clock, a label such as **f⁰ white FM** marks a stretch of
-``S_y(f)`` with the slope of one noise type. The log-binned spectrum is cut
-into three stretches of equal numbers of points, a line is fitted to each
-on logarithmic axes, and a stretch is labeled when its slope is within 0.35
-of a whole number from −2 to 2.
+With one clock, labels such as **f⁰ white FM** mark stretches of ``S_y(f)`` that match a power-law slope. The log-binned spectrum is divided into three stretches with equal numbers of points, a line is fitted to each on logarithmic axes, and a stretch is labeled whenever its slope falls within 0.35 of an integer from −2 to 2.
 
-The stretches are fixed, so one that spans two noise types is labeled by
-its mean slope. The record of the figure above has white PM, white FM and
-random-walk FM, and no flicker noise: its first and last stretches each
-span two of them.
+Because the three stretches have fixed boundaries, a stretch that crosses between two noise types is labeled according to its average slope. For example, the record shown above contains white PM, white FM, and random-walk FM with no flicker noise, so its first and third stretches each span two noise types.
 
 | Slope of ``S_y(f)`` | Noise |
 |:--------------------|:------|
@@ -78,22 +49,14 @@ span two of them.
 | ``f^{-1}`` | Flicker FM |
 | ``f^{-2}`` | Random-walk FM |
 
-[Power-law noise](../explanation/noise.md) relates these slopes to those of
-the deviations.
+[Power-law noise](../explanation/noise.md) relates these frequency-domain slopes to the time-domain slopes of the stability deviations.
 
 ## Several clocks
 
-With several clocks, the spectra are overlaid in the colors of the clocks,
-and no slope guides are drawn.
+With several clocks loaded, the spectra are overlaid in each clock's color, and no slope guides are drawn.
 
 ## Records with gaps
 
-The spectra need a record without missing samples. A run analyzes a record
-with gaps without its spectrum, and the page then shows **No spectrum: the
-record has gaps** in place of the plots. Beside other clocks, a line above
-the plots names the clock that has none. Fill the gaps on the
-[Data](data.md#Preparing-the-record) page, or choose an analysis range
-without them.
+Computing a spectrum requires an evenly sampled record without missing samples. When an analysis runs on a record with gaps, the stability curves are still computed, while the Spectrum page displays **No spectrum: the record has gaps** instead of plots (or names the gapped clock in a note above the plots when other clocks have valid spectra). To compute a spectrum, fill the gaps on the [Data](data.md#Preparing-the-record) page or select an analysis range that has no gaps.
 
-A clock read with [dead time](data.md#Dead-time-between-readings) has no spectrum either:
-the run gives its ADEV alone.
+A clock loaded with [dead time](data.md#Dead-time-between-readings) has no spectrum either, since the analysis computes its ADEV only.

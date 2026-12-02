@@ -1,69 +1,36 @@
 # Dynamic
 
-The Dynamic page shows whether the stability of a clock changes during the
-record. It computes the Allan or the Hadamard deviation in a window that
-slides along the record and draws the result as a map of time against
-averaging time
-([Galleani and Tavella (2009)](@cite galleani-2009-davar)). A single curve
-of ``σ_y(τ)`` averages over the whole record. The map shows a step in the
-noise level, a burst or a disturbed stretch where it happens.
+The Dynamic page shows whether the stability of a clock signal changes over the duration of the record. It computes the Allan or Hadamard deviation inside a sliding window that steps along the record and plots the result as a map of time against averaging time ([Galleani and Tavella (2009)](@cite galleani-2009-davar)). Whereas a single curve of ``σ_y(τ)`` averages across the entire record, the dynamic map reveals steps in noise level, bursts, or disturbed intervals at the times when they occur.
 
 [![The Dynamic page](../assets/explorer/dynamic.png)](../assets/explorer/dynamic.png)
 
 ## Settings
 
-The settings sit in a bar above the maps.
+The controls sit in a toolbar above the map.
 
 | Setting | Effect |
 |:--------|:-------|
-| **Estimator** | **DADEV**, the dynamic Allan deviation of [`dadev`](@ref), or **DHDEV**, the dynamic Hadamard deviation of [`dhdev`](@ref), which does not respond to linear frequency drift within a window |
-| **Window** | A quarter, an eighth, a sixteenth or a thirty-second of the record, and 16 samples at least. With one clock, the bar gives the samples in a window and the number of windows |
-| **View** | **Map**, or **3D waterfall**, a surface that a drag turns |
-| **τ grid** | The grid of averaging times, the same as on the [Stability](panel.md#Options) page |
+| **Estimator** | **DADEV** computes the dynamic Allan deviation ([`dadev`](@ref)); **DHDEV** computes the dynamic Hadamard deviation ([`dhdev`](@ref)), which is insensitive to linear frequency drift within each window |
+| **Window** | Sets the window length to 1/4, 1/8, 1/16, or 1/32 of the record (minimum 16 samples). With one clock, the toolbar displays the samples per window and total window count |
+| **View** | Switches between **Map** (2D heatmap) and **3D waterfall** (an interactive surface that rotates when dragged) |
+| **τ grid** | Selects the averaging time grid, shared with the [Stability](panel.md#Options) page |
 
-The window moves by half its length, so a window of one eighth of the
-record gives 15 windows. The averaging times are those of the τ grid that
-fit in one window. A shorter window
-follows changes more closely, reaches shorter averaging times only and
-scatters more, since each cell rests on the samples of one window.
+Each window advances by half its length, so a 1/8-record window produces 15 overlapping windows. The map evaluates all τ values from the active grid that fit within a single window. Shorter windows track faster changes in stability, but they reach shorter maximum averaging times and show higher statistical scatter because each cell uses fewer samples.
 
-The page computes its maps when it is shown and again when the record, its
-preparation, its analysis range or a setting changes. It needs no run, and
-the estimators of the Stability page have no part in it. The record must have no
-missing samples.
+The Dynamic page computes its maps automatically whenever the page opens or when the record, Data page preparation, analysis range, or dynamic settings change. No **Run** is needed, and the estimator list on the Stability page has no effect here. The record must have no gaps or missing samples.
 
 ## The map
 
-Each row is a window, placed at the time of its center, and each column an
-averaging time. The color gives the deviation on a logarithmic scale, from
-the color of the card for the lowest value to the strongest color for the
-highest.
+Each row represents one window positioned at its center time, and each column represents one averaging time. Color encodes the deviation on a logarithmic scale, progressing from the card background color at the lowest deviation to the strongest accent color at the highest.
 
-A clock whose noise does not change shows the same color down each column,
-within the scatter of the estimate. A change during the record shows as a
-change down the columns.
+When a clock's noise is stationary, each column stays uniform in color from top to bottom within normal estimation scatter. Changes in stability during the record appear as color shifts down the columns.
 
-Hovering over a cell shows its value, and a click pins it. **Selected
-cell** then lists the time of the window's center, the averaging time, the
-deviation in that window, and under **Whole record** the ADEV or HDEV of
-the whole record at that averaging time, from the last run. That line is
-empty when the estimator was not in the last run or the averaging time not
-on its grid.
+Hovering over a cell displays its exact values, and clicking pins that cell. The **Selected cell** card then reports the window center time, the averaging time, the deviation in that window, and under **Whole record** the corresponding ADEV or HDEV over the full record from the latest Stability run (this field stays blank if that estimator was not run or that τ was not on its grid).
 
-The map carries no confidence intervals. Each row is the deviation of one
-window of samples, so its interval is that of [`adev`](@ref) or
-[`hdev`](@ref) on a record of the window's length.
+The map does not display confidence intervals. Because each row is the deviation of a single window, its statistical uncertainty matches that of [`adev`](@ref) or [`hdev`](@ref) on a record of the window's length.
 
 ## Several clocks
 
-With several clocks, each has its own map, on one color scale. **3D waterfall** there turns every
-map into its own surface, on the same scale, and a drag turns one at a time.
-There is no selected cell.
+With several clocks loaded, each clock gets its own map or **3D waterfall** surface, all plotted on a single shared color scale. Up to 3 clocks sit side by side in one row, 4 clocks wrap into a 2-column grid, and 5 or more clocks wrap into a 3-column grid that scrolls vertically. In multi-clock mode, cell pinning is disabled, and dragging rotates one waterfall surface at a time.
 
-**Compare at τ**, below the maps, plots the deviation of every clock
-against the time of the window, at one averaging time. A dotted line gives
-the value of each clock over the whole record, from the last run. The menu
-of the card or, in the Map view, a click on a column of a map changes the
-averaging time. A
-clock with another sample interval is shown at its nearest averaging time,
-within half an octave, which the legend then names.
+Below the maps, **Compare at τ** plots every clock's windowed deviation against window center time at one chosen averaging time, with a dotted horizontal line showing each clock's whole-record deviation from the last run. Switch the compared τ using the card's menu or, in **Map** view, by clicking any column in a map. If a clock has a different sample interval, it is plotted at its nearest available averaging time within half an octave, which the legend notes.

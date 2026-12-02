@@ -1,185 +1,107 @@
 # Stability
 
-The Stability page plots the deviations of the last run against the
-averaging time, on logarithmic axes, and lists their values. The explorer
-opens on this page.
+The Stability page plots the frequency or time deviations of the latest analysis run against averaging time on logarithmic axes, and lists the numeric results beside the plot. The Explorer opens on this page.
 
 [![The Stability page with one clock](../assets/explorer/stability.png)](../assets/explorer/stability.png)
 
 ## The readout
 
-Above the plot a line gives the answer first. With one clock it names the
-estimator of [the table](#The-table): its lowest value and the
-averaging time where it falls, its value at the shortest averaging time, and
-the noise types from short to long τ. When the lowest value is at the end of
-the τ range it says so, since the curve has not turned. With several clocks
-it names the most stable clock at the averaging time of
-[Compare at τ](#Several-clocks), for the first estimator, and how many
-times higher the next clock is. In a narrow window only the first two items
-stay.
+Above the plot, a summary line presents the main results at a glance. With one clock loaded, it reports four items for the estimator selected in [the table](#The-table):
+
+- Its lowest deviation value and the averaging time where that minimum occurs (or notes that the curve has not turned up when the minimum is at the longest τ).
+- Its deviation value at the shortest averaging time.
+- The identified noise types from short to long τ.
+
+With several clocks loaded, the readout names the most stable clock at the averaging time set in [Compare at τ](#Several-clocks) for the first estimator, along with how many times higher the next clock is. In a narrow window, only the first two items stay visible.
 
 ## The plot
 
-**Frequency σy(τ)** and **Time σx(τ)** switch between the two kinds of
-estimator: the fractional frequency deviations, which have no unit, and the
-time deviations, in seconds. The page shows the estimators of one kind at a
-time. [Estimators and noise types](estimators.md) lists which is which.
+**Frequency σy(τ)** and **Time σx(τ)** switch between fractional frequency deviations (dimensionless) and time deviations (in seconds). The page displays one kind of estimator at a time, and [Estimators and noise types](estimators.md) lists which estimators belong to each axis.
 
-With one clock, each estimator is a line in its own color, named in the
-legend. With several clocks the color is that of the clock and the line
-style that of the estimator, and the status bar lists the line styles.
+With one clock, each estimator appears as a separate colored line named in the legend. With several clocks, color identifies the clock and line style identifies the estimator, with the line styles listed in the status bar.
 
-The line beside the two buttons states the settings of the
-[side panel](panel.md#Options): the confidence level, the τ grid, the bias
-correction when an estimator that takes one is in the list, and the noise
-type when it is not identified at each averaging time.
+The text beside the axis buttons summarizes the active [side panel](panel.md#Options) settings: the confidence level, the τ grid, the bias correction (when a total or Thêo estimator is active), and the assumed noise type when automatic noise identification is not used.
 
 | Control | Effect |
 |:--------|:-------|
-| **Noise ID** | Shows the noise type identified at each averaging time in a strip above the plot |
-| **CI band** | Draws the confidence intervals as a shaded band. Without it they are error bars |
-| **Fit** | Draws the [noise model](#The-noise-model) and lists its coefficients |
-| **Pin run** | Keeps the curves of this run on the plot, as [pinned runs](#Pinned-runs) |
-| Mask menu | On the time axis, draws a [telecom mask](#Masks) |
+| **Noise ID** | Displays the noise type identified at each averaging time in a strip above the plot |
+| **CI band** | Draws confidence intervals as a shaded band; when off, they appear as error bars |
+| **Fit** | Overlays the [noise model](#The-noise-model) and lists its coefficients |
+| **Pin run** | Keeps the curves of the current run on the plot as [pinned runs](#Pinned-runs) |
+| Mask menu | On the time axis, overlays a [telecom mask](#Masks) |
 
-Hovering over a point shows its averaging time and value, with the EDF and
-the noise type behind its interval. MTIE and TIE rms have no interval.
-
-**Noise ID** and **CI band** need the confidence intervals, since the noise
-types are identified for them. Both are disabled while **Confidence
-intervals** is off in the panel.
+Hovering over a plot point shows its averaging time and deviation value, together with the EDF and noise type used for its confidence interval (MTIE and TIE rms have no confidence interval). Both **Noise ID** and **CI band** depend on confidence interval calculations, so both are disabled when **Confidence intervals** is off in the side panel.
 
 ## Noise identification
 
-The strip above the plot shows the noise type that the run identified at
-each averaging time, joined into stretches of one type. It comes from the
-first estimator in the list that reports noise types, and it is shown on
-the frequency axis only. [Noise types](estimators.md#Noise-types) explains
-the labels, and
-[Noise identification](../explanation/noise_identification.md) says how
-they are found.
+The strip above the plot shows the noise type identified at each averaging time, grouped into stretches of matching type. It uses the first estimator in the active list that reports noise types, and it appears on the frequency axis only. [Noise types](estimators.md#Noise-types) explains the labels, and [Noise identification](../explanation/noise_identification.md) describes how they are determined.
 
-A label is what the test reads at that averaging time, and not always a
-noise that the record holds. The record of the figure above has white PM,
-white FM and random-walk FM. Its stretches of FPM and FFM lie where two of
-them cross, and there the test reads the type between them
-([How far to trust a label](../explanation/noise_identification.md#How-far-to-trust-a-label)).
+Each label reflects the dominant local slope at that averaging time rather than an isolated noise source in the clock signal. For example, the record in the figure above contains white PM, white FM, and random-walk FM. Its stretches of FPM and FFM appear in the crossover regions between those noises, where the local slope matches an intermediate type ([How far to trust a label](../explanation/noise_identification.md#How-far-to-trust-a-label)).
 
-With one clock, a dashed line along each stretch has the slope of that
-noise type in that estimator, drawn a little above the curve, and dotted
-vertical lines mark where the type changes. A curve that leaves its guide
-has a mixture of noises there, or a label that does not fit. With several
-clocks there is one strip for each clock, outlined in its color, and no
-guides.
+With one clock, a dashed line above each stretch shows the theoretical slope of that noise type for that estimator, and dotted vertical lines mark transitions between types. Where a curve diverges from its slope guide, multiple noise processes are mixing or the label does not fit cleanly. With several clocks, each clock gets its own color-outlined strip and no slope guides are drawn.
 
 ## The table
 
-With one clock, **Per-τ results** lists the values of the estimator chosen
-in its menu:
+With one clock, **Per-τ results** lists the computed values for the estimator chosen in its menu:
 
 | Column | Holds |
 |:-------|:------|
 | **τ (s)** | The averaging time |
-| **σ** | The deviation |
+| **σ** | The deviation value |
 | **EDF** | The equivalent degrees of freedom of the estimate |
 | **noise** | The noise type at that averaging time |
 
-Hovering over a row shows its
-[confidence interval](../explanation/confidence.md) and the number of terms
-in the estimate. Every value is in the TSV and JSON
-[exports](export.md).
+Hovering over a row displays its [confidence interval](../explanation/confidence.md) and the number of terms in the estimate. All computed values are included in the TSV and JSON [exports](export.md).
+
+Clicking a plot point or a **Per-τ results** row toggles selection of that averaging time τ. When a τ is selected, a vertical dashed marker line with its τ label appears on the plot, and the matching row in **Per-τ results** is highlighted and scrolled into view. Clicking the same τ again clears the selection.
 
 ## The noise model
 
-**Fit** draws a power-law model of the noise of the record,
-``S_y(f) = \sum_α h_α f^α``, as a dotted line under each curve of ADEV,
-MDEV, HDEV, MHDEV and TDEV: the deviation that the model gives in that
-estimator. Under the table, **Noise model** lists the coefficients ``h_α``
-above zero and the ADEV that the model gives at 1 s, 10 s, 100 s, 1000 s,
-``10^4`` s and one day, as far as half the span of the record.
+**Fit** draws a power-law noise model, ``S_y(f) = \sum_α h_α f^α``, as a dotted line beneath each ADEV, MDEV, HDEV, MHDEV, and TDEV curve, showing the deviation produced by the model for each estimator. Under the table, **Noise model** lists every positive coefficient ``h_α`` and the model's ADEV at 1 s, 10 s, 100 s, 1000 s, ``10^4`` s, and one day, up to half the record span.
 
-The model is fitted to the MHDEV of the record on the octave grid, by
-nonnegative least squares over the five noise types from white PM to
-random-walk FM, as [`powerlaw_fit`](@ref) does. It does not depend on the
-estimators in the list or on the τ grid. A noise that the record does not
-have comes out small and positive, so compare the dotted lines with the
-curves before using a coefficient.
+The model is fitted to the MHDEV of the record on the octave grid using nonnegative least squares over the five noise types from white PM to random-walk FM, matching [`powerlaw_fit`](@ref). Because the fit does not depend on the active estimator list or τ grid, a noise type absent from the data can still appear with a small positive coefficient; compare the dotted model curves against the measured curves before relying on a coefficient.
 
 ### A model built by hand
 
-**Edit** opens a list of components that takes the place of the automatic
-fit. Choose a noise type, give the span of averaging times over which it
-dominates the MHDEV, and press **Add**. An empty field leaves that end of
-the span open. The level of the noise is fitted over its span to what the
-other components leave of the MHDEV, and every level is fitted again when a
-component comes or goes, as [`add_component!`](@ref) does. The explorer
-runs the analysis after each change.
+**Edit** opens a component list that replaces the automatic fit. Choose a noise type, enter the span of averaging times where that noise dominates the MHDEV (leaving either end blank keeps that end open), and press **Add**. Each component's level is fitted over its span to the residual MHDEV left by the other components, and all levels are refitted whenever a component is added or removed, as [`add_component!`](@ref) does. The Explorer updates the analysis automatically after each change.
 
-While the list is open, a dashed gray line shows the MHDEV that the
-components leave. **Undo** removes the last component, and **Back to the
-automatic fit** removes them all. Each of the seven noise types enters
-once.
+While the component editor is open, a dashed gray line shows the residual MHDEV left by the current components. **Undo** removes the most recent component, and **Back to the automatic fit** clears them all. Each of the seven noise types can be added once.
 
-The choice **From the fitted model** of the option **Noise type** uses the
-automatic fit, also when a model has been built by hand.
+The **From the fitted model** choice under **Noise type** in the side panel always uses the automatic fit, even when a manual model has been built here.
 
 ## Masks
 
-On the time axis, the menu beside the checkboxes draws the limits of an
-ITU-T wander mask over MTIE and TDEV. With one clock, a card under the
-table says how each of the two compares:
+On the time axis, the mask menu beside the checkboxes overlays ITU-T wander limits across MTIE and TDEV. With one clock, a summary card below the table reports how MTIE and TDEV compare against the selected mask:
 
 | Text | Meaning |
 |:-----|:--------|
-| **passes, 8.6× under** | Every value is at or under its limit, the closest by a factor of 8.6 |
-| **fails, 2.1× over** | The worst value is over its limit by a factor of 2.1 |
-| **no τ in the mask's range** | The mask does not cover an averaging time of the run |
+| **passes, 8.6× under** | Every value is at or below its limit, with the closest point a factor of 8.6 under |
+| **fails, 2.1× over** | The worst value exceeds its limit by a factor of 2.1 |
+| **no τ in the mask's range** | The mask does not cover any averaging time in the run |
 
 | Menu entry | Mask |
 |:-----------|:-----|
-| **G.811 PRC**, **G.811.1 ePRC** | Wander generation of a primary reference clock, and of an enhanced one |
+| **G.811 PRC**, **G.811.1 ePRC** | Wander generation of a primary reference clock, and of an enhanced primary reference clock |
 | **G.812 type I**, **types II, III** | Wander generation of a node clock of type I, and of types II and III |
 | **G.813 SEC opt 1**, **opt 2** | Wander generation of an SDH equipment clock, options 1 and 2 |
-| **G.8262 EEC opt 1**, **opt 2**, **G.8262.1 eEEC** | Wander generation of a synchronous equipment clock, options 1 and 2, and of an enhanced one |
-| **G.8272 PRTC-A**, **PRTC-B**, **G.8272.1 ePRTC** | Wander generation of a primary reference time clock of class A and of class B, and of an enhanced one |
-| **G.823 PRC**, **SSU**, **SEC**, **PDH interface** | Network limits for wander at the four kinds of interface |
+| **G.8262 EEC opt 1**, **opt 2**, **G.8262.1 eEEC** | Wander generation of a synchronous equipment clock, options 1 and 2, and of an enhanced synchronous equipment clock |
+| **G.8272 PRTC-A**, **PRTC-B**, **G.8272.1 ePRTC** | Wander generation of a primary reference time clock of class A, class B, and enhanced class |
+| **G.823 PRC**, **SSU**, **SEC**, **PDH interface** | Network wander limits at the four interface types |
 
-The card, and the label that appears when the pointer is on the line,
-name the edition and the tables of the recommendation that the limits
-were read from. [`TELECOM_MASKS`](@ref) lists them. The recommendations measure MTIE and
-TDEV through a 10 Hz low-pass filter, or at one sample per second without
-a filter for the 1 PPS output of a time clock. The explorer applies no
-filter and compares the record as it was measured, as [`mask_check`](@ref)
-does.
+The card and the tooltip on each mask line identify the ITU-T recommendation edition and table used for the limits, and [`TELECOM_MASKS`](@ref) lists the full set. Although the recommendations specify measuring MTIE and TDEV through a 10 Hz low-pass filter (or at 1 sample/s unfiltered for a 1 PPS output), the Explorer applies no filter and checks the record as measured, matching [`mask_check`](@ref).
 
 ## Pinned runs
 
-**Pin run** keeps the curves of the last run on the plot, as thin broken
-lines under those of every later run. Each pin is a chip beside the button,
-**Pin 1**, **Pin 2**, and hovering over it lists what its run was: the
-estimators, the τ grid, the analysis range and the drift removal. ×
-removes the pin.
+**Pin run** keeps the curves of the last run on the plot as thin broken lines beneath subsequent runs. Each pinned run appears as a chip beside the button (**Pin 1**, **Pin 2**, and so on); hovering over a chip lists its estimators, τ grid, analysis range, and drift removal settings, and clicking × removes it.
 
-A pin shows what a change does: pin, change the drift removal, the range or
-the bias correction, and run again. Pins are part of the plot and of its
-image. They are not in the other exports or in a saved session.
+To inspect the effect of a setting change, pin a baseline run, change drift removal, analysis range, or bias correction, and run again. Pins are included in plot image exports, while data exports and saved sessions omit them.
 
 ## Tables of phase noise
 
-A [table of phase noise](data.md#A-table-of-phase-noise) opened on the Data
-page is a clock like a record. Its curves are the ADEV, MDEV, HDEV, MHDEV
-and TDEV of the noise inside its band, without confidence intervals or
-noise types, and the other estimators of the list give it none. Hovering
-over a row of the per-τ table gives what the noise outside the band would
-add.
+A [table of phase noise](data.md#A-table-of-phase-noise) opened on the Data page behaves as a clock on the Stability page. Its curves show the ADEV, MDEV, HDEV, MHDEV, and TDEV contributed by the noise inside its frequency band, without confidence intervals or noise type labels, and other estimators return no curve. Hovering over a row in **Per-τ results** reports the additional noise that frequencies outside the table's band would contribute.
 
 ## Several clocks
 
-With several clocks the table is **Compare at τ**: the value of each clock
-at one averaging time, for the first three estimators of the list on the
-axis shown. The lowest value in each column is in bold, which marks the
-most stable clock at that averaging time. A click on the plot moves the
-averaging time to the nearest one of the run, and a dashed line marks it.
-The menu of the card does the same.
+With several clocks loaded, the side card becomes **Compare at τ**, showing each clock's deviation at one selected averaging time for the first three estimators on the active axis. The lowest value in each column is bolded to highlight the most stable clock at that τ. Clicking on the plot snaps the comparison line to the nearest averaging time in the run and marks it with a vertical dashed line; the card's τ menu performs the same selection.
 
 [![Three clocks on the Stability page](../assets/explorer/stability-clocks.png)](../assets/explorer/stability-clocks.png)

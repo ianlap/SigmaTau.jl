@@ -5,14 +5,9 @@
 [![Docs: dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://ianlap.github.io/SigmaTau.jl/dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-SigmaTau.jl measures the stability of clocks and oscillators from records
-of phase or fractional frequency. It computes the Allan and Hadamard
-deviations with their modified, time and total forms, Thêo1, ThêoH and the
-parabolic deviation, and at each averaging time it identifies the noise
-type and gives a χ² confidence interval. Around them it has spectra and
-phase noise, MTIE with telecom masks, tools to prepare a record, a clock
-model with a Kalman filter, steering loops, and time scales formed from
-several clocks.
+SigmaTau.jl measures clock and oscillator stability from phase or fractional-frequency records. It computes Allan and Hadamard deviations (standard, modified, time, and total forms), Thêo1, ThêoH, and the parabolic deviation (`pdev`). At each averaging time τ, it identifies the dominant power-law noise type and computes χ² confidence intervals, since uncertainty bounds depend on the underlying noise slope.
+
+Beyond time-domain deviations, the package includes frequency and phase-noise spectra, MTIE with telecom masks, and multi-clock estimators. It also provides record preprocessing, Kalman clock modeling, steering loops, and multi-clock time scales.
 
 ```julia
 using SigmaTau, Random
@@ -40,13 +35,10 @@ StabilityResult(:adev, 12 pts, τ∈[1, 2048] s, with CI)
   2048  1.477e-12  4096  1.097e-12  3.299e-12  2.235  RWFM
 ```
 
-Each row is one averaging time: the deviation, the number of terms
-averaged, the limits of the 68.3 % confidence interval, the equivalent
-degrees of freedom and the noise type identified. A measurement takes the
-place of the simulated record:
+Each row corresponds to one averaging time τ and reports the deviation, the effective number of terms averaged (`neff`), the 68.3% confidence interval (`ci_lo`, `ci_hi`), the equivalent degrees of freedom (`edf`), and the identified noise type. For measured records, load a file with `read_data` instead of generating simulated noise:
 
 ```julia
-p = read_data("clock.csv")          # a table, or the file of an instrument
+p = read_data("clock.csv")          # tabular text or an instrument file
 suite = stability(p; devs = (:adev, :mdev, :hdev))
 
 using Plots
@@ -55,18 +47,15 @@ plot(suite)                         # the curves with their intervals
 
 ## Install
 
+Install the latest registered release from the Julia package prompt (requires Julia 1.11 or later):
+
 ```julia-repl
 pkg> add SigmaTau
 ```
 
-installs the latest registered release, and
-`pkg> add https://github.com/ianlap/SigmaTau.jl` the repository as it
-stands. The package needs Julia 1.11 or later. `Plots` is optional: loading
-it turns on the plot recipes.
+To track the current development branch from GitHub instead, run `pkg> add https://github.com/ianlap/SigmaTau.jl`. `Plots` is an optional dependency; loading `Plots` enables the built-in plotting recipes.
 
-A [release](https://github.com/ianlap/SigmaTau.jl/releases) also carries
-two programs that need no Julia: the explorer as a desktop app, and the
-`sigmatau` command-line program, each for macOS and Linux.
+For environments without a Julia installation, each [GitHub release](https://github.com/ianlap/SigmaTau.jl/releases) provides standalone binaries for macOS and Linux: the Explorer desktop application and the `sigmatau` CLI binary.
 
 ## What it computes
 
@@ -86,44 +75,34 @@ two programs that need no Julia: the explorer as a desktop app, and the
 | Steering | `steering_gains`, `lqg_gains`, `steer` |
 | Time scales | `timescale`, `simulate_ensemble` |
 
-The estimators take a `PhaseData` or `FrequencyData` record, and the
-averaging factors as a vector or as a named grid such as `Octave` or
-`Decade`. The
-[reference](https://ianlap.github.io/SigmaTau.jl/dev/reference/estimators/)
-documents every function.
+Every estimator requires a `PhaseData` or `FrequencyData` record, so the sample interval stays paired with the data. Pass averaging factors either as an explicit vector or as a named grid such as `Octave` or `Decade`. See the [reference](https://ianlap.github.io/SigmaTau.jl/dev/reference/estimators/) for every function signature and keyword option.
 
 ## Ways to use it
 
-| | For | Start with |
+| Interface | Best for | Start with |
 |:---|:---|:---|
-| Julia | scripts, notebooks and batch work | [Getting started](https://ianlap.github.io/SigmaTau.jl/dev/getting_started/) |
-| Explorer | reading a file and its curves without writing code | [The explorer](https://ianlap.github.io/SigmaTau.jl/dev/explorer/) |
-| Command line | shell scripts and other languages, with CSV or JSON output | [Command line](https://ianlap.github.io/SigmaTau.jl/dev/guide/cli/) |
-| Python | the same functions from Python | [Python](https://ianlap.github.io/SigmaTau.jl/dev/guide/python/) |
+| Julia | scripts, notebooks, and batch work | [Getting started](https://ianlap.github.io/SigmaTau.jl/dev/getting_started/) |
+| Explorer | inspecting files and plots interactively without code | [The Explorer](https://ianlap.github.io/SigmaTau.jl/dev/explorer/) |
+| CLI | shell scripts and pipelines with CSV or JSON output | [CLI guide](https://ianlap.github.io/SigmaTau.jl/dev/guide/cli/) |
+| Python | calling SigmaTau functions directly from Python | [Python](https://ianlap.github.io/SigmaTau.jl/dev/guide/python/) |
 
-All four run the same code. Python calls the Julia functions themselves.
-The compiled program, which the explorer also runs, is tested to give their
-results within a relative difference of 10⁻¹².
+All four interfaces run the same underlying numerical algorithms and produce consistent results. Python invokes the Julia functions directly, while the standalone CLI binary (which the Explorer uses as its backend) is verified against the Julia implementation to a relative tolerance of 10⁻¹².
 
 ### Explorer
 
-The explorer reads a file, shows what is in it, and plots the deviations,
-the spectra and the dynamic stability of one clock or several. From a
-checkout of the repository it runs in a browser:
+The Explorer loads data files, summarizes record diagnostics, and plots deviations, spectra, and dynamic stability for one or more clocks. From a local checkout of the repository, launch the web interface with:
 
 ```bash
 python3 app/web/serve.py --open          # http://127.0.0.1:9385
 ```
 
-![The Stability page of the explorer](docs/src/assets/explorer/stability.png)
+![The Stability page of the Explorer](docs/src/assets/explorer/stability.png)
 
-[`app/web/README.md`](app/web/README.md) covers the pages and their tests,
-and [`app/desktop/README.md`](app/desktop/README.md) the desktop app.
+See [`app/web/README.md`](app/web/README.md) for details on the web pages and tests, and [`app/desktop/README.md`](app/desktop/README.md) for the desktop application.
 
-### Command line
+### CLI
 
-`sigmatau` is the package as one compiled program. It needs no Julia and
-starts in a few tens of milliseconds:
+`sigmatau` packages the library into a single compiled binary that requires no Julia installation and starts in tens of milliseconds, making it practical for shell scripts and automated pipelines:
 
 ```bash
 sigmatau check clock.dat                                # samples, gaps, outliers, drift
@@ -132,16 +111,11 @@ sigmatau analyze clock.dat --format json --out result.json
 sigmatau report clock.dat --out clock.html              # one HTML file
 ```
 
-`sigmatau help` lists the other commands: spectra, dynamic stability,
-drift models, holdover tests, two-channel measurements, time scales, the
-deviation that a clock model predicts, and live readings from an
-instrument.
-[`cli/README.md`](cli/README.md) says how to build it.
+Run `sigmatau help` to inspect additional subcommands for spectra, dynamic stability, drift models, holdover tests, two-channel measurements, time scales, model-predicted deviations, and live instrument readings. Build instructions are in [`cli/README.md`](cli/README.md).
 
 ### Python
 
-The `sigmatau` Python package calls the Julia functions of the same names
-([`python/README.md`](python/README.md)):
+The `sigmatau` Python wrapper exposes the same function names and parameters by calling into Julia directly (see [`python/README.md`](python/README.md) for installation and setup):
 
 ```python
 import sigmatau as st
@@ -153,56 +127,27 @@ r.tau, r.dev, r.ci_lower, r.ci_upper, r.noise_type
 
 ## Validation
 
-The test suite compares the deviations, the equivalent degrees of freedom,
-the confidence limits, the spectra and the drift fits with allantools,
-AllanDeviations.jl, scipy and result files of Stable32, on records of each
-noise type from white PM to random-run FM, and it reproduces the published
-deviations of the test suite of NIST SP1065. Each estimator is also tested
-against a direct evaluation of its defining sum.
-[Validation](https://ianlap.github.io/SigmaTau.jl/dev/explanation/validation/)
-describes the evidence, and the
-[cross-check report](https://ianlap.github.io/SigmaTau.jl/dev/explanation/crosscheck/)
-lists every comparison with its tolerance.
+The test suite cross-checks deviations, equivalent degrees of freedom, confidence intervals, spectra, and drift fits against `allantools`, `AllanDeviations.jl`, `scipy`, and Stable32 reference files across power-law noise types from white PM to random-run FM. It also reproduces the published test values from NIST SP1065 and verifies each estimator against a direct evaluation of its defining sum.
 
-Where the package departs from a source, or goes beyond one, the page of
-the documentation that covers the subject says so and says what the choice
-rests on.
-[Related software](https://ianlap.github.io/SigmaTau.jl/dev/explanation/related/)
-describes the other programs and what each computes.
+See [Validation](https://ianlap.github.io/SigmaTau.jl/dev/explanation/validation/) for the methodology and the [cross-check report](https://ianlap.github.io/SigmaTau.jl/dev/explanation/crosscheck/) for every comparison and tolerance. When SigmaTau.jl differs from or extends a published reference, the difference and its rationale are documented on the corresponding page. [Related software](https://ianlap.github.io/SigmaTau.jl/dev/explanation/related/) summarizes how the external tools compare.
 
 ## Speed
 
-[`bench/`](bench/README.md) times the kernels against allantools and
-AllanDeviations.jl on the same samples. On a record of 25 000 samples, with
-12 threads and version 0.5.0 of this package, ADEV, MDEV, HDEV and TDEV
-took 12 to 27 times less time than in allantools, TOTDEV 71 times less, and
-MTOTDEV and HTOTDEV about 4000 times less (26 ms against 108 s). Those are
-the kernels alone. The default call also identifies the noise and computes
-the intervals, which the allantools call does not, and for the first five
-the ratio then fell to between 2 and 10. Noise identification does more
-work since that version, and the default call of those five now takes about
-twice as long. The benchmark page gives the method, the machine and the
-tables.
+The [`bench/`](bench/README.md) suite benchmarks the core estimator kernels against `allantools` and `AllanDeviations.jl` on identical sample records. On a 25,000-sample record using 12 threads (measured on SigmaTau.jl v0.5.0), the standalone kernels for ADEV, MDEV, HDEV, and TDEV ran 12 to 27 times faster than `allantools`, TOTDEV ran 71 times faster, and MTOTDEV and HTOTDEV ran roughly 4,000 times faster (26 ms compared to 108 s).
+
+By default, SigmaTau.jl also performs noise identification and computes confidence intervals, whereas `allantools` computes only the deviation. Including that extra work reduced the speedup on those first five estimators to a factor of 2 to 10 in v0.5.0, and because noise identification performs additional computation in newer releases, the default call for those five estimators now takes about twice as long. The benchmark page gives the hardware details, methodology, and full timing tables.
 
 ## Documentation
 
-The [documentation](https://ianlap.github.io/SigmaTau.jl/dev/) has
-tutorials, how-to guides, the manual of the explorer, background pages on
-what the numbers rest on, and the reference of every exported function.
-Good places to start:
+The [documentation](https://ianlap.github.io/SigmaTau.jl/dev/) includes tutorials, how-to guides, the Explorer manual, background explanations of the underlying methods, and an API reference for every exported function. Good starting points include:
 
-- [Getting started](https://ianlap.github.io/SigmaTau.jl/dev/getting_started/),
-  from a set of samples to a stability plot;
-- [Choosing an estimator](https://ianlap.github.io/SigmaTau.jl/dev/guide/choosing/);
-- [Coming from Stable32](https://ianlap.github.io/SigmaTau.jl/dev/guide/from_stable32/)
-  and
-  [Coming from allantools](https://ianlap.github.io/SigmaTau.jl/dev/guide/from_allantools/).
+- [Getting started](https://ianlap.github.io/SigmaTau.jl/dev/getting_started/): go from raw samples to a stability plot.
+- [Choosing an estimator](https://ianlap.github.io/SigmaTau.jl/dev/guide/choosing/): match the measurement question to the right statistic.
+- [Coming from Stable32](https://ianlap.github.io/SigmaTau.jl/dev/guide/from_stable32/) and [Coming from allantools](https://ianlap.github.io/SigmaTau.jl/dev/guide/from_allantools/): map familiar workflows and conventions to SigmaTau.jl.
 
 ## Contributing
 
-[`CONTRIBUTING.md`](CONTRIBUTING.md) says what a change should come with
-and how to run the tests and build the documentation. The tests of the
-package run with
+[`CONTRIBUTING.md`](CONTRIBUTING.md) outlines the requirements for contributions and explains how to run the test suite and build the documentation locally. Run the package tests with:
 
 ```bash
 julia --project=. -e 'using Pkg; Pkg.test()'
@@ -210,12 +155,6 @@ julia --project=. -e 'using Pkg; Pkg.test()'
 
 ## Citing and license
 
-To cite the package, use [`CITATION.cff`](CITATION.cff), which GitHub
-shows under *Cite this repository*. The definitions follow the NIST
-handbook of frequency stability analysis (SP1065) and IEEE Std 1139-2022,
-and the confidence intervals use the equivalent degrees of freedom of
-Greenhall and Riley (2003). The
-[bibliography](https://ianlap.github.io/SigmaTau.jl/dev/bibliography/)
-lists every source.
+To cite SigmaTau.jl, use the metadata in [`CITATION.cff`](CITATION.cff) (shown under *Cite this repository* on GitHub). The estimator definitions follow the NIST handbook of frequency stability analysis (SP1065) and IEEE Std 1139-2022, while the confidence intervals use the equivalent degrees of freedom from Greenhall and Riley (2003). See the [bibliography](https://ianlap.github.io/SigmaTau.jl/dev/bibliography/) for the full list of references.
 
 SigmaTau.jl is released under the [MIT license](LICENSE).
