@@ -392,11 +392,11 @@ function _flicker_form!(a::Vector{Float64}, st::_FlickerWork, L_req::Int)
     L = length(a)
     copyto!(st.buf_real, 1, a, 1, L)
     fill!(view(st.buf_real, L+1:length(st.buf_real)), 0.0)
-    mul!(st.buf_freq, st.pf, st.buf_real)
+    _rfft_exec!(st.buf_freq, st.pf, st.buf_real)
     @inbounds @simd for m in eachindex(st.buf_freq)
         st.buf_freq[m] = ComplexF64(abs2(st.buf_freq[m]), 0.0)
     end
-    mul!(st.buf_real, st.pb, st.buf_freq)
+    _irfft_exec!(st.buf_real, st.pb, st.buf_freq)
     s = 0.0
     @inbounds @simd for m in 1:L-1
         s += st.buf_real[m + 1] / (1 - 4.0 * m^2)

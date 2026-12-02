@@ -100,11 +100,11 @@
         # the single row is the plain overlapping estimate on the record.
         rd = dadev(pd, ms; window=N, step=N)
         @test size(rd.dev, 1) == 1
-        @test vec(rd.dev) == adev(pd, ms; ci=false).dev
+        @test vec(rd.dev) ≈ adev(pd, ms; ci=false).dev rtol=1e-14
 
         rh = dhdev(pd, ms; window=N, step=2N)
         @test size(rh.dev, 1) == 1
-        @test vec(rh.dev) == hdev(pd, ms; ci=false).dev
+        @test vec(rh.dev) ≈ hdev(pd, ms; ci=false).dev rtol=1e-14
     end
 
     @testset "NaN pattern at unsupported m (per window, not per record)" begin

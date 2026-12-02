@@ -1,8 +1,23 @@
 # Gap imputation by mirrored reflection with low-pass edge matching (Howe & Schlossberger 2022).
 
-using LinearAlgebra: mul!
-
 const _FILL_MIN_WIN = 64 # minimum edge window for low-pass level matching [samples]
+
+@inline function _rfft_exec!(out::Vector{ComplexF64}, pf, inp::Vector{Float64})
+    length(inp) == pf.sz[1] && length(out) == pf.osz[1] || throw(DimensionMismatch("rfft plan size mismatch"))
+    FFTW.unsafe_execute!(pf, inp, out)
+    return out
+end
+
+@inline function _irfft_exec!(out::Vector{Float64}, pb, inp::Vector{ComplexF64})
+    base = pb.p
+    length(inp) == base.sz[1] && length(out) == base.osz[1] || throw(DimensionMismatch("irfft plan size mismatch"))
+    FFTW.unsafe_execute!(base, inp, out)
+    s = pb.scale
+    @inbounds @simd for i in eachindex(out)
+        out[i] *= s
+    end
+    return out
+end
 
 struct _HowePlan{Pf,Pb}
     pf::Pf                   # forward rfft plan for length 3n
@@ -33,11 +48,11 @@ function _howe_filter(x::AbstractVector{<:Real}, span::Int, plan::_HowePlan)
         buf[n + i] = v
         buf[3n - i + 1] = v
     end
-    mul!(spec, plan.pf, buf)
+    _rfft_exec!(spec, plan.pf, buf)
     @inbounds for k in 0:(L ÷ 2)
         spec[k + 1] *= exp(-span * k / L)
     end
-    mul!(buf, plan.pb, spec)
+    _irfft_exec!(buf, plan.pb, spec)
     return buf[n+1:2n]
 end
 

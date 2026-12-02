@@ -5,7 +5,7 @@ module SigmaTau
 using Statistics
 using Distributions
 using FFTW
-using LinearAlgebra: I, Diagonal, SingularException, Symmetric, cholesky, diag, dot, eigen, eigvals, issuccess
+using LinearAlgebra: I, Diagonal, SingularException, Symmetric, cholesky, diag, dot, eigen, eigvals, issuccess, mul!
 using Dates
 using Printf
 using PrecompileTools: @setup_workload, @compile_workload

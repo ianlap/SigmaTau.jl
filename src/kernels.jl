@@ -244,6 +244,18 @@ end
     return (3.0 * w, -w, true, p * m - 2L)
 end
 
+@inline function _make_box_run(w::NTuple{K,Float64}, L::Int, m::Int, lo::Int, hi::Int, scale::Float64) where {K}
+    t = ntuple(p -> _extension_coeff(_extension_piece(hi - 1 + (p - 1) * m, L), w[p], p - 1, m, L), Val(K))
+    vl_coeff = 0.0
+    for p in 1:K
+        vl_coeff += t[p][1]
+    end
+    return _BoxRun{K}(lo, hi, scale, vl_coeff,
+                      ntuple(p -> t[p][2], Val(K)),
+                      ntuple(p -> t[p][3], Val(K)),
+                      ntuple(p -> t[p][4], Val(K)))
+end
+
 function _append_box_runs!(plan::Vector{_BoxRun{K}}, w::NTuple{K,Float64},
                           L::Int, m::Int, ja::Int, jb::Int, scale::Float64) where {K}
     lo = ja
@@ -253,15 +265,7 @@ function _append_box_runs!(plan::Vector{_BoxRun{K}}, w::NTuple{K,Float64},
             jc = seam + 2 - p * m # first start j with q = seam + 1
             (jc > lo && jc <= hi) && (hi = jc - 1)
         end
-        t = ntuple(p -> _extension_coeff(_extension_piece(hi - 1 + (p - 1) * m, L), w[p], p - 1, m, L), Val(K))
-        vl_coeff = 0.0
-        for p in 1:K
-            vl_coeff += t[p][1]
-        end
-        push!(plan, _BoxRun{K}(lo, hi, scale, vl_coeff,
-                               ntuple(p -> t[p][2], Val(K)),
-                               ntuple(p -> t[p][3], Val(K)),
-                               ntuple(p -> t[p][4], Val(K))))
+        push!(plan, _make_box_run(w, L, m, lo, hi, scale))
         lo = hi + 1
     end
     return plan

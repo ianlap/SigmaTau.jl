@@ -1,7 +1,5 @@
 # One-sided Welch PSD estimators (Sy, Sx, L(f)), integrated jitter, and spectrum-to-sigma conversion.
 
-using LinearAlgebra: mul!
-
 function _window(kind::Symbol, n::Int)
     kind === :rectangular && return ones(Float64, n)
     kind === :hann        && return [0.5 - 0.5 * cospi(2 * k / n) for k in 0:n-1]
@@ -24,7 +22,7 @@ function _welch_taper!(out::Vector{ComplexF64}, plan, seg::Vector{Float64},
     @inbounds @simd for i in 1:nperseg
         seg[i] = (z[off + i] - mu) * win[i]
     end
-    return mul!(out, plan, seg)
+    return _rfft_exec!(out, plan, seg)
 end
 
 function _welch_core(a::Vector{Float64}, b::Vector{Float64}, fs::Float64;
@@ -48,7 +46,7 @@ function _welch_core(a::Vector{Float64}, b::Vector{Float64}, fs::Float64;
     Sbb = same ? Saa : zeros(Float64, nfreq)
     Sab = zeros(ComplexF64, same ? 0 : nfreq)
     seg = Vector{Float64}(undef, nperseg)
-    plan = plan_rfft(seg)
+    plan = plan_rfft(seg; flags=FFTW.ESTIMATE | FFTW.UNALIGNED)
     A = Vector{ComplexF64}(undef, nfreq)
     B = same ? A : Vector{ComplexF64}(undef, nfreq)
 
