@@ -50,6 +50,14 @@ function _nch_pair(pairwise::AbstractMatrix{StabilityResult}, i::Int, j::Int)
         "ncornered_hat: no pairwise result for clocks ($i, $j); fill pairwise[$i, $j] (or its transpose)"))
 end
 
+function _shared_clock(a::Tuple{Int, Int}, b::Tuple{Int, Int})
+    i1, j1 = a
+    i2, j2 = b
+    (i1 == i2 || i1 == j2) && return i1
+    (j1 == i2 || j1 == j2) && return j1
+    return 0
+end
+
 """
     ncornered_hat(pairwise; names=...) -> HatResult
     ncornered_hat(r_ab, r_bc, r_ca; names=["A", "B", "C"]) -> HatResult
@@ -63,14 +71,6 @@ N-cornered hat separation (`N >= 3` clocks); `dev` is `NaN` where separated vari
 - `reference=true`: include the common reference of `cc` as an additional clock.
 - `confidence=DEFAULT_CONFIDENCE`: confidence level in `(0, 1)` (CIs require `edf >= 1`).
 """
-function _shared_clock(a::Tuple{Int, Int}, b::Tuple{Int, Int})
-    i1, j1 = a
-    i2, j2 = b
-    (i1 == i2 || i1 == j2) && return i1
-    (j1 == i2 || j1 == j2) && return j1
-    return 0
-end
-
 function ncornered_hat(pairwise::AbstractMatrix{StabilityResult};
                        names::AbstractVector{<:AbstractString}=["clock $i" for i in axes(pairwise, 1)])
     n_clocks, n_cols = size(pairwise)
@@ -168,20 +168,6 @@ end
 ncornered_hat(cc::ClockComparisons, taus::TauMode=Octave; deviation::Symbol=:adev, kw...) =
     ncornered_hat(cc, tau_values(taus, size(cc.x, 1), deviation); deviation, kw...)
 
-"""
-    groslambert(pairwise, m=Octave; confidence=DEFAULT_CONFIDENCE, interval=:chi2,
-                weighted=false, names=...) -> HatResult
-    groslambert(x_ab, x_bc, x_ca, m=Octave; names=["A", "B", "C"], kw...) -> HatResult
-    groslambert(cc::ClockComparisons, m=Octave; reference=true, kw...) -> HatResult
-
-Groslambert covariance ADEV separation (`N >= 3` clocks); skips `NaN` gaps in `PhaseData` when `interval=:chi2`.
-
-- `confidence=DEFAULT_CONFIDENCE`: confidence level in `(0, 1)`.
-- `interval=:chi2`: `:chi2` (χ² bounds) or `:klts` (3-clock KLTS bounds, gap-free only).
-- `weighted=false`: inverse-variance weighting across clock couples (`N >= 4`).
-- `names`: clock names (default `["clock 1", ...]` or `["A", "B", "C"]`).
-- `reference=true`: include the common reference of `cc` as an additional clock.
-"""
 function _gl_pair_idx(a::Int, b::Int, n::Int)
     lo, hi = minmax(a, b)
     return (lo - 1) * n - (lo * (lo - 1)) ÷ 2 + (hi - lo) # 1-based index of unordered pair (lo, hi)
@@ -214,6 +200,20 @@ function _gl_dot(d_buf::Matrix{Float64}, p1::Int, p2::Int, len::Int, sign_prod::
     return dot_jk * sign_prod, n_valid
 end
 
+"""
+    groslambert(pairwise, m=Octave; confidence=DEFAULT_CONFIDENCE, interval=:chi2,
+                weighted=false, names=...) -> HatResult
+    groslambert(x_ab, x_bc, x_ca, m=Octave; names=["A", "B", "C"], kw...) -> HatResult
+    groslambert(cc::ClockComparisons, m=Octave; reference=true, kw...) -> HatResult
+
+Groslambert covariance ADEV separation (`N >= 3` clocks); skips `NaN` gaps in `PhaseData` when `interval=:chi2`.
+
+- `confidence=DEFAULT_CONFIDENCE`: confidence level in `(0, 1)`.
+- `interval=:chi2`: `:chi2` (χ² bounds) or `:klts` (3-clock KLTS bounds, gap-free only).
+- `weighted=false`: inverse-variance weighting across clock couples (`N >= 4`).
+- `names`: clock names (default `["clock 1", ...]` or `["A", "B", "C"]`).
+- `reference=true`: include the common reference of `cc` as an additional clock.
+"""
 function groslambert(pairwise::AbstractMatrix{<:AbstractTimingData}, m_values::Vector{Int};
                      confidence::Real=DEFAULT_CONFIDENCE, interval::Symbol=:chi2, weighted::Bool=false,
                      names::AbstractVector{<:AbstractString}=["clock $i" for i in axes(pairwise, 1)])

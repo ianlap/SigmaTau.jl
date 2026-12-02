@@ -91,18 +91,6 @@ end
 _unbias(raw, mode::Symbol, noises, var_type::Symbol, m_values, N::Int) = mode === :none ? raw :
     raw ./ _unbias_divisor(bias_correction(noises, var_type, m_values, N; published=mode === :published))
 
-"""
-    adev(data, m=Octave; ci=true, overlapping=true, noise=:auto,
-         confidence=DEFAULT_CONFIDENCE, dead_time=0) -> StabilityResult
-
-Overlapping (or non-overlapped) Allan deviation `σ_y(τ)` (skips `NaN` gaps when `overlapping=true`).
-
-- `ci=true`: compute EDF and χ² confidence bounds.
-- `overlapping=true`: use overlapping stride (`false` uses non-overlapped stride, gap-free only).
-- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
-- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
-- `dead_time=0`: dead time in s between `FrequencyData` readings (requires gap-free data and explicit `noise=`).
-"""
 function _adev_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, overlapping::Bool=true,
                        noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE, dead_time::Real=0,
                        pre_noises::Union{Vector{Symbol},Nothing}=nothing)
@@ -122,6 +110,18 @@ function _adev_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, ov
     return _result(data, confidence, :adev, taus, devs, noises, _zip_ci(lower, upper), edfs, neff)
 end
 
+"""
+    adev(data, m=Octave; ci=true, overlapping=true, noise=:auto,
+         confidence=DEFAULT_CONFIDENCE, dead_time=0) -> StabilityResult
+
+Overlapping (or non-overlapped) Allan deviation `σ_y(τ)` (skips `NaN` gaps when `overlapping=true`).
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `overlapping=true`: use overlapping stride (`false` uses non-overlapped stride, gap-free only).
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
+- `dead_time=0`: dead time in s between `FrequencyData` readings (requires gap-free data and explicit `noise=`).
+"""
 function adev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, overlapping::Bool=true,
               noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE, dead_time::Real=0)
     dead_time == 0 || throw(ArgumentError("adev: dead_time applies to frequency data; phase samples have no dead time"))
@@ -130,16 +130,6 @@ function adev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, overlapping
     return _adev_gapfree(data, m_values; ci=ci, overlapping=overlapping, noise=noise, confidence=confidence)
 end
 
-"""
-    mdev(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
-
-Modified Allan deviation `Mod σ_y(τ)` ([Allan and Barnes (1981)](@cite allan-1981-modified));
-separates WPM and FPM and skips `NaN` gaps.
-
-- `ci=true`: compute EDF and χ² confidence bounds.
-- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
-- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
-"""
 function _mdev_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
                        confidence::Float64=DEFAULT_CONFIDENCE, pre_noises::Union{Vector{Symbol},Nothing}=nothing)
     _check_m(:mdev, m_values)
@@ -156,11 +146,30 @@ function _mdev_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, no
     return _result(data, confidence, :mdev, taus, devs, noises, _zip_ci(lower, upper), edfs, neff)
 end
 
+"""
+    mdev(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Modified Allan deviation `Mod σ_y(τ)` ([Allan and Barnes (1981)](@cite allan-1981-modified));
+separates WPM and FPM and skips `NaN` gaps.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
+"""
 function mdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
               confidence::Float64=DEFAULT_CONFIDENCE)
     _has_gaps(data) && return _gap_result(:mdev, _gap_record(data), m_values;
                                           ci=ci, noise=noise, confidence=confidence)
     return _mdev_gapfree(data, m_values; ci=ci, noise=noise, confidence=confidence)
+end
+
+function _tdev_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
+                       confidence::Float64=DEFAULT_CONFIDENCE, pre_noises::Union{Vector{Symbol},Nothing}=nothing)
+    res = _mdev_gapfree(data, m_values; ci=ci, noise=noise, confidence=confidence, pre_noises=pre_noises)
+    factor = res.tau ./ sqrt(3.0)
+    ci || return _result(data, confidence, :tdev, res.tau, res.dev .* factor, Symbol[], _CIBound[], Float64[], res.neff)
+    return _result(data, confidence, :tdev, res.tau, res.dev .* factor, res.noise_type,
+                   _scale_ci(res.ci, factor), res.edf, res.neff)
 end
 
 """
@@ -172,15 +181,6 @@ Time deviation `σ_x(τ) = (τ / √3) * Mod σ_y(τ)` in s (skips `NaN` gaps).
 - `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
 - `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
-function _tdev_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
-                       confidence::Float64=DEFAULT_CONFIDENCE, pre_noises::Union{Vector{Symbol},Nothing}=nothing)
-    res = _mdev_gapfree(data, m_values; ci=ci, noise=noise, confidence=confidence, pre_noises=pre_noises)
-    factor = res.tau ./ sqrt(3.0)
-    ci || return _result(data, confidence, :tdev, res.tau, res.dev .* factor, Symbol[], _CIBound[], Float64[], res.neff)
-    return _result(data, confidence, :tdev, res.tau, res.dev .* factor, res.noise_type,
-                   _scale_ci(res.ci, factor), res.edf, res.neff)
-end
-
 function tdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
               confidence::Float64=DEFAULT_CONFIDENCE)
     _has_gaps(data) && return _gap_result(:tdev, _gap_record(data), m_values;
@@ -188,19 +188,6 @@ function tdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_Noi
     return _tdev_gapfree(data, m_values; ci=ci, noise=noise, confidence=confidence)
 end
 
-"""
-    hdev(data, m=Octave; ci=true, remove_drift=true, overlapping=true,
-         noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
-
-Overlapping (or non-overlapped) Hadamard deviation `Hσ_y(τ)`; rejects linear frequency drift
-and converges down to RRFM (`α = -4`). Skips `NaN` gaps when `overlapping=true`.
-
-- `ci=true`: compute EDF and χ² confidence bounds.
-- `remove_drift=true`: remove quadratic phase drift before noise identification (`false` matches Stable32).
-- `overlapping=true`: use overlapping stride (`false` requires gap-free data).
-- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
-- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
-"""
 function _hdev_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_drift::Bool=true,
                        overlapping::Bool=true, noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE,
                        pre_noises::Union{Vector{Symbol},Nothing}=nothing)
@@ -220,6 +207,19 @@ function _hdev_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, re
     return _result(data, confidence, :hdev, taus, devs, noises, _zip_ci(lower, upper), edfs, neff)
 end
 
+"""
+    hdev(data, m=Octave; ci=true, remove_drift=true, overlapping=true,
+         noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Overlapping (or non-overlapped) Hadamard deviation `Hσ_y(τ)`; rejects linear frequency drift
+and converges down to RRFM (`α = -4`). Skips `NaN` gaps when `overlapping=true`.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `remove_drift=true`: remove quadratic phase drift before noise identification (`false` matches Stable32).
+- `overlapping=true`: use overlapping stride (`false` requires gap-free data).
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
+"""
 function hdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_drift::Bool=true,
               overlapping::Bool=true, noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
     _has_gaps(data) && return _gap_result(:hdev, _gap_record(data), m_values;
@@ -229,17 +229,6 @@ function hdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_drif
                          noise=noise, confidence=confidence)
 end
 
-"""
-    mhdev(data, m=Octave; ci=true, remove_drift=true, noise=:auto,
-          confidence=DEFAULT_CONFIDENCE) -> StabilityResult
-
-Modified Hadamard deviation `Mod σ_H(τ)` (drift-insensitive, separates WPM/FPM; skips `NaN` gaps).
-
-- `ci=true`: compute EDF and χ² confidence bounds.
-- `remove_drift=true`: remove quadratic phase drift before noise identification.
-- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
-- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
-"""
 function _mhdev_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_drift::Bool=true,
                         noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE,
                         pre_noises::Union{Vector{Symbol},Nothing}=nothing)
@@ -258,11 +247,34 @@ function _mhdev_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, r
     return _result(data, confidence, :mhdev, taus, devs, noises, _zip_ci(lower, upper), edfs, neff)
 end
 
+"""
+    mhdev(data, m=Octave; ci=true, remove_drift=true, noise=:auto,
+          confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Modified Hadamard deviation `Mod σ_H(τ)` (drift-insensitive, separates WPM/FPM; skips `NaN` gaps).
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `remove_drift=true`: remove quadratic phase drift before noise identification.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
+"""
 function mhdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_drift::Bool=true,
                noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
     _has_gaps(data) && return _gap_result(:mhdev, _gap_record(data), m_values;
                                           ci=ci, remove_drift=remove_drift, noise=noise, confidence=confidence)
     return _mhdev_gapfree(data, m_values; ci=ci, remove_drift=remove_drift, noise=noise, confidence=confidence)
+end
+
+function _htdev_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_drift::Bool=true,
+                        noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE,
+                        pre_noises::Union{Vector{Symbol},Nothing}=nothing)
+    res = _mhdev_gapfree(data, m_values; ci=ci, remove_drift=remove_drift,
+                         noise=noise, confidence=confidence, pre_noises=pre_noises)
+    factor = res.tau ./ sqrt(10.0 / 3.0)
+    ci || return _result(data, confidence, :htdev, res.tau, res.dev .* factor,
+                         Symbol[], _CIBound[], Float64[], res.neff)
+    return _result(data, confidence, :htdev, res.tau, res.dev .* factor, res.noise_type,
+                   _scale_ci(res.ci, factor), res.edf, res.neff)
 end
 
 """
@@ -276,18 +288,6 @@ Hadamard time deviation `σ_{x,H}(τ) = (τ / √(10/3)) * Mod σ_H(τ)` in s (d
 - `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
 - `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
-function _htdev_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_drift::Bool=true,
-                        noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE,
-                        pre_noises::Union{Vector{Symbol},Nothing}=nothing)
-    res = _mhdev_gapfree(data, m_values; ci=ci, remove_drift=remove_drift,
-                         noise=noise, confidence=confidence, pre_noises=pre_noises)
-    factor = res.tau ./ sqrt(10.0 / 3.0)
-    ci || return _result(data, confidence, :htdev, res.tau, res.dev .* factor,
-                         Symbol[], _CIBound[], Float64[], res.neff)
-    return _result(data, confidence, :htdev, res.tau, res.dev .* factor, res.noise_type,
-                   _scale_ci(res.ci, factor), res.edf, res.neff)
-end
-
 function htdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_drift::Bool=true,
                noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
     _has_gaps(data) && return _gap_result(:htdev, _gap_record(data), m_values;
@@ -295,17 +295,6 @@ function htdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, remove_dri
     return _htdev_gapfree(data, m_values; ci=ci, remove_drift=remove_drift, noise=noise, confidence=confidence)
 end
 
-"""
-    totdev(data, m=Octave; ci=true, correct_bias=true, noise=:auto,
-           confidence=DEFAULT_CONFIDENCE) -> StabilityResult
-
-Total deviation (TOTDEV) on gap-free data.
-
-- `ci=true`: compute EDF and χ² confidence bounds.
-- `correct_bias=true`: divide by `sqrt(B)` (`true`, `false`, `:published`, or `:stable32`).
-- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
-- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
-"""
 function _totdev_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{Int}; ci::Bool=true,
                          correct_bias::Union{Bool,Symbol}=true, noise::_NoiseChoice=:auto,
                          confidence::Float64=DEFAULT_CONFIDENCE, pre_noises::Union{Vector{Symbol},Nothing}=nothing)
@@ -326,24 +315,23 @@ function _totdev_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{I
     return _result(data, confidence, :totdev, taus, devs, noises, _zip_ci(lower, upper), edfs, neff)
 end
 
+"""
+    totdev(data, m=Octave; ci=true, correct_bias=true, noise=:auto,
+           confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Total deviation (TOTDEV) on gap-free data.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `correct_bias=true`: divide by `sqrt(B)` (`true`, `false`, `:published`, or `:stable32`).
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
+"""
 function totdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                 noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
     x = _gapfree(:totdev, data, m_values)
     return _totdev_gapfree(data, x, m_values; ci=ci, correct_bias=correct_bias, noise=noise, confidence=confidence)
 end
 
-"""
-    mtotdev(data, m=Octave; ci=true, correct_bias=true, noise=:auto,
-            confidence=DEFAULT_CONFIDENCE) -> StabilityResult
-
-Modified total deviation (MTOTDEV) on gap-free data
-([Howe and Vernotte (1999), Eqs. (5) and (7)](@cite howe-1999-modtotvar)).
-
-- `ci=true`: compute EDF and χ² confidence bounds.
-- `correct_bias=true`: divide by `sqrt(B)` (`true`, `false`, `:published`; `:stable32` applies no correction).
-- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
-- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
-"""
 function _mtotdev_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{Int}; ci::Bool=true,
                           correct_bias::Union{Bool,Symbol}=true, noise::_NoiseChoice=:auto,
                           confidence::Float64=DEFAULT_CONFIDENCE, pre_noises::Union{Vector{Symbol},Nothing}=nothing)
@@ -364,24 +352,24 @@ function _mtotdev_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{
     return _result(data, confidence, :mtotdev, taus, devs, noises, _zip_ci(lower, upper), edfs, neff)
 end
 
+"""
+    mtotdev(data, m=Octave; ci=true, correct_bias=true, noise=:auto,
+            confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Modified total deviation (MTOTDEV) on gap-free data
+([Howe and Vernotte (1999), Eqs. (5) and (7)](@cite howe-1999-modtotvar)).
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `correct_bias=true`: divide by `sqrt(B)` (`true`, `false`, `:published`; `:stable32` applies no correction).
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
+"""
 function mtotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                  noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
     x = _gapfree(:mtotdev, data, m_values)
     return _mtotdev_gapfree(data, x, m_values; ci=ci, correct_bias=correct_bias, noise=noise, confidence=confidence)
 end
 
-"""
-    htotdev(data, m=Octave; ci=true, correct_bias=true, remove_drift=true,
-            noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
-
-Hadamard total deviation (HTOTDEV) on gap-free data (drift-insensitive).
-
-- `ci=true`: compute EDF and χ² confidence bounds.
-- `correct_bias=true`: divide by `sqrt(B)` (`true`, `false`, `:published`, or `:stable32`).
-- `remove_drift=true`: remove quadratic phase drift before noise identification.
-- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
-- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
-"""
 function _htotdev_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{Int}; ci::Bool=true,
                           correct_bias::Union{Bool,Symbol}=true, remove_drift::Bool=true,
                           noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE,
@@ -403,11 +391,35 @@ function _htotdev_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{
     return _result(data, confidence, :htotdev, taus, devs, noises, _zip_ci(lower, upper), edfs, neff)
 end
 
+"""
+    htotdev(data, m=Octave; ci=true, correct_bias=true, remove_drift=true,
+            noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Hadamard total deviation (HTOTDEV) on gap-free data (drift-insensitive).
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `correct_bias=true`: divide by `sqrt(B)` (`true`, `false`, `:published`, or `:stable32`).
+- `remove_drift=true`: remove quadratic phase drift before noise identification.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
+"""
 function htotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                  remove_drift::Bool=true, noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
     x = _gapfree(:htotdev, data, m_values)
     return _htotdev_gapfree(data, x, m_values; ci=ci, correct_bias=correct_bias,
                             remove_drift=remove_drift, noise=noise, confidence=confidence)
+end
+
+function _ttotdev_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{Int}; ci::Bool=true,
+                          correct_bias::Union{Bool,Symbol}=true, noise::_NoiseChoice=:auto,
+                          confidence::Float64=DEFAULT_CONFIDENCE, pre_noises::Union{Vector{Symbol},Nothing}=nothing)
+    res = _mtotdev_gapfree(data, x, m_values; ci=ci, correct_bias=correct_bias,
+                           noise=noise, confidence=confidence, pre_noises=pre_noises)
+    factor = res.tau ./ sqrt(3.0)
+    ci || return _result(data, confidence, :ttotdev, res.tau, res.dev .* factor,
+                         res.noise_type, _CIBound[], Float64[], res.neff)
+    return _result(data, confidence, :ttotdev, res.tau, res.dev .* factor, res.noise_type,
+                   _scale_ci(res.ci, factor), res.edf, res.neff)
 end
 
 """
@@ -421,36 +433,12 @@ Time total deviation `σ_{x,total}(τ) = (τ / √3) * MTOTDEV(τ)` in s on gap-
 - `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
 - `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """
-function _ttotdev_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{Int}; ci::Bool=true,
-                          correct_bias::Union{Bool,Symbol}=true, noise::_NoiseChoice=:auto,
-                          confidence::Float64=DEFAULT_CONFIDENCE, pre_noises::Union{Vector{Symbol},Nothing}=nothing)
-    res = _mtotdev_gapfree(data, x, m_values; ci=ci, correct_bias=correct_bias,
-                           noise=noise, confidence=confidence, pre_noises=pre_noises)
-    factor = res.tau ./ sqrt(3.0)
-    ci || return _result(data, confidence, :ttotdev, res.tau, res.dev .* factor,
-                         res.noise_type, _CIBound[], Float64[], res.neff)
-    return _result(data, confidence, :ttotdev, res.tau, res.dev .* factor, res.noise_type,
-                   _scale_ci(res.ci, factor), res.edf, res.neff)
-end
-
 function ttotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                  noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
     x = _gapfree(:ttotdev, data, m_values)
     return _ttotdev_gapfree(data, x, m_values; ci=ci, correct_bias=correct_bias, noise=noise, confidence=confidence)
 end
 
-"""
-    mhtotdev(data, m=Octave; ci=true, correct_bias=true, remove_drift=true,
-             noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
-
-Modified Hadamard total deviation (MHTOTDEV) on gap-free data (drift-insensitive).
-
-- `ci=true`: compute EDF and χ² confidence bounds.
-- `correct_bias=true`: divide by `sqrt(B)` (`true` uses the exact table; also `false`, `:published`, `:stable32`).
-- `remove_drift=true`: remove quadratic phase drift before computing and identifying noise.
-- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
-- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
-"""
 function _mhtotdev_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{Int}; ci::Bool=true,
                            correct_bias::Union{Bool,Symbol}=true, remove_drift::Bool=true,
                            noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE,
@@ -473,11 +461,31 @@ function _mhtotdev_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector
     return _result(data, confidence, :mhtotdev, taus, devs, noises, _zip_ci(lower, upper), edfs, neff)
 end
 
+"""
+    mhtotdev(data, m=Octave; ci=true, correct_bias=true, remove_drift=true,
+             noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Modified Hadamard total deviation (MHTOTDEV) on gap-free data (drift-insensitive).
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `correct_bias=true`: divide by `sqrt(B)` (`true` uses the exact table; also `false`, `:published`, `:stable32`).
+- `remove_drift=true`: remove quadratic phase drift before computing and identifying noise.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RRFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
+"""
 function mhtotdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                   remove_drift::Bool=true, noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
     x = _gapfree(:mhtotdev, data, m_values)
     return _mhtotdev_gapfree(data, x, m_values; ci=ci, correct_bias=correct_bias,
                              remove_drift=remove_drift, noise=noise, confidence=confidence)
+end
+
+function _mtie_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true,
+                       confidence::Float64=DEFAULT_CONFIDENCE)
+    _check_m(:mtie, m_values)
+    devs = _mtie_core(_f64(data.x), m_values, data.tau0)
+    return _result(data, confidence, :mtie, m_values .* data.tau0, devs, Symbol[], _CIBound[], Float64[],
+                   _neff_counts(:mtie, length(data.x), m_values))
 end
 
 """
@@ -487,17 +495,17 @@ Maximum time interval error `MTIE(m*τ₀)` in s: peak-to-peak phase excursion i
 
 - `ci=true`, `confidence=DEFAULT_CONFIDENCE`: accepted for interface uniformity and ignored (MTIE has no CI).
 """
-function _mtie_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true,
-                       confidence::Float64=DEFAULT_CONFIDENCE)
-    _check_m(:mtie, m_values)
-    devs = _mtie_core(_f64(data.x), m_values, data.tau0)
-    return _result(data, confidence, :mtie, m_values .* data.tau0, devs, Symbol[], _CIBound[], Float64[],
-                   _neff_counts(:mtie, length(data.x), m_values))
-end
-
 function mtie(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, confidence::Float64=DEFAULT_CONFIDENCE)
     _has_gaps(data) && return _gap_result(:mtie, _gap_record(data), m_values; ci=ci, confidence=confidence)
     return _mtie_gapfree(data, m_values; ci=ci, confidence=confidence)
+end
+
+function _tierms_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true,
+                         confidence::Float64=DEFAULT_CONFIDENCE)
+    _check_m(:tierms, m_values)
+    devs = _tierms_core(_f64(data.x), m_values, data.tau0)
+    return _result(data, confidence, :tierms, m_values .* data.tau0, devs, Symbol[], _CIBound[], Float64[],
+                   _neff_counts(:tierms, length(data.x), m_values))
 end
 
 """
@@ -507,29 +515,11 @@ RMS time interval error `TIE_rms(m*τ₀) = rms(x[i+m] - x[i])` in s (skips `NaN
 
 - `ci=true`, `confidence=DEFAULT_CONFIDENCE`: accepted for interface uniformity and ignored (TIE_rms has no CI).
 """
-function _tierms_gapfree(data::PhaseData, m_values::Vector{Int}; ci::Bool=true,
-                         confidence::Float64=DEFAULT_CONFIDENCE)
-    _check_m(:tierms, m_values)
-    devs = _tierms_core(_f64(data.x), m_values, data.tau0)
-    return _result(data, confidence, :tierms, m_values .* data.tau0, devs, Symbol[], _CIBound[], Float64[],
-                   _neff_counts(:tierms, length(data.x), m_values))
-end
-
 function tierms(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, confidence::Float64=DEFAULT_CONFIDENCE)
     _has_gaps(data) && return _gap_result(:tierms, _gap_record(data), m_values; ci=ci, confidence=confidence)
     return _tierms_gapfree(data, m_values; ci=ci, confidence=confidence)
 end
 
-"""
-    pdev(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
-
-Parabolic deviation (PDEV), the Ω-counter variance
-([Vernotte et al. (2016), Eq. (15)](@cite vernotte-2016-pvar)); equals ADEV at `m = 1`, requires gap-free data.
-
-- `ci=true`: compute EDF and χ² confidence bounds.
-- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
-- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
-"""
 function _pdev_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{Int}; ci::Bool=true,
                        noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE,
                        pre_noises::Union{Vector{Symbol},Nothing}=nothing)
@@ -545,23 +535,22 @@ function _pdev_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{Int
     return _result(data, confidence, :pdev, taus, devs, noises, _zip_ci(lower, upper), edfs, neff)
 end
 
+"""
+    pdev(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Parabolic deviation (PDEV), the Ω-counter variance
+([Vernotte et al. (2016), Eq. (15)](@cite vernotte-2016-pvar)); equals ADEV at `m = 1`, requires gap-free data.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
+"""
 function pdev(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
               confidence::Float64=DEFAULT_CONFIDENCE)
     x = _gapfree(:pdev, data, m_values)
     return _pdev_gapfree(data, x, m_values; ci=ci, noise=noise, confidence=confidence)
 end
 
-"""
-    theo1(data, m=Octave; ci=true, correct_bias=true, noise=:auto,
-          confidence=DEFAULT_CONFIDENCE) -> StabilityResult
-
-Thêo1 / ThêoBR deviation at even `m ∈ [2, N-1]` (effective `τ = 0.75 * m * τ₀`) on gap-free data.
-
-- `ci=true`: compute EDF and χ² confidence bounds.
-- `correct_bias=true`: `true` (SP1065 ThêoBR), `:published` (Howe T/10), `:stable32`, or `false` (raw Thêo1).
-- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
-- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
-"""
 function _theo1_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{Int}; ci::Bool=true,
                         correct_bias::Union{Bool,Symbol}=true, noise::_NoiseChoice=:auto,
                         confidence::Float64=DEFAULT_CONFIDENCE, pre_noises::Union{Vector{Symbol},Nothing}=nothing,
@@ -598,21 +587,23 @@ function _theo1_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{In
     return _result(data, confidence, :theo1, taus, devs, noises, _zip_ci(lower, upper), edfs, neff)
 end
 
+"""
+    theo1(data, m=Octave; ci=true, correct_bias=true, noise=:auto,
+          confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+Thêo1 / ThêoBR deviation at even `m ∈ [2, N-1]` (effective `τ = 0.75 * m * τ₀`) on gap-free data.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `correct_bias=true`: `true` (SP1065 ThêoBR), `:published` (Howe T/10), `:stable32`, or `false` (raw Thêo1).
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
+"""
 function theo1(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, correct_bias::Union{Bool,Symbol}=true,
                noise::_NoiseChoice=:auto, confidence::Float64=DEFAULT_CONFIDENCE)
     x = _gapfree(:theo1, data, m_values)
     return _theo1_gapfree(data, x, m_values; ci=ci, correct_bias=correct_bias, noise=noise, confidence=confidence)
 end
 
-"""
-    theoh(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
-
-ThêoH hybrid deviation on gap-free data: ADEV for `m*τ₀ <= 0.2*T`, ThêoBR above.
-
-- `ci=true`: compute EDF and χ² confidence bounds.
-- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
-- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
-"""
 function _theoh_split(m_values::Vector{Int}, N::Int)
     adev_idx, theo_idx = Int[], Int[]
     for (j, m) in enumerate(m_values)
@@ -688,6 +679,15 @@ function _theoh_gapfree(data::PhaseData, x::Vector{Float64}, m_values::Vector{In
     return _result(data, confidence, :theoh, taus, devs, noises, _zip_ci(lower, upper), edfs, neff)
 end
 
+"""
+    theoh(data, m=Octave; ci=true, noise=:auto, confidence=DEFAULT_CONFIDENCE) -> StabilityResult
+
+ThêoH hybrid deviation on gap-free data: ADEV for `m*τ₀ <= 0.2*T`, ThêoBR above.
+
+- `ci=true`: compute EDF and χ² confidence bounds.
+- `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
+- `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
+"""
 function theoh(data::PhaseData, m_values::Vector{Int}; ci::Bool=true, noise::_NoiseChoice=:auto,
                confidence::Float64=DEFAULT_CONFIDENCE)
     x = _gapfree(:theoh, data, m_values)

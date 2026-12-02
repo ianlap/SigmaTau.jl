@@ -282,15 +282,6 @@ function _powerlaw_fit_psd(f::Vector{Float64}, S::Vector{Float64}, quantity::Sym
     return PowerLawFit(alpha_vec, h, quantity, tau0, fk, v, K * h)
 end
 
-"""
-    powerlaw_sigma(h, tau; deviation=:adev, tau0=_powerlaw_tau0(h)) -> Vector{Float64}
-
-Exact sampled-record deviation `σ(τ)` of power-law model `h` (`PowerLawFit`, `NoiseFit`,
-`ClockModel`, or `Dict`) at `tau` in s (integer multiples of `tau0`).
-
-- `deviation=:adev`: stability measure (`:adev`, `:mdev`, `:hdev`, or `:mhdev`).
-- `tau0`: sample interval in s (inferred from `h` when available).
-"""
 function _powerlaw_sigma_setup(h, deviation::Symbol, tau0::Real)
     deviation in POWERLAW_DEVIATIONS || throw(ArgumentError(
         "powerlaw_sigma: deviation must be one of $(join(POWERLAW_DEVIATIONS, ", ")), got :$deviation"))
@@ -312,6 +303,15 @@ function _powerlaw_sigma_at(hd::Dict{Int,Float64}, deviation::Symbol, t::Real, t
     return sqrt(s)
 end
 
+"""
+    powerlaw_sigma(h, tau; deviation=:adev, tau0=_powerlaw_tau0(h)) -> Vector{Float64}
+
+Exact sampled-record deviation `σ(τ)` of power-law model `h` (`PowerLawFit`, `NoiseFit`,
+`ClockModel`, or `Dict`) at `tau` in s (integer multiples of `tau0`).
+
+- `deviation=:adev`: stability measure (`:adev`, `:mdev`, `:hdev`, or `:mhdev`).
+- `tau0`: sample interval in s (inferred from `h` when available).
+"""
 function powerlaw_sigma(h, tau::AbstractVector{<:Real}; deviation::Symbol=:adev, tau0::Real=_powerlaw_tau0(h))
     hd, t0 = _powerlaw_sigma_setup(h, deviation, tau0)
     return Float64[_powerlaw_sigma_at(hd, deviation, t, t0) for t in tau]

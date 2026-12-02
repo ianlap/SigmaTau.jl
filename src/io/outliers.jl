@@ -51,14 +51,6 @@ function find_outliers(data::PhaseData; nsigma::Real=5)
     return _mad_outliers(diff(data.x), nsigma) .+ 1
 end
 
-"""
-    remove_outliers(data; nsigma=5) -> typeof(data)
-
-Copy of `data` with MAD outliers replaced via [`fillgaps`](@ref); original `NaN` gaps are preserved.
-`PhaseData` is cleaned in frequency space and re-integrated to remove phase steps cleanly.
-
-- `nsigma=5`: MAD threshold multiplier (`> 0`).
-"""
 function _remove_outliers_at(data::FrequencyData, idx::Vector{Int})
     isempty(idx) && return data
     y = Vector{Float64}(data.y)
@@ -68,6 +60,14 @@ function _remove_outliers_at(data::FrequencyData, idx::Vector{Int})
     return out
 end
 
+"""
+    remove_outliers(data; nsigma=5) -> typeof(data)
+
+Copy of `data` with MAD outliers replaced via [`fillgaps`](@ref); original `NaN` gaps are preserved.
+`PhaseData` is cleaned in frequency space and re-integrated to remove phase steps cleanly.
+
+- `nsigma=5`: MAD threshold multiplier (`> 0`).
+"""
 function remove_outliers(data::PhaseData; nsigma::Real=5)
     idx = find_outliers(data; nsigma=nsigma)
     isempty(idx) && return data
