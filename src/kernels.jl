@@ -193,26 +193,31 @@ function _prefix_dd(v::Vector{Float64}) # TwoSum double-double prefix sums
 end
 
 """
-Fill `Vb[1:L+1]` with the cumsum of window `o+1:o+L` after removing linear trend `c * (k - mid)` and mean.
+Fill `Vb[1:L+1]` and reversed `Vr[1:L+1]` with detrended cumsum of `o+1:o+L` (removing `c * (k - mid)` and mean).
 """
-@inline function _fill_window_cumsum!(Vb::Vector{Float64}, hi::Vector{Float64}, lo::Vector{Float64},
+@inline function _fill_window_cumsum!(Vb::Vector{Float64}, Vr::Vector{Float64},
+                                      hi::Vector{Float64}, lo::Vector{Float64},
                                       o::Int, L::Int, c::Float64, mid::Float64)
     h0, l0, Lf = hi[o + 1], lo[o + 1], Float64(L)
     mu = (((hi[o + 1 + L] - h0) + (lo[o + 1 + L] - l0)) - c * (0.5 * Lf * (Lf - 1.0) - mid * Lf)) / Lf
     @inbounds @simd for k in 0:L
         kf = Float64(k)
-        Vb[k + 1] = ((hi[o + 1 + k] - h0) + (lo[o + 1 + k] - l0)) - (c * (0.5 * kf * (kf - 1.0) - mid * kf) + mu * kf)
+        val = ((hi[o + 1 + k] - h0) + (lo[o + 1 + k] - l0)) - (c * (0.5 * kf * (kf - 1.0) - mid * kf) + mu * kf)
+        Vb[k + 1] = val
+        Vr[L - k + 1] = val
     end
     return Vb
 end
 
-@inline function _fill_window_cumsum!(Vb::Vector{Float64}, xs::Vector{Float64},
+@inline function _fill_window_cumsum!(Vb::Vector{Float64}, Vr::Vector{Float64}, xs::Vector{Float64},
                                       o::Int, L::Int, c::Float64, mid::Float64)
     x0, Lf = xs[o + 1], Float64(L)
     mu = ((xs[o + 1 + L] - x0) - c * (0.5 * Lf * (Lf - 1.0) - mid * Lf)) / Lf
     @inbounds @simd for k in 0:L
         kf = Float64(k)
-        Vb[k + 1] = (xs[o + 1 + k] - x0) - (c * (0.5 * kf * (kf - 1.0) - mid * kf) + mu * kf)
+        val = (xs[o + 1 + k] - x0) - (c * (0.5 * kf * (kf - 1.0) - mid * kf) + mu * kf)
+        Vb[k + 1] = val
+        Vr[L - k + 1] = val
     end
     return Vb
 end
@@ -266,6 +271,49 @@ function _append_mirrored_runs!(plan::Vector{_BoxRun{K}}, w::NTuple{K,Float64},
     _append_box_runs!(plan, w, L, m, ja, ja + h - 1, 2.0)
     isodd(n) && _append_box_runs!(plan, w, L, m, ja + h, ja + h, 1.0)
     return plan
+end
+
+function _eval_box_plan(plan::Vector{_BoxRun{4}}, Vb::Vector{Float64}, Vr::Vector{Float64}, L::Int)
+    VL = @inbounds Vb[L + 1]
+    total = 0.0
+    @inbounds for seg in plan
+        cst = seg.vl_coeff * VL
+        a1 = seg.use_vr[1] ? Vr : Vb
+        a2 = seg.use_vr[2] ? Vr : Vb
+        a3 = seg.use_vr[3] ? Vr : Vb
+        a4 = seg.use_vr[4] ? Vr : Vb
+        c1, c2, c3, c4 = seg.c
+        o1, o2, o3, o4 = seg.off
+        s = 0.0
+        @simd for j in seg.ja:seg.jb
+            d = cst + c1 * a1[j + o1] + c2 * a2[j + o2] + c3 * a3[j + o3] + c4 * a4[j + o4]
+            s += d * d
+        end
+        total += seg.scale * s
+    end
+    return total
+end
+
+function _eval_box_plan(plan::Vector{_BoxRun{5}}, Vb::Vector{Float64}, Vr::Vector{Float64}, L::Int)
+    VL = @inbounds Vb[L + 1]
+    total = 0.0
+    @inbounds for seg in plan
+        cst = seg.vl_coeff * VL
+        a1 = seg.use_vr[1] ? Vr : Vb
+        a2 = seg.use_vr[2] ? Vr : Vb
+        a3 = seg.use_vr[3] ? Vr : Vb
+        a4 = seg.use_vr[4] ? Vr : Vb
+        a5 = seg.use_vr[5] ? Vr : Vb
+        c1, c2, c3, c4, c5 = seg.c
+        o1, o2, o3, o4, o5 = seg.off
+        s = 0.0
+        @simd for j in seg.ja:seg.jb
+            d = cst + c1 * a1[j + o1] + c2 * a2[j + o2] + c3 * a3[j + o3] + c4 * a4[j + o4] + c5 * a5[j + o5]
+            s += d * d
+        end
+        total += seg.scale * s
+    end
+    return total
 end
 
 function _eval_box_plan(plan::Vector{_BoxRun{K}}, Vb::Vector{Float64}, Vr::Vector{Float64}, L::Int) where {K}
@@ -349,13 +397,6 @@ function _sumsq_boxes_mirrored(w::NTuple{K,Float64}, Vb::Vector{Float64}, Vr::Ve
     return s
 end
 
-@inline function _reverse_into!(Vr::Vector{Float64}, Vb::Vector{Float64}, L::Int)
-    @inbounds @simd for t in 0:L
-        Vr[t + 1] = Vb[L - t + 1]
-    end
-    return Vr
-end
-
 function _sum_over_windows(window_sum::F, nwin::Int, Lmax::Int) where {F}
     nwin <= 0 && return 0.0
     nchunks = max(1, min(Threads.nthreads(), nwin))
@@ -403,12 +444,12 @@ function _mtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
                     s2 = (hi[o + 1 + L] - hi[o + 1 + L - kh]) + (lo[o + 1 + L] - lo[o + 1 + L - kh])
                     (s2 - s1) * inv_span
                 end
-                _fill_window_cumsum!(Vb, hi, lo, o, L, c, 0.0)
-                _reverse_into!(Vr, Vb, L)
-                acc += _eval_box_plan(plan, Vb, Vr, L) / (Float64(m)^2 * 6.0 * m)
+                _fill_window_cumsum!(Vb, Vr, hi, lo, o, L, c, 0.0)
+                acc += _eval_box_plan(plan, Vb, Vr, L)
             end
             acc
         end
+        outer /= (Float64(m)^2 * 6.0 * m)
         devs[k] = sqrt(outer / (2.0 * Float64(m)^2 * tau0^2 * nsubs))
     end
     return devs
@@ -457,12 +498,12 @@ function _htotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64)
                 i = n - 1
                 m1 = @inbounds (xs[i + 1 + hi_half] - xs[i + 1]) / hi_half
                 m2 = @inbounds (xs[i + 1 + L] - xs[i + lo_start]) / nlo
-                _fill_window_cumsum!(Vb, xs, i, L, (m2 - m1) / denom, mid)
-                _reverse_into!(Vr, Vb, L)
-                acc += _eval_box_plan(plan, Vb, Vr, L) / (Float64(m)^2 * 6.0 * m)
+                _fill_window_cumsum!(Vb, Vr, xs, i, L, (m2 - m1) / denom, mid)
+                acc += _eval_box_plan(plan, Vb, Vr, L)
             end
             acc
         end
+        total /= (Float64(m)^2 * 6.0 * m)
         devs[k] = sqrt(total / (6.0 * n_iter))
     end
     return devs
@@ -483,9 +524,10 @@ function _quad_basis(L::Int)
 end
 
 """
-Fill `Vb[1:L+1]` with the cumsum of window `o+1:o+L` after removing its orthogonal quadratic LSQ fit.
+Fill `Vb[1:L+1]` and reversed `Vr[1:L+1]` with the cumsum of window `o+1:o+L` after removing its quadratic LSQ fit.
 """
-@inline function _fill_window_cumsum_quad!(Vb::Vector{Float64}, hi::Vector{Float64}, lo::Vector{Float64},
+@inline function _fill_window_cumsum_quad!(Vb::Vector{Float64}, Vr::Vector{Float64},
+                                           hi::Vector{Float64}, lo::Vector{Float64},
                                            r::Vector{Float64}, o::Int, L::Int,
                                            p1::Vector{Float64}, p2::Vector{Float64},
                                            P1::Vector{Float64}, P2::Vector{Float64},
@@ -499,7 +541,9 @@ Fill `Vb[1:L+1]` with the cumsum of window `o+1:o+L` after removing its orthogon
     h0, l0 = hi[o + 1], lo[o + 1]
     a0, a1, a2 = ((hi[o + 1 + L] - h0) + (lo[o + 1 + L] - l0)) / L, s1 / s11, s2 / s22
     @inbounds @simd for k in 0:L
-        Vb[k + 1] = ((hi[o + 1 + k] - h0) + (lo[o + 1 + k] - l0)) - (a0 * Float64(k) + a1 * P1[k + 1] + a2 * P2[k + 1])
+        val = ((hi[o + 1 + k] - h0) + (lo[o + 1 + k] - l0)) - (a0 * Float64(k) + a1 * P1[k + 1] + a2 * P2[k + 1])
+        Vb[k + 1] = val
+        Vr[L - k + 1] = val
     end
     return Vb
 end
@@ -529,12 +573,12 @@ function _mhtotdev_core(x::Vector{Float64}, m_values::Vector{Int}, tau0::Float64
         total = _sum_over_windows(nsubs, L) do n_lo, n_hi, Vb, Vr
             acc = 0.0
             for n in n_lo:n_hi
-                _fill_window_cumsum_quad!(Vb, hi, lo, r, n - 1, L, p1, p2, P1, P2, s11, s22)
-                _reverse_into!(Vr, Vb, L)
-                acc += _eval_box_plan(plan, Vb, Vr, L) / (n_avg * 6.0 * Float64(m)^2)
+                _fill_window_cumsum_quad!(Vb, Vr, hi, lo, r, n - 1, L, p1, p2, P1, P2, s11, s22)
+                acc += _eval_box_plan(plan, Vb, Vr, L)
             end
             acc
         end
+        total /= (n_avg * 6.0 * Float64(m)^2)
         devs[k] = sqrt(total / (nsubs * Float64(m)^2 * tau0^2))
     end
     return devs

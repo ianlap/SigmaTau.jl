@@ -1,5 +1,7 @@
 # Ensemble timescale algorithms: EWFA, NIST AT1/AT2 (with step detection), Greenhall, Jones-Tryon, and Stein KAS-2.
 
+using LinearAlgebra: lu!, rdiv!
+
 """
 Output of [`timescale`](@ref): each clock's phase `x` in s, frequency `y`, `weights`,
 prediction `error` in s, and estimated phase `xhat` in s.
@@ -445,6 +447,145 @@ function _iem_weights(Pxx::Matrix{Float64}, quiet::AbstractVector{Bool}, split::
     return a
 end
 
+function _rdiv_cov!(K::AbstractMatrix{Float64}, PHt::AbstractMatrix{Float64},
+                    D::AbstractMatrix{Float64}, deq::AbstractVector{Float64})
+    M, m = size(K)
+    @inbounds for j in 1:m
+        deq[j] = sqrt(max(D[j, j], floatmin()))
+    end
+    @inbounds for j in 1:m
+        dj = deq[j]
+        for row in 1:M
+            K[row, j] = PHt[row, j] / dj
+        end
+        for i in 1:m
+            D[i, j] /= deq[i] * dj
+        end
+    end
+    if m == 1
+        d11 = @inbounds D[1, 1]
+        (d11 == 0.0 || !isfinite(d11)) && throw(SingularException(1))
+        inv_d = 1.0 / d11
+        @inbounds for row in 1:M
+            K[row, 1] *= inv_d
+        end
+    elseif m == 2
+        @inbounds begin
+            d11, d12 = D[1, 1], D[1, 2]
+            d21, d22 = D[2, 1], D[2, 2]
+        end
+        det = d11 * d22 - d12 * d21
+        (det == 0.0 || !isfinite(det)) && throw(SingularException(1))
+        inv_det = 1.0 / det
+        @inbounds for row in 1:M
+            k1, k2 = K[row, 1], K[row, 2]
+            K[row, 1] = (k1 * d22 - k2 * d21) * inv_det
+            K[row, 2] = (k2 * d11 - k1 * d12) * inv_det
+        end
+    else
+        rdiv!(K, lu!(D))
+    end
+    @inbounds for j in 1:m
+        dj = deq[j]
+        for row in 1:M
+            K[row, j] /= dj
+        end
+    end
+    return nothing
+end
+
+function _iem_weights!(a::Vector{Float64}, P::Matrix{Float64}, use::Vector{Int}, r::Vector{Float64},
+                       lam::Vector{Float64}, Pxx_buf::Matrix{Float64}, L_buf::Matrix{Float64},
+                       iem_y::Vector{Float64}, iem_w::Vector{Float64},
+                       keep_buf::Vector{Int}, quiet_buf::Vector{Int})
+    empty!(quiet_buf)
+    empty!(keep_buf)
+    @inbounds for i in use
+        r[i] == 0 && push!(quiet_buf, i)
+    end
+    if length(quiet_buf) < 2
+        resize!(keep_buf, length(use))
+        copyto!(keep_buf, use)
+    else
+        first_q = quiet_buf[1]
+        @inbounds for i in use
+            (r[i] != 0 || i == first_q) && push!(keep_buf, i)
+        end
+    end
+    nk = length(keep_buf)
+    s = @inbounds P[keep_buf[1], keep_buf[1]]
+    @inbounds for j in 2:nk
+        s = max(s, P[keep_buf[j], keep_buf[j]])
+    end
+    (s > 0.0 && isfinite(s)) || return false
+    @inbounds for j in 1:nk
+        kj = keep_buf[j]
+        for i in 1:j
+            v = P[keep_buf[i], kj] / s
+            Pxx_buf[i, j] = v
+            Pxx_buf[j, i] = v
+        end
+    end
+    @inbounds for j in 1:nk
+        d = Pxx_buf[j, j]
+        for m in 1:j-1
+            d -= L_buf[j, m]^2
+        end
+        d > 0.0 || return false
+        ljj = sqrt(d)
+        ljj > 1e-6 || return false
+        L_buf[j, j] = ljj
+        inv_ljj = 1.0 / ljj
+        for i in j+1:nk
+            off = Pxx_buf[i, j]
+            for m in 1:j-1
+                off -= L_buf[i, m] * L_buf[j, m]
+            end
+            L_buf[i, j] = off * inv_ljj
+        end
+    end
+    @inbounds for i in 1:nk
+        rhs = 1.0
+        for m in 1:i-1
+            rhs -= L_buf[i, m] * iem_y[m]
+        end
+        iem_y[i] = rhs / L_buf[i, i]
+    end
+    wsum = 0.0
+    @inbounds for i in nk:-1:1
+        rhs = iem_y[i]
+        for m in i+1:nk
+            rhs -= L_buf[m, i] * iem_w[m]
+        end
+        wi = rhs / L_buf[i, i]
+        iem_w[i] = wi
+        wsum += wi
+    end
+    (wsum > 0.0 && isfinite(wsum)) || return false
+    fill!(a, 0.0)
+    @inbounds for j in 1:nk
+        a[keep_buf[j]] = iem_w[j] / wsum
+    end
+    if length(quiet_buf) >= 2
+        aq = @inbounds a[quiet_buf[1]]
+        t = 0.0
+        @inbounds for i in quiet_buf
+            t += lam[i]
+        end
+        if t > 0.0
+            @inbounds for i in quiet_buf
+                a[i] = aq * (lam[i] / t)
+            end
+        else
+            val = aq / length(quiet_buf)
+            @inbounds for i in quiet_buf
+                a[i] = val
+            end
+        end
+    end
+    return true
+end
+
 function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot::Int, algorithm::Symbol)
     N, k = size(cc.x)
     length(models) == k || throw(ArgumentError("timescale: $(length(models)) models for $k clocks"))
@@ -487,6 +628,24 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
     v_vec = Vector{Float64}(undef, M)
     use = Int[]
     sizehint!(use, k)
+    maxm = max(k - 1, 1)
+    H_buf = Matrix{Float64}(undef, maxm, M)
+    R_buf = Matrix{Float64}(undef, maxm, maxm)
+    z_buf = Vector{Float64}(undef, maxm)
+    PHt_buf = Matrix{Float64}(undef, M, maxm)
+    D_buf = Matrix{Float64}(undef, maxm, maxm)
+    K_buf = Matrix{Float64}(undef, M, maxm)
+    d_eq = Vector{Float64}(undef, maxm)
+    Pxx_buf = Matrix{Float64}(undef, k, k)
+    L_buf = Matrix{Float64}(undef, k, k)
+    iem_y = Vector{Float64}(undef, k)
+    iem_w = Vector{Float64}(undef, k)
+    keep_buf = Int[]
+    quiet_buf = Int[]
+    prev_use = Int[]
+    sizehint!(keep_buf, k)
+    sizehint!(quiet_buf, k)
+    sizehint!(prev_use, k)
     for n in 1:N
         if n > 1
             @inbounds for i in 1:k
@@ -572,26 +731,38 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
             p = use[1]
             rest = view(use, 2:length(use))
             m = length(rest)
-            H = Matrix{Float64}(undef, m, M)
-            @inbounds for col in 1:M
-                gp = G[p, col]
-                for row in 1:m
-                    H[row, col] = G[rest[row], col] - gp
+            H = view(H_buf, 1:m, :)
+            R = view(R_buf, 1:m, 1:m)
+            z = view(z_buf, 1:m)
+            PHt = view(PHt_buf, :, 1:m)
+            D = view(D_buf, 1:m, 1:m)
+            K = view(K_buf, :, 1:m)
+            deq = view(d_eq, 1:m)
+            if use != prev_use
+                @inbounds for col in 1:M
+                    gp = G[p, col]
+                    for row in 1:m
+                        H[row, col] = G[rest[row], col] - gp
+                    end
                 end
+                rp = @inbounds r[p]
+                @inbounds for j in 1:m, i in 1:m
+                    R[i, j] = i == j ? rp + r[rest[i]] : rp
+                end
+                resize!(prev_use, length(use))
+                copyto!(prev_use, use)
             end
-            R = fill(r[p], m, m)
-            @inbounds for (row, j) in enumerate(rest)
-                R[row, row] += r[j]
-            end
-            z = Vector{Float64}(undef, m)
             @inbounds for row in 1:m
                 j = rest[row]
                 z[row] = (cc.x[n, j] - cc.x[n, p]) - (xpred[j] - xpred[p])
             end
-            PHt = P * H'
-            D = Symmetric(H * PHt + R)
-            K = try
-                _rdiv_cov(PHt, Matrix(D))
+            mul!(PHt, P, transpose(H))
+            mul!(D, H, PHt)
+            @inbounds for j in 1:m, i in 1:m
+                D[i, j] += R[i, j]
+            end
+            try
+                _rdiv_cov!(K, PHt, D, deq)
             catch e
                 e isa SingularException && algorithm === :jones_tryon || rethrow()
                 throw(ArgumentError(
@@ -616,10 +787,20 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
             end
         end
         if !isempty(use)
-            split = length(use) >= 2 ? lam[use] : [1.0]
-            a_red = _iem_weights(P[use, use], Bool[r[i] == 0 for i in use], split)
-            fill!(a, 0.0)
-            a[use] = a_red !== nothing ? a_red : split ./ sum(split)
+            if !_iem_weights!(a, P, use, r, lam, Pxx_buf, L_buf, iem_y, iem_w, keep_buf, quiet_buf)
+                fill!(a, 0.0)
+                if length(use) >= 2
+                    lsum = 0.0
+                    @inbounds for i in use
+                        lsum += lam[i]
+                    end
+                    @inbounds for i in use
+                        a[i] = lam[i] / lsum
+                    end
+                else
+                    @inbounds a[use[1]] = 1.0
+                end
+            end
         end
         if algorithm === :greenhall # Greenhall (2006) covariance reduction
             @inbounds for j in 1:M
