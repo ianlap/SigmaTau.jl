@@ -10,7 +10,7 @@ asserts, with its tolerance and the largest difference found.
 
 | Evidence | What it establishes | Where |
 |:---|:---|:---|
-| Other programs | The deviations, EDF, χ² limits, lag-1 estimates, spectra and drift fits agree with allantools, AllanDeviations.jl, scipy and Stable32 | `test/validation/` |
+| Other programs | The deviations, EDF, χ² limits, lag-1 estimates, spectra, and drift fits agree with allantools, AllanDeviations.jl, scipy, and Stable32 | `test/validation/` |
 | Published values | The deviations of the 1000-point test suite of [SP1065 §12.4](@cite riley-2008-sp1065) are reproduced | `test/validation/` |
 | Definitions | Each estimator equals a direct evaluation of its defining sum | `test/stab/` |
 | Exact moments | The bias factors and EDF models derived in this package equal the exact mean and variance of the estimator on Gaussian noise | `test/stab/`, `tools/` |
@@ -18,26 +18,29 @@ asserts, with its tolerance and the largest difference found.
 
 ### Other programs
 
-[Related software](related.md) describes the programs. allantools and
-AllanDeviations.jl compute in double precision, and the suite requires the
-deviations to agree with theirs within ``10^{-9}`` (``10^{-8}`` for the
-modified Allan and time deviations). Stable32 prints five significant
-digits, and the suite requires agreement with its result files within
-``10^{-4}`` for the deviations and ``10^{-3}`` for the confidence limits.
-The comparisons run on seven power-law records of 4096 points, from white
-PM to random-run FM, on the test record that Stable32 distributes and on a
-flicker PM record from its noise generator.
+[Related software](related.md) describes the programs compared. allantools
+and AllanDeviations.jl compute in double precision, so the suite requires
+deviations to agree within ``10^{-9}`` (``10^{-8}`` for the modified Allan
+and time deviations).
 
-Where two programs follow different conventions the suite compares like
-with like. Against allantools, which returns the total deviations
-uncorrected, it calls [`mtotdev`](@ref) with `correct_bias=false`. The
-report states each convention. The differences that remain, such as the
-EDF each program gives the total deviations at short averaging times, are
-listed in the report and not asserted.
+Stable32 prints five significant digits, so the suite requires agreement
+with its result files within ``10^{-4}`` for deviations and ``10^{-3}``
+for confidence limits. The comparisons run on seven power-law records of
+4096 points (from white PM to random-run FM), on the test record
+distributed with Stable32, and on a flicker PM record from its noise
+generator.
+
+Where two programs follow different conventions, the suite compares like
+with like. Against allantools, which returns total deviations
+uncorrected, it calls [`mtotdev`](@ref) with `correct_bias=false`.
+
+The report states each convention. Remaining differences, such as the EDF
+assigned to total deviations at short averaging times, are listed in the
+report and not asserted.
 
 A continuous-integration job installs allantools 2024.6 and
-AllanDeviations.jl 0.3.0, regenerates their tables and repeats the
-comparison on every pull request, so that the stored tables cannot drift
+AllanDeviations.jl 0.3.0, regenerates their tables, and repeats the
+comparison on every pull request so that the stored tables cannot drift
 from the programs.
 
 ### Published values
@@ -45,7 +48,7 @@ from the programs.
 [SP1065 §12.4](@cite riley-2008-sp1065) defines a 1000-point frequency
 record by a random number generator (its Eq. (73)) and lists its
 deviations in Table 31. The suite generates the record and reproduces the
-overlapping Allan, modified Allan, time, overlapping Hadamard, total and
+overlapping Allan, modified Allan, time, overlapping Hadamard, total, and
 Hadamard total deviations of the table within ``3 × 10^{-7}``, the
 resolution of the seven digits printed.
 
@@ -55,29 +58,31 @@ resolution of the seven digits printed.
 written directly from its definition, sharing no code with the package.
 The optimized kernels agree with it within ``10^{-12}`` on a 4096-point
 record of white PM and random-walk FM. For the estimators that no other
-program computes ([`mhdev`](@ref), [`htdev`](@ref), [`mhtotdev`](@ref))
+program computes ([`mhdev`](@ref), [`htdev`](@ref), [`mhtotdev`](@ref)),
 this is the primary test.
 
 ### Exact moments
 
 A squared deviation is a quadratic form in the phase samples, so its mean
-and its variance on Gaussian noise of a given spectrum follow exactly,
-without simulation. [Total estimators on PM noise](total_pm.md) and
+and variance on Gaussian noise of a given spectrum follow exactly without
+simulation. [Total estimators on PM noise](total_pm.md) and
 [MHTOTDEV bias and EDF](mhtotdev.md) derive bias factors and EDF models
-this way, with tools that do not call the package. The tests work in the
-other direction: they extract the quadratic form from each kernel and hold
-the bias factors to its exact mean and the EDF models to its exact EDF.
+this way, using tools that do not call the package. In the reverse
+direction, the test suite extracts the quadratic form from each kernel and
+verifies the bias factors against its exact mean and the EDF models against
+its exact EDF.
 
 ### Simulation
 
-None of the four says how a default call behaves on noise of unknown type.
-The Background pages therefore give, in simulation, how often the
-noise identification is right
+None of the four checks above shows how a default call behaves on noise of
+unknown type. The Background pages therefore establish in simulation how
+often noise identification succeeds
 ([Noise identification](noise_identification.md)), how much bias a default
-call leaves ([Bias correction](bias.md)) and how often the interval holds
-the true value ([Confidence intervals](confidence.md)). Each statement
-gives the record length and the number of records. These runs are not part
-of the test suite.
+call leaves ([Bias correction](bias.md)), and how often the interval
+covers the true value ([Confidence intervals](confidence.md)).
+
+Each reported figure states the record length and the number of simulated
+records. These Monte Carlo runs are not part of the test suite.
 
 ## One record in detail
 
@@ -110,31 +115,31 @@ for every overlapping estimator at a given averaging time:
 
 The programs differ at three places.
 
-- **256 s.** With 32 averaged points this is the longest averaging time at
-  which both use the lag-1 autocorrelation. Stable32 reads white PM and
-  this package white FM. [`identify_noise`](@ref) with
-  `remove_drift=false`, which leaves the averaged series as it is, reads
-  flicker PM. The Allan deviation falls as ``τ^{-0.85}`` from 128 s to
-  256 s and as ``τ^{-0.5}`` from 256 s to 512 s.
-- **1024 s and beyond.** With fewer than 30 averaged points both programs
-  turn to the ``B_1`` ratio. This package compares it with ``B_1(N, μ)``
-  at the number of averaged points and reads flicker FM at 1024 s and
-  random-walk FM beyond; the Allan deviation is flat from 512 s to 1024 s
-  and rises by a factor 1.47 to 2048 s. `identify_noise` with
-  `remove_drift=false` and `b1_length=:record` returns white FM there, as
-  Stable32 does. The labels at 2048 s and 4096 s come from six averaged
-  points, the fewest the ratio is computed on
-  ([Noise identification](noise_identification.md)).
+- **256 s.** With 32 averaged points, this is the longest averaging time at
+  which both programs use the lag-1 autocorrelation. Stable32 reports white
+  PM, whereas this package identifies white FM. [`identify_noise`](@ref)
+  with `remove_drift=false`, which leaves the averaged series unaltered,
+  identifies flicker PM; the Allan deviation falls as ``τ^{-0.85}`` from
+  128 s to 256 s and as ``τ^{-0.5}`` from 256 s to 512 s.
+- **1024 s and beyond.** With fewer than 30 averaged points, both programs
+  switch to the ``B_1`` ratio. This package evaluates ``B_1(N, μ)`` at the
+  number of averaged points and identifies flicker FM at 1024 s and
+  random-walk FM beyond, matching the Allan deviation curve that is flat
+  from 512 s to 1024 s and rises by a factor of 1.47 to 2048 s. Calling
+  `identify_noise` with `remove_drift=false` and `b1_length=:record`
+  returns white FM there as Stable32 does, while the default labels at
+  2048 s and 4096 s use six averaged points, the minimum required for the
+  ratio ([Noise identification](noise_identification.md)).
 - **The Hadamard family.** By default [`hdev`](@ref),
-  [`htotdev`](@ref) and their modified forms identify the noise on the
-  record less its frequency drift, and there without the ``B_1`` ratio.
-  From 512 s on, where fewer than 30 averaged points remain, their label
-  is the one found at 273 s, the longest averaging time that has 30:
-  flicker FM, to the end of their tables at 2048 s. With
-  `remove_drift=false` they use the labels of the second row. The
-  Hadamard deviation is the same either way. Its default interval at
-  2048 s is ``[2.08, 6.64] × 10^{-3}``, and Stable32's, on white FM,
-  ``[2.13, 5.49] × 10^{-3}``.
+  [`htotdev`](@ref), and their modified forms identify the noise on the
+  record with its frequency drift removed, without using the ``B_1``
+  ratio. From 512 s onward, where fewer than 30 averaged points remain,
+  their label stays at the one found at 273 s (the longest averaging time
+  with 30 points): flicker FM through the end of their tables at 2048 s.
+  With `remove_drift=false`, they use the labels of the second row; the
+  Hadamard deviation is the same either way, with a default interval at
+  2048 s of ``[2.08, 6.64] × 10^{-3}`` compared with Stable32's interval on
+  white FM of ``[2.13, 5.49] × 10^{-3}``.
 
 ### Deviations
 
@@ -153,7 +158,7 @@ A default call differs from Stable32 in these rows:
 |:---|:---|:---|:---|
 | Total | 2 s to 64 s | 0.02 to 0.34 % lower | the bias factor on PM noise ([Total estimators on PM noise](total_pm.md)) |
 | Total | 1024 s, 2048 s, 4096 s | 3.1 %, 10.9 %, 26.5 % higher | the noise type, and with it the factor ``1 - a\,τ/T`` |
-| Modified total, time total | every row | 41 % higher at ``τ_0``, 0.1 to 0.25 % on white PM, 8.4 % on flicker PM, 13.9 %, 18.1 % and 21.4 % on white, flicker and random-walk FM | Stable32 prints these two uncorrected |
+| Modified total, time total | every row | 41 % higher at ``τ_0``, 0.1 to 0.25 % on white PM, 8.4 % on flicker PM, 13.9 %, 18.1 %, and 21.4 % on white, flicker, and random-walk FM | Stable32 prints these two uncorrected |
 | Hadamard total | 2 s to 64 s | 10 to 15 % lower | the bias factor on PM noise |
 | Hadamard total | 256 s | 0.25 % higher | the noise type |
 | Hadamard total | 1024 s, 2048 s | 8.1 % higher | the noise type |
@@ -180,12 +185,12 @@ differ by at most:
 | Hadamard total | 0.26 % |
 | Modified total, time total | 0.01 % up to 8 s, 0.1 to 1.2 % from 16 s to 512 s, 5.0 % at 1024 s and 7.4 % at 2048 s |
 
-From ``16τ_0`` the EDF that Stable32 gives the modified total deviation
-follows no published table
-([cross-check report](crosscheck.md)). In a default call the limits also
-move wherever the noise type differs: at 256 s, where this package reads
-white FM, its interval for the Allan deviation is
-``[4.10, 5.06] × 10^{-3}`` against Stable32's ``[4.45, 4.55] × 10^{-3}``.
+From ``16τ_0``, the EDF that Stable32 gives the modified total deviation
+follows no published table ([cross-check report](crosscheck.md)). In a
+default call, the limits also move wherever the noise type differs: at
+256 s, where this package identifies white FM, its interval for the Allan
+deviation is ``[4.10, 5.06] × 10^{-3}`` compared with Stable32's interval
+of ``[4.45, 4.55] × 10^{-3}``.
 
 ### Thêo1 with the bias removed
 
@@ -200,35 +205,38 @@ the bias-removed Thêo1 at 1536 s and 3072 s. [`theo1`](@ref) with
 | 1536 | 4.1340e-03 | 4.1340e-03 | 4.0596e-03 | 1.6896e-03 | 2.8344e-03 |
 | 3072 | 5.1100e-03 | 5.1100e-03 | 5.0181e-03 | 2.0885e-03 | 3.5035e-03 |
 
-The 1.8 % come from the samples used. Both take the ratio of the Allan
-variance to Thêo1 over averaging times up to half the record
-([SP1065 Eq. (33)](@cite riley-2008-sp1065);
+The 1.8 % difference comes from the samples used. Both estimators take
+the ratio of the Allan variance to Thêo1 over averaging times up to half
+the record ([SP1065 Eq. (33)](@cite riley-2008-sp1065);
 [IEEE Std 1139-2022, Eq. (A.37)](@cite ieee1139-2022-definitions)). The
-default takes it from all 8192 samples, and Stable32 from at most 3000.
-For this record `correct_bias = :stable32` takes every third sample and
-adds the term of
-[Taylor and Howe (2010), Eq. (4)](@cite taylor-2010-fast-theobr) for it,
-0.0011 in the ratio, which they derived for samples averaged in blocks.
-That Stable32 takes every third sample is inferred from this agreement:
-averages of three give values 6.5 % higher. On the 1001-point record of
-the [cross-check report](crosscheck.md), which needs no such step, the
-agreement holds at each of 181 averaging factors, and the default is
+default uses all 8192 samples, whereas Stable32 uses at most 3000.
+
+For this record, `correct_bias = :stable32` takes every third sample and
+adds the adjustment of
+[Taylor and Howe (2010), Eq. (4)](@cite taylor-2010-fast-theobr), 0.0011
+in the ratio, which they derived for block-averaged samples. Using every
+third sample is inferred from this agreement because averages of three
+yield values 6.5 % higher. On the 1001-point record of the
+[cross-check report](crosscheck.md), which requires no decimation,
+agreement holds across all 181 averaging factors, and the default lies
 within 0.1 % of it.
 
-`correct_bias = :published` is lower by a factor 2.4. The Allan deviation
-is ``3.14 × 10^{-3}`` at 1024 s and ``4.61 × 10^{-3}`` at 2048 s. The
-default values continue it, and those of `:published` do not: its 68.3 %
-interval at 1536 s, ``[1.32, 2.83] × 10^{-3}``, lies below both.
+`correct_bias = :published` is lower by a factor of 2.4. The Allan
+deviation is ``3.14 × 10^{-3}`` at 1024 s and ``4.61 × 10^{-3}`` at
+2048 s. The default values continue that curve, whereas those of
+`:published` do not: its 68.3 % interval at 1536 s,
+``[1.32, 2.83] × 10^{-3}``, lies below both.
 
-The cause is the range over which the ratio is averaged. `:published`
-follows [Howe (2006), Eq. (6)](@cite howe-2006-theoh) and averages it up
-to a tenth of the record, 819 s here, where PM noise dominates and the
-ratio is 0.2 to 0.7. Its mean is 0.355. Up to half the record FM noise
-dominates and the ratio reaches 3.4, and the mean over that range is 2.05.
-Either mean is then applied at every averaging time. The correction
-assumes one noise type over the whole range, and this record does not have
-one ([Bias correction](bias.md) gives the size of the error in simulation,
-for both ranges).
+The difference is caused by the range over which the ratio is averaged.
+`:published` follows [Howe (2006), Eq. (6)](@cite howe-2006-theoh) and
+averages it up to one tenth of the record (819 s here), where PM noise
+dominates and the ratio is 0.2 to 0.7 with a mean of 0.355.
+
+Up to half the record, FM noise dominates and the ratio reaches 3.4,
+giving a mean of 2.05. Either mean is then applied across every averaging
+time because the correction assumes a single noise type over the full
+range, which this record does not have ([Bias correction](bias.md) gives
+the error magnitude in simulation for both ranges).
 
 ## Comparison at each averaging time
 

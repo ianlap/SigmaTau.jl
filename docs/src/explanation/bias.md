@@ -111,15 +111,16 @@ left:
 | `htotdev` | 1.00 | 1.25 | 1.00 | 0.99 | 1.01 | 1.01 | 1.00 |
 | `mhtotdev` | 1.04 | 1.04 | 1.02 | 1.01 | 1.01 | 0.99 | 1.00 |
 
-These are variances; the deviation is off by half as much. Flicker PM
-stands out. With fewer than 6 averaged points it is labeled white FM in
-most records, so the total and the Hadamard total keep the bias that they
-have on PM noise, and the modified total is divided by the factor of white
-FM. White FM reads high in the total and the modified total, for the
-records labeled flicker or random-walk FM. The modified Hadamard total is
-the least exposed, because its factors lie within 15 % of each other, and
-its 4 % on white PM is there with the noise type stated as well. State the
-noise type at the longest averaging times when it is known:
+These values are variances; the deviation is off by half as much. Flicker PM
+stands out because below 6 averaged points it is labeled white FM in most
+records, so the total and Hadamard total retain their PM bias while the
+modified total is divided by the factor of white FM.
+
+White FM reads high in the total and modified total estimators for records
+labeled flicker or random-walk FM. The modified Hadamard total is the
+least exposed because its factors lie within 15 % of each other, though
+its 4 % offset on white PM appears even when the noise type is stated.
+State the noise type at the longest averaging times when it is known:
 
 ```julia
 htotdev(p; noise = :RWFM)
@@ -139,41 +140,45 @@ the record and the Allan deviation below.
 The method has three limits. The first two show in simulation on records
 of one noise type (1024 points, 2000 records per noise type).
 
-**It is one number.** On PM noise the bias varies with ``m`` throughout
-([Howe (2006), Table 3](@cite howe-2006-theoh)): on white PM the
-definition gives an expected value of ``H_{m/2}`` times the Allan variance
-at the same ``τ``, where ``H_n`` is the ``n``th harmonic number, 2.45 at
-``m = 12`` and 5.9 at ``m = 400``. One ratio cannot follow it. On these
-records the corrected variance is 0.48 of the Allan variance at ``9τ_0``
-on white PM and 0.55 on flicker PM, right near a fifth of the record, and
-1.2 times the Allan variance at ``T/2`` on both. Do not use Thêo1 where PM
-noise dominates.
+**It is one number.** On PM noise, the bias varies with ``m`` throughout
+([Howe (2006), Table 3](@cite howe-2006-theoh)): the definition gives an
+expected white PM value of ``H_{m/2}`` times the Allan variance at the
+same ``τ`` (where ``H_n`` is the ``n``th harmonic number), ranging from
+2.45 at ``m = 12`` to 5.9 at ``m = 400``. Because one ratio cannot follow
+this variation, on these 1024-point records the corrected variance is 0.48
+of the Allan variance at ``9τ_0`` on white PM and 0.55 on flicker PM,
+accurate near a fifth of the record, and 1.2 times the Allan variance at
+``T/2`` on both. Do not use Thêo1 where PM noise dominates.
 
-**It is an estimate.** The last terms of the mean are ratios at averaging
-times near half the record, where the Allan variance rests on a few
-differences, and each counts as much as the first. On FM noise the ratio
-scatters by 26 to 32 % in variance, at every record length tried from 256
-to 16 384 points, and the corrected deviation carries that scatter at
-every averaging time. Its rms error is 14 to 15 % at ``9τ_0``, where that
-of the Allan deviation is 5 to 7 %. It is the more precise of the two only
-from about a tenth of the record on: 22 to 34 % against 27 to 35 % at
-``T/5``, and 40 to 60 % against 62 to 64 % at ``T/2``. The corrected
+**It is an estimate.** The last terms of the mean are ratios near half the
+record, where the Allan variance rests on a few differences, yet each term
+counts as much as the first. On FM noise, the ratio scatters by 26 to
+32 % in variance across every record length tried (256 to 16 384 points),
+and the corrected deviation carries that scatter at every averaging time.
+Its rms error is 14 to 15 % at ``9τ_0``, compared to 5 to 7 % for the
+Allan deviation.
+
+The corrected deviation is therefore more precise than the Allan deviation
+only from about a tenth of the record onward: 22 to 34 % against 27 to 35 %
+at ``T/5``, and 40 to 60 % against 62 to 64 % at ``T/2``. The corrected
 variance averages 6 to 9 % below the Allan variance between ``48τ_0`` and
-``T/5``, and 8 to 14 % above it at ``T/2``. The interval includes the
-scatter of the ratio, through an EDF of its own
+``T/5``, and 8 to 14 % above it at ``T/2``. The confidence interval
+includes the scatter of the ratio through an EDF of its own
 ([Confidence intervals](confidence.md)).
 
 **It assumes one noise type.** One ratio is applied at every averaging
-time. Its size depends on the noise type: in the fit of
-[Howe (2006), Table 3](@cite howe-2006-theoh), reprinted as
-[SP1065 Table 12](@cite riley-2008-sp1065), it tends to 2.70 on
-random-walk FM and to 1.87 on flicker FM, is 1 on white FM, and falls with
-``m`` toward 0.14 on flicker PM and 0.09 on white PM. Where one noise type
-gives way to another within the record, the mean mixes the ratios of both,
-and the corrected values at the long averaging times come out low. Mean of
-the corrected variance over the true Allan variance at ``τ = 0.4T``, in
-simulation (2048 points, 1000 records per case), for two noise types whose
-Allan variances cross at ``τ_c``:
+time, even though its size depends on the noise type. In the fit of
+[Howe (2006), Table 3](@cite howe-2006-theoh) (reprinted as
+[SP1065 Table 12](@cite riley-2008-sp1065)), it tends to 2.70 on
+random-walk FM and 1.87 on flicker FM, equals 1 on white FM, and falls with
+``m`` toward 0.14 on flicker PM and 0.09 on white PM.
+
+Where one noise type gives way to another within the record, the mean
+mixes the ratios of both, causing the corrected values at long averaging
+times to read low. Below is the mean of the corrected variance over the
+true Allan variance at ``τ = 0.4T``, in simulation (2048 points, 1000
+records per case), for two noise types whose Allan variances cross at
+``τ_c``:
 
 | Noise types | ``τ_c = 0.01T`` | ``0.03T`` | ``0.1T`` | ``0.3T`` |
 |:---|:---:|:---:|:---:|:---:|
@@ -192,17 +197,19 @@ The values in parentheses are those of `correct_bias=:published`, which
 averages the ratio up to a tenth of the record only. That is the range of
 the sum in the papers that define the method
 ([Howe (2006), Eq. (6)](@cite howe-2006-theoh);
-[Taylor and Howe (2010), Eq. (1)](@cite taylor-2010-fast-theobr)). SP1065
-and [IEEE Std 1139-2022, Eq. (A.37)](@cite ieee1139-2022-definitions)
-print half the record, the range that Stable32 uses and the default here.
-The two fail in different places. The shorter range measures the ratio
-where the first noise type holds and applies it where the second does, and
-the corrected variance falls to a quarter of the true one in the table. On
-a record of one FM noise type it is the better of the two: its ratio
-scatters by 7 to 14 %, the corrected variance averages within about 2 % of
-the Allan variance from ``48τ_0`` up, and from there on the rms error of
-the deviation is below that of the Allan deviation, with 28 to 53 % at
-``T/2``.
+[Taylor and Howe (2010), Eq. (1)](@cite taylor-2010-fast-theobr)), whereas
+SP1065 and
+[IEEE Std 1139-2022, Eq. (A.37)](@cite ieee1139-2022-definitions) print
+half the record, the range that Stable32 uses and the default here. The
+two choices fail in different regimes.
+
+The shorter range measures the ratio where the first noise type holds and
+applies it where the second dominates, causing the corrected variance to
+fall to a quarter of the true value in the table. On a record of one FM
+noise type it is the better of the two: its ratio scatters by 7 to 14 %,
+the corrected variance averages within about 2 % of the Allan variance
+from ``48τ_0`` up, and the rms error of the deviation stays below that of
+the Allan deviation, reaching 28 to 53 % at ``T/2``.
 
 `correct_bias=:stable32` takes the default range on at most 3000 samples
 of the record, as Stable32 does ([`theo1`](@ref) has the details). On
@@ -221,15 +228,15 @@ The factors derived in this package are in no other program, so
 | `:stable32` | FM only | uncorrected | FM only, the published factor at every ``τ`` | corrected | ThêoBR as by default, on at most 3000 samples |
 | `false` | uncorrected | uncorrected | uncorrected | uncorrected | uncorrected |
 
-`:published` takes each correction as the paper that derived it prints
-it, `:stable32` is what Stable32 applies to each estimator, and `false` is
-what allantools returns. The modified Hadamard total exists in neither program and has no
-published factor.
+`:published` applies each correction as the paper that derived it prints
+it, `:stable32` matches what Stable32 applies to each estimator, and
+`false` matches what allantools returns. The modified Hadamard total
+exists in neither program and has no published factor.
 
-The setting changes the deviation and the interval that scales with it. It
-does not change the noise identification or the EDF, so where this package
-and Stable32 find a different noise type the factors still differ
-([Coming from Stable32](../guide/from_stable32.md)). The command line names
-the four `--bias exact`, `published`, `stable32` and `none`, the explorer
+This setting changes the deviation and the confidence interval that scales
+with it. It does not change noise identification or EDF, so where this
+package and Stable32 find a different noise type, the factors still differ
+([Coming from Stable32](../guide/from_stable32.md)). The CLI names the
+four `--bias exact`, `published`, `stable32`, and `none`, the Explorer
 lists them under **Bias correction**, and Python takes `True`, `False`,
-`"published"` and `"stable32"`.
+`"published"`, and `"stable32"`.

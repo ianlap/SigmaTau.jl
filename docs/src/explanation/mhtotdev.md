@@ -1,17 +1,17 @@
 # MHTOTDEV bias and EDF
 
 The modified Hadamard total deviation, [`mhtotdev`](@ref), is the total
-form of the modified Hadamard deviation. It is constructed in this
-package. [Vernotte and Howe (2000)](@cite vernotte-2000-total-structure)
-outline a total form of the same third-difference variance, with a linear
-trend removed from each subsequence and a quadratic from the whole record,
-and give no bias or EDF for it. No published table covers the estimator
-defined here, so its bias factor and its EDF model are derived on this
-page, exactly, from the definition.
+form of the modified Hadamard deviation constructed in this package.
+[Vernotte and Howe (2000)](@cite vernotte-2000-total-structure) outline a
+total form of the same third-difference variance, removing a linear trend
+from each subsequence and a quadratic from the whole record, without
+giving a bias factor or EDF.
 
-The computation is
-[`tools/mhtot_models.jl`](https://github.com/ianlap/SigmaTau.jl/blob/main/tools/mhtot_models.jl).
-It uses no random numbers and runs in about five minutes.
+Since no published table covers the estimator defined here, its bias
+factor and EDF model are derived on this page directly from the
+definition. The computation is in
+[`tools/mhtot_models.jl`](https://github.com/ianlap/SigmaTau.jl/blob/main/tools/mhtot_models.jl),
+uses no random numbers, and runs in about five minutes.
 
 ## The statistic
 
@@ -25,13 +25,13 @@ For each window of ``4m`` phase samples the estimator
 The variance is the mean over the ``N - 4m + 1`` windows, divided by
 ``6τ^2``.
 
-The third difference annihilates a phase polynomial of degree 2, and the
+The third difference annihilates any phase polynomial of degree 2, and the
 quadratic removed in step 1 is that polynomial. The estimate is therefore
-insensitive to frequency offset and to linear frequency drift, and it
-converges for every noise type down to random-run FM, like the Hadamard
-and modified Hadamard deviations. Its parent, the variance it is compared
-with, is the modified Hadamard variance, the square of [`mhdev`](@ref), at
-the same averaging factor.
+insensitive to frequency offset and linear frequency drift, and it
+converges for every noise type down to random-run FM, matching the Hadamard
+and modified Hadamard deviations. Its parent estimator, used for
+comparison, is the modified Hadamard variance (the square of
+[`mhdev`](@ref)) at the same averaging factor.
 
 ## Method
 
@@ -55,13 +55,13 @@ noise: the identity for white PM, the half-order filter of
 [Kasdin and Walter (1992)](@cite kasdin-1992-discrete-simulation) for
 flicker PM, and one cumulative sum for each step of 2 down in ``α``.
 
-The tool builds its matrices from the definition and does not call the
-package. The test suite works in the other direction: it extracts the form
-from the package kernel and holds the models to its exact moments. Applied
-to the modified Hadamard variance itself, the same computation reproduces
-the EDF of the Greenhall and Riley algorithm within 0.3 % on the four
-noise types with even ``α``, and within 0.7 % on the flicker types, where
-the algorithm assumes the other flicker model.
+The tool builds its matrices directly from the definition and does not call
+the package. In the reverse direction, the test suite extracts the
+quadratic form from the package kernel and verifies the models against its
+exact moments. Applied to the modified Hadamard variance itself, the same
+computation reproduces the EDF of the Greenhall and Riley algorithm within
+0.3 % on the four noise types with even ``α``, and within 0.7 % on the
+flicker types, where the algorithm assumes the other flicker model.
 
 ## Bias
 
@@ -79,14 +79,16 @@ length or on ``τ/T``.
 | Flicker-walk FM | 0.8025 | 0.8063 | 0.8057 | 0.8028 | 0.8011 | 0.7999 | 0.7996 | 0.7996 |
 | Random-run FM | 0.8145 | 0.8239 | 0.8243 | 0.8223 | 0.8209 | 0.8199 | 0.8196 | 0.8196 |
 
-The estimator reads low on every noise type, by 10 to 22 % in variance:
-the quadratic removed from each window takes part of the window's variance
-with it. [`bias_correction`](@ref) returns the exact value at each ``m``
-from 2 to 15 and the constant of the last column from ``m = 16``, where
-the two differ by less than 0.3 %. White PM dips at odd ``m``, to 0.858
-at ``m = 3``. The flicker rows are the mean of the two flicker models of
-[Total estimators on PM noise](total_pm.md), which lie within 1.3 % of it
-at ``m = 2``.
+The estimator reads low on every noise type by 10 to 22 % in variance
+because the quadratic removed from each window removes part of the
+window's variance. [`bias_correction`](@ref) returns the exact value at
+each ``m`` from 2 to 15 and the constant from the last column starting at
+``m = 16``, where the two differ by less than 0.3 %.
+
+White PM dips at odd ``m``, reaching 0.858 at ``m = 3``. The flicker rows
+are the mean of the two flicker models from
+[Total estimators on PM noise](total_pm.md), which lie within 1.3 % of the
+mean at ``m = 2``.
 
 At ``m = 1`` the window has four samples, and the quadratic leaves one
 degree of freedom. The variance is then 124/225 of the modified Hadamard
@@ -95,7 +97,7 @@ variance term for term, on any record.
 ## EDF
 
 The exact EDF depends on the record length and the averaging factor
-through ``s = τ/T`` alone, within 1 % for records of 512, 1024 and 2048
+through ``s = τ/T`` alone, within 1 % for records of 512, 1024, and 2048
 points. The model is
 
 ```math
@@ -115,29 +117,32 @@ the three record lengths together:
 | Flicker-walk FM | 0.8129 | 2.115 | −4.27 | 83.8 | 2.9 % |
 | Random-run FM | 0.6508 | 1.991 | −2.63 | 78.3 | 1.0 % |
 
-The first two terms are the form of the total variance EDF
-([Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar)). They
-are not enough here. The exact EDF turns upward in the last octave, where
-the reflection does the most for the few windows that remain, and two
-terms fitted below ``T/16`` give a third to a half of the exact EDF at
-``τ = T/4``. The terms in ``s`` and ``s^3`` carry the rise.
+The first two terms match the form of the total variance EDF
+([Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar)), but
+they are not sufficient here. The exact EDF turns upward in the last octave
+because the reflection provides the largest benefit when few windows
+remain, so two terms fitted below ``T/16`` underestimate the exact EDF at
+``τ = T/4`` by a factor of two to three.
 
-At ``τ = T/4``, the longest averaging time, one window is left. The
-modified Hadamard variance has one degree of freedom there. The modified
-Hadamard total variance has 4.0 on white PM, 2.7 on flicker PM, 2.2 on
-white FM, 1.9 on flicker FM, 1.6 on random-walk FM, 1.4 on flicker-walk FM
-and 1.2 on random-run FM.
+The terms in ``s`` and ``s^3`` capture this rise.
+
+At ``τ = T/4``, the longest averaging time, only one window remains, so the
+modified Hadamard variance has one degree of freedom. The modified Hadamard
+total variance has 4.0 on white PM, 2.7 on flicker PM, 2.2 on white FM, 1.9
+on flicker FM, 1.6 on random-walk FM, 1.4 on flicker-walk FM, and 1.2 on
+random-run FM.
 
 !!! note "Below m = 16"
     The model is fitted from ``m = 16`` and used from ``m = 2``. On the FM
-    noises it is within 6 % of the exact EDF from ``m = 3`` and 4 to 13 %
-    low at ``m = 2``, which widens the interval. On flicker PM it is 2 to
-    10 % high at ``m = 2`` and 3, depending on the flicker model, and
-    within 4 % from ``m = 4``. On white PM the fitted form would be high by
-    53 % at ``m = 2``, 34 % at ``m = 3``, 14 % at ``m = 4`` and 3 % at
-    ``m = 8``, so it is multiplied by the exact ratio at each ``m`` from 2
-    to 15, which brings it within 1.4 %. At ``m = 1`` the EDF is that of
-    [`mhdev`](@ref).
+    noises, it stays within 6 % of the exact EDF from ``m = 3`` and is 4 to
+    13 % low at ``m = 2``, which widens the interval. On flicker PM, it is
+    2 to 10 % high at ``m = 2`` and ``m = 3`` depending on the flicker
+    model, and within 4 % from ``m = 4``.
+
+    On white PM, the fitted form would be high by 53 % at ``m = 2``, 34 %
+    at ``m = 3``, 14 % at ``m = 4``, and 3 % at ``m = 8``. It is therefore
+    multiplied by the exact ratio at each ``m`` from 2 to 15, bringing it
+    within 1.4 %. At ``m = 1``, the EDF is that of [`mhdev`](@ref).
 
 ## Degrees of freedom gained
 
@@ -154,10 +159,10 @@ modified Hadamard variance at the same ``τ``, for a record of 1024 points:
 | Flicker-walk FM | 0.99 | 1.00 | 1.03 | 1.4 |
 | Random-run FM | 0.98 | 0.98 | 1.00 | 1.2 |
 
-The extension gains the most on PM noise and in the last octave. On
-random-walk FM and redder noise below ``T/8`` it gains nothing in
-precision. What the estimator offers there is its insensitivity to drift
-within each window.
+The extension gains the most degrees of freedom on PM noise and in the
+last octave. On random-walk FM and redder noise below ``T/8``, it
+provides no precision gain. In that regime, the advantage of the estimator
+is its insensitivity to drift within each window.
 
 ## Accuracy in simulation
 

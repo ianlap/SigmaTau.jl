@@ -41,10 +41,10 @@ freedom has a long upper tail, so at the last point of the table the upper
 limit lies several times farther from the estimate than the lower one. An
 error bar of plus or minus one standard error would misstate both.
 
-[`ci_lower`](@ref) and [`ci_upper`](@ref) return the limits as vectors, and
-`ci=false` skips the EDF and the interval, and the noise identification
-where no bias factor rests on it, which is faster when only the deviation
-is wanted.
+[`ci_lower`](@ref) and [`ci_upper`](@ref) return the limits as vectors.
+Passing `ci=false` skips the EDF, the confidence interval, and noise
+identification when no bias factor depends on it, which is faster when only
+the deviation is needed.
 
 ## Equivalent degrees of freedom
 
@@ -72,12 +72,14 @@ plot!(plt, r.tau, r.edf; label = "Thêo1, bias not removed", linestyle = :dash)
 plt
 ```
 
-The record is white FM of 4096 points. At ``τ = 1024`` s, a quarter of the
-record, the Allan deviation has 4 degrees of freedom and the total
-deviation 6. Thêo1 has 19 at 768 s and 8 at 1536 s before its bias is
-removed, and 8 and 3 as [`theo1`](@ref) returns it: the ratio that removes
-the bias is an estimate too
-([How well the intervals hold](@ref) has the model).
+The record is white FM of 4096 points. At ``τ = 1024`` s (a quarter of the
+record), the Allan deviation has 4 degrees of freedom and the total
+deviation has 6.
+
+Thêo1 has 19 degrees of freedom at 768 s and 8 at 1536 s before bias
+removal, and 8 and 3 as [`theo1`](@ref) returns it, because the ratio that
+removes the bias is an estimate as well
+([How well the intervals hold](@ref) gives the model).
 
 [`calculate_edf`](@ref) holds the models:
 
@@ -137,31 +139,35 @@ With the noise type stated the intervals are right within a few points or
 somewhat wide. The widest belong to white and flicker PM at the longest
 averaging times.
 
-The automatic label costs most where the bias factor follows it as well as
-the EDF, and where the label is least certain. That is flicker FM. With 16
-averaged points or fewer the Hadamard total deviation takes the label
-found at 30 points, which is right in half of the records, and its
-interval holds the true value in 58 to 64 % of them. The interval of the
-total deviation holds it in 59 % at half the record. Flicker PM with fewer
-than 6 averaged points goes the other way: it is labeled white FM, and
-the interval of the Allan and Hadamard deviations is several times wider
-than it need be ([Noise identification](noise_identification.md) has the
-label accuracy behind this).
+The automatic label costs most where both the bias factor and the EDF depend
+on it, and where the label is least certain, namely flicker FM. With 16
+averaged points or fewer, the Hadamard total deviation reuses the label
+found at 30 points (which is right in half of the records), so its interval
+holds the true value in 58 to 64 % of records, and the total deviation
+holds it in 59 % at half the record.
 
-The interval of [`theo1`](@ref) carries the scatter of its bias ratio.
+Flicker PM with fewer than 6 averaged points errs in the opposite direction:
+it is labeled white FM, making the interval of the Allan and Hadamard
+deviations several times wider than necessary
+([Noise identification](noise_identification.md) reports the label accuracy
+behind this).
+
+The interval of [`theo1`](@ref) accounts for the scatter of its bias ratio.
 [Howe (2006), §6](@cite howe-2006-theoh) and
-[SP1065 §5.4.4](@cite riley-2008-sp1065) give ThêoBR the EDF of Thêo1,
-which takes the ratio as exact. The ratio is an estimate too, with a
-scatter of 26 to 32 % in variance on FM noise at every record length tried,
-from 256 to 16 384 points, and one draw multiplies every averaging time.
-With the EDF of Thêo1 and the automatic label the interval held the true
-value in 15 to 30 % of the FM records at ``9τ_0`` and ``12τ_0``, in 34 to
-50 % at ``48τ_0`` and ``96τ_0``, and in 51 to 65 % from a fifth of the
-record, where [`theoh`](@ref) uses ThêoBR.
+[SP1065 §5.4.4](@cite riley-2008-sp1065) assign ThêoBR the EDF of Thêo1,
+which treats the bias ratio as exact.
 
-SigmaTau therefore gives ThêoBR an EDF of its own on white, flicker and
-random-walk FM. It takes the ratio ``R`` and Thêo1 as jointly lognormal:
-with ``c`` the relative scatter of ``R``, ``ν`` the EDF of Thêo1 and ``ρ``
+However, that ratio is itself an estimate with a scatter of 26 to 32 % in
+variance on FM noise across every tested record length (256 to 16 384
+points), and one draw multiplies every averaging time. Using the Thêo1 EDF
+with the automatic label held the true value in only 15 to 30 % of FM
+records at ``9τ_0`` and ``12τ_0``, 34 to 50 % at ``48τ_0`` and ``96τ_0``,
+and 51 to 65 % from a fifth of the record onward, where [`theoh`](@ref) uses
+ThêoBR.
+
+SigmaTau therefore gives ThêoBR an EDF of its own on white, flicker, and
+random-walk FM. It models the ratio ``R`` and Thêo1 as jointly lognormal:
+with ``c`` the relative scatter of ``R``, ``ν`` the EDF of Thêo1, and ``ρ``
 the correlation of the two on the log scale,
 
 ```math
@@ -170,16 +176,18 @@ s_T^2 = \ln(1 + 2/ν), \qquad
 \mathrm{EDF} = \frac{2}{\exp(s_R^2 + s_T^2 + 2ρ\,s_R s_T) - 1} .
 ```
 
-``c``, ``N_0`` and ``ρ`` are measured in simulation for each of the three
-noise types and each ratio (`tools/theobr_edf.jl`). On a long record ``c``
-is 0.30, 0.28 and 0.26 by default and 0.105, 0.088 and 0.074 with
-`correct_bias = :published`; the term in ``N_0``, 55 and 225 points, makes
-the scatter 5 % and 35 % larger on 256 points and 1 % and 5 % on 1024.
-``ρ`` rises from zero at short averaging times to 0.77 to 0.89 near half
-the record. On a record of 4096 points or more the EDF at short averaging
-times is then near ``2/c^2``, 22 to 30, whatever Thêo1 has, and from a
-fifth of the record it is 0.4 to 0.6 of that of Thêo1 (0.5 to 0.9 with
-`correct_bias = :published`).
+``c``, ``N_0``, and ``ρ`` are measured in simulation for each of the three
+noise types and each ratio (`tools/theobr_edf.jl`). On a long record, ``c``
+is 0.30, 0.28, and 0.26 by default and 0.105, 0.088, and 0.074 with
+`correct_bias = :published`; the ``N_0`` term (55 and 225 points) makes
+the scatter 5 % and 35 % larger on 256 points and 1 % and 5 % larger on
+1024 points.
+
+``ρ`` rises from zero at short averaging times to between 0.77 and 0.89
+near half the record. On records of 4096 points or more, the EDF at short
+averaging times approaches ``2/c^2`` (22 to 30) regardless of Thêo1's EDF,
+and from a fifth of the record onward it is 0.4 to 0.6 of Thêo1's EDF
+(0.5 to 0.9 with `correct_bias = :published`).
 
 The model is this package's own. By default it is within 25 % of the EDF
 measured on simulated white and flicker FM, mostly below it, and down to

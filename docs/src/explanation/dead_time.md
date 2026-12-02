@@ -1,14 +1,15 @@
 # Dead time
 
-A counter that measures for a time ``τ_0`` and then waits before it measures
-again leaves *dead time* between its readings. The readings are frequency
-averages over ``τ_0`` that start every ``T_0 > τ_0``, they cannot be summed
-to phase, and their two-sample variance is not the Allan variance. For
-power-law noise the two differ by a known factor, given by the bias
-functions of [Barnes (1969)](@cite barnes-1969-bias-functions) and
-[Barnes and Allan (1990)](@cite barnes-1990-dead-time). This page defines the
-functions, corrects an Allan deviation with them, and says where the
-correction holds.
+A counter that measures for a time ``τ_0`` and waits before starting the next
+measurement leaves *dead time* between its readings. Those readings are
+frequency averages over ``τ_0`` starting every ``T_0 > τ_0``; they cannot
+be summed to phase, and their two-sample variance is not the Allan variance.
+
+For power-law noise the two variances differ by a known factor given by the
+bias functions of [Barnes (1969)](@cite barnes-1969-bias-functions) and
+[Barnes and Allan (1990)](@cite barnes-1990-dead-time). This page defines
+those functions, shows how to correct an Allan deviation with them, and
+states the limits of the correction.
 
 ## The bias functions
 
@@ -45,17 +46,17 @@ end
 White FM needs no correction. On white PM the uncorrected deviation reads
 low at ``M = 1`` and high beyond it, and falls as ``τ^{-1/2}``, the slope of
 white FM. On flicker FM it reads high by an amount that fades once
-``M > r``, and on random-walk FM by a factor that settles there, where
-``B_3`` tends to 2/3
+``M > r``, and on random-walk FM it reads high by a factor that settles
+once ``M > r``, where ``B_3`` tends to 2/3
 ([Barnes and Allan (1990), Eq. (8)](@cite barnes-1990-dead-time)).
 
 ### Bias function parameters
 
 The ratio ``r=T/τ`` is greater than 1 for readings with dead time, 1 for
 adjacent readings, and less than 1 for overlapping readings. For
-``B_3`` the same ratio is ``T_0/τ_0``, using each individual reading
+``B_3``, the ratio is ``T_0/τ_0``, computed from each individual reading
 before forming the block average. All three functions require finite
-``r``. Only ``B_2`` accepts ``r=0``.
+``r``, and only ``B_2`` accepts ``r=0``.
 
 The exponent ``μ`` is the Allan variance slope in ``σ_y^2(τ) ∝ τ^μ``.
 Use a real value from −2 through 2 or one of the following noise labels.
@@ -147,9 +148,9 @@ end
 ```
 
 The result is ``σ_y(τ)`` at ``τ = m\,τ_0``, the time measured, not at the
-``m\,T_0`` that the readings span. On the command line the same correction
-is `sigmatau analyze --freq --devs adev --tau0 16 --dead-time 48 --noise
-FFM`, where `--tau0` has to be given: the time column of such a file holds
+``m\,T_0`` that the readings span. On the CLI the same correction is
+`sigmatau analyze --freq --devs adev --tau0 16 --dead-time 48 --noise FFM`,
+where `--tau0` has to be given because the time column of such a file holds
 the period ``T_0``. In Python it is the `dead_time` keyword of `st.adev`.
 
 ## Where the correction holds
@@ -161,9 +162,9 @@ it corrects the normal and overlapping Allan deviations when the noise type
 is selected by hand
 ([Stable32 manual, "Dead Time"](@cite hamilton-2008-stable32-manual)).
 
-- [`adev`](@ref) alone takes `dead_time`, in its overlapping and
+- Only [`adev`](@ref) accepts `dead_time`, in both its overlapping and
   non-overlapped forms. No such functions exist for the modified, Hadamard,
-  total or Thêo estimators, and [`deviation`](@ref) refuses the keyword for
+  total, or Thêo estimators, and [`deviation`](@ref) refuses the keyword for
   them. The CLI correction is available in `analyze`. In the Explorer,
   set dead time and the noise type on the [Data](../explorer/data.md) page
   to see the corrected ADEV on the Stability page.
@@ -181,7 +182,7 @@ is selected by hand
   white PM. In simulation (``2^{20}`` samples, readings of 8 or 16 samples,
   ``r`` = 1.5, 4 and 36) the corrected deviation on flicker PM read 3 to 6 %
   high at ``m = 1`` and 20 to 25 % low at ``m = 16``. On white PM, white
-  FM, flicker FM and random-walk FM it was within 1 % of the deviation of
+  FM, flicker FM, and random-walk FM it was within 1 % of the deviation of
   the whole record at every ``m`` up to 16.
 
 The functions describe ideal averages of a continuous process. A reading
@@ -192,8 +193,8 @@ at ``m = 1``.
 ## Agreement with the published tables
 
 The functions reproduce 2935 of 2958 entries read from the tables of the
-two notes to the four figures printed: ``B_2`` complete, ``B_1`` at
-``r`` = 0.001, 0.01, 1.01 and 2, and ``B_3`` at ``r`` = 0.01, 0.03, 1.01, 2
+two notes to the four figures printed: ``B_2`` complete, ``B_1`` at ``r``
+= 0.001, 0.01, 1.01, and 2, and ``B_3`` at ``r`` = 0.01, 0.03, 1.01, 2,
 and 32. Fifteen entries differ by one unit in the last figure. Eleven of
 those are in the ``B_2`` table of the 1969 note, at places where the 1990
 note prints the value computed here.

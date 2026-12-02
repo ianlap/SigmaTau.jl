@@ -2,17 +2,17 @@
 
 The [Kalman filter](../reference/kalman.md), the Kalman
 [time scales](../reference/ensemble.md), the Kalman predictor of the
-[holdover test](../reference/holdover.md) and the
-[steering loop](../reference/steering.md) describe a clock by a few states
-driven by white noise. This page gives the model, the relation of its
-levels to the coefficients ``h_α`` of [Power-law noise](noise.md), the two
-ways in which flicker noise enters it, and what each of them costs in
-simulation. [`ClockModel`](@ref) holds a model and [`clock_model`](@ref)
-builds one from a noise fit.
+[holdover test](../reference/holdover.md), and the
+[steering loop](../reference/steering.md) describe a clock using a few
+states driven by white noise. This page gives the model, the relation of
+its levels to the coefficients ``h_α`` of [Power-law noise](noise.md),
+the two ways in which flicker noise enters the model, and their accuracy
+and trade-offs in simulation. [`ClockModel`](@ref) holds a model, and
+[`clock_model`](@ref) builds one from a noise fit.
 
 ## The states
 
-With phase ``x``, frequency ``y`` and frequency drift ``d``, the model is
+With phase ``x``, frequency ``y``, and frequency drift ``d``, the model is
 that of [Zucca and Tavella (2015), Eq. (1)](@cite zucca-2015-clock-jumps)
 without its deterministic terms:
 
@@ -22,10 +22,10 @@ dx = y\,dt + \sqrt{q_1}\,dW_1, \qquad dy = d\,dt + \sqrt{q_2}\,dW_2,
 ```
 
 The ``W_i`` are independent Wiener processes: white noise of two-sided
-spectral density ``q_1`` drives the phase, ``q_2`` the frequency and
-``q_3`` the drift. A model without a drift state leaves out ``d`` and
-``W_3``. The clock is read every ``τ_0`` seconds, and a reading is the
-phase plus white noise of variance ``R``:
+spectral density ``q_1`` drives the phase, ``q_2`` drives the frequency,
+and ``q_3`` drives the drift. A model without a drift state leaves out
+``d`` and ``W_3``. The clock is read every ``τ_0`` seconds, and each
+reading is the phase plus white noise of variance ``R``:
 
 ```math
 z_k = x(kτ_0) + v_k .
@@ -73,13 +73,16 @@ states above. Flicker-walk FM is left out either way.
 
 !!! warning "`flicker = false` leaves the flicker FM of a fit out"
     [`powerlaw_fit`](@ref) fits flicker FM by default, and
-    `clock_model(fit; flicker = false)` leaves it out, so the model has
-    less noise than the fit found, and a fit whose only frequency noise is
-    flicker FM is refused, since the model would have none. On a clock with a flicker floor its
-    filter claims several times less error than it makes
+    `clock_model(fit; flicker = false)` omits it, so the model contains
+    less noise than the fit found. A fit whose only frequency noise is
+    flicker FM is rejected because the resulting model would have no
+    process noise.
+
+    On a clock with a flicker floor, a filter without flicker states
+    underestimates its actual error by several times
     ([What the states buy](@ref)). The `:stein` time scale of
-    [`timescale`](@ref) is the one place that needs a model without the
-    states.
+    [`timescale`](@ref) is the only case that requires a model without
+    those states.
 
 ## Over one step
 
@@ -115,71 +118,78 @@ process_noise(m, 10.0) ≈ Φ * Q * Φ' + Q
 ```
 
 !!! note "Continuous time and sampled records"
-    The model is in continuous time, and its Allan variance is that of the
-    table at every ``τ``. [`noise_gen`](@ref) draws the power law of a
-    sampled record ([Simulated noise](@ref)) and [`powerlaw_sigma`](@ref)
-    evaluates it. On random-walk FM the sampled record has half as much
-    Allan variance again at ``τ_0`` and the same within 1 % from
-    ``16τ_0``. On a `noise_gen` record of random-walk FM alone, the filter
-    of the matching model therefore claimed 1.3 times too little one sample
-    ahead and 1.02 times at 16 samples. On a record from
-    [`simulate_clock`](@ref), which draws from the model itself, the two
-    agreed within 1 %. The difference matters only where random-walk FM
-    leads at ``τ_0``.
+    The model is defined in continuous time, so its Allan variance matches
+    the table at every ``τ``. [`noise_gen`](@ref) draws the power law of a
+    sampled record ([Simulated noise](@ref)), which [`powerlaw_sigma`](@ref)
+    evaluates. On random-walk FM, the sampled record has half as much
+    Allan variance again at ``τ_0`` and agrees within 1 % from
+    ``16τ_0``.
+
+    On a `noise_gen` record of random-walk FM alone, the filter of the
+    matching model therefore underpredicted the error by a factor of 1.3
+    one sample ahead and 1.02 at 16 samples. On a record from
+    [`simulate_clock`](@ref), which draws from the continuous-time model
+    itself, the two agreed within 1 %. The difference matters only when
+    random-walk FM dominates at ``τ_0``.
 
 ## Flicker PM in the readings
 
-Flicker PM is noise of the readings that is not white. A filter whose
-``R`` is the white PM alone takes its readings for quieter than they are.
+Flicker PM is correlated noise in the readings rather than white noise.
+A filter whose ``R`` includes only white PM therefore treats its readings
+as quieter than they are.
+
 In simulation, a clock with white FM of ``10^{-12}`` at 1 s was read
-through PM with the Allan deviation at ``τ_0`` of 3.2 ps of white PM, or
-of 32 ps, and with half or nine tenths of that Allan variance from flicker
-PM. At nine tenths, the innovations of such a filter had 7.5 times the
-variance it expected with 3.2 ps and 20 times with 32 ps, and its phase
+through PM having an Allan deviation at ``τ_0`` of 3.2 ps or 32 ps, with
+half or nine tenths of that Allan variance from flicker PM. At nine
+tenths flicker PM, the innovations of that filter had 7.5 times the
+expected variance with 3.2 ps and 20 times with 32 ps, and its phase
 estimate had 2.8 and 3.3 times the Allan deviation of the clock at
 ``τ_0``.
 
 With `flicker = false`, [`clock_model`](@ref) therefore folds the flicker
-PM into ``R``. A filter averages the PM that is faster than its own
-response and follows the rest as if it were the clock, so ``R`` stands for
-the part it averages, as the measurement variance of
+PM into ``R``. A filter averages out PM faster than its own response and
+tracks slower variations as clock phase, so ``R`` represents the averaged
+portion, just as the measurement variance of
 [Van Dierendonck et al. (1984), Eqs. (68)–(69)](@cite van-dierendonck-1984-allan-kalman)
-is the phase noise that a tracking loop does not follow. With
-``σ_{\mathrm{PM}}^2(τ)`` the Allan variance of the white and flicker PM
-together, and ``m`` the last lag at which it exceeds that of the FM terms,
+represents the phase noise outside a tracking loop's bandwidth. With
+``σ_{\mathrm{PM}}^2(τ)`` denoting the combined Allan variance of white
+and flicker PM, and ``m`` denoting the last lag where it exceeds the FM
+terms,
 
 ```math
 R = \frac{(mτ_0)^2\,σ_{\mathrm{PM}}^2(mτ_0)}{3} .
 ```
 
-For white PM alone this is ``h_2/(8π^2 τ_0)`` at every lag. For flicker PM
-it grows with the logarithm of ``m``: in three cases it lay 3 to 7 % above
-the variance of the flicker PM between ``f = 1/(9mτ_0)`` and the Nyquist
-frequency. The paper gives the principle. The formula is this package's.
+For white PM alone, this expression equals ``h_2/(8π^2 τ_0)`` at every
+lag. For flicker PM, it grows with the logarithm of ``m``: in three test
+cases, it lay 3 to 7 % above the flicker PM variance between
+``f = 1/(9mτ_0)`` and the Nyquist frequency. The paper supplies the
+principle, and the formula above is specific to this package.
 
 ```@example clockmodel
 h = Dict(2 => 8π^2 * 1e-24, 1 => 2e-22, 0 => 2e-24, -2 => 1e-30 / 2π^2)
 clock_model(h; tau0 = 1.0, flicker = false)    # white PM alone: R = 1e-24
 ```
 
-No white ``R`` makes a filter right about flicker PM. Its slow part is
-still followed as phase of the clock, and the innovations stay correlated:
-across the four cases of the same simulation the normalized innovations of
-the folded model had 0.57 to 0.69 of the variance it expected and a lag-1
+No white ``R`` fully models flicker PM because its slow component is
+still tracked as clock phase and its innovations remain correlated. Across
+the four cases of the same simulation, the normalized innovations of the
+folded model had 0.57 to 0.69 of the expected variance and a lag-1
 autocorrelation of 0.28 to 0.63, so [`innovation_check`](@ref) fails the
-folded model on such a clock. The Markov states below, the default, give
-the flicker PM a model of its own.
+folded model on such a clock. The Markov states described below, which are
+the default, model the flicker PM directly.
 
-The fit has to hold the flicker PM term for either treatment to work.
-Fitted with white PM, white FM and random-walk FM alone, the flicker PM
-passes for white FM. On the same clock [`powerlaw_fit`](@ref) with
-`alphas = [2, 0, -2]` returned 2.6 and 4.3 times the true ``q_1`` with
-3.2 ps, at one half and nine tenths flicker, and 93 and 216 times with
-32 ps. With ``α = 1`` in the fit the median was within 1 % of the truth.
-Single records of 65 536 samples were within 10 % with 3.2 ps and ran from
-zero to twice the truth with 32 ps, where white FM is a small part of the
-curve. The fit told the two PM types apart: the flicker PM level came out
-within 8 % on every record.
+The noise fit must include the flicker PM term for either treatment to
+work, since otherwise flicker PM is misclassified as white FM. On the
+same clock, [`powerlaw_fit`](@ref) with `alphas = [2, 0, -2]` returned 2.6
+and 4.3 times the true ``q_1`` at 3.2 ps (for one half and nine tenths
+flicker), and 93 and 216 times at 32 ps. When ``α = 1`` was included in
+the fit, the median was within 1 % of the true value.
+
+Individual records of 65 536 samples stayed within 10 % at 3.2 ps and
+ranged from zero to twice the true value at 32 ps, where white FM is only
+a small fraction of the stability curve. In every record, the fit
+separated the two PM types, recovering the flicker PM level within 8 %.
 
 ## Flicker states
 
@@ -243,31 +253,34 @@ hline!([sqrt(2log(2))]; ls = :dash, label = "flicker FM, √(2 ln 2 · h₋₁)"
 ```
 
 The paper places its first process to peak at ``τ_0`` and spaces the rest
-by 8 or 16. Here the first time constant is the lower end of the band of
-the states, the ratio is 10, and the level follows from ``h_{-1}`` by the
-relation above. What the ladder lacks at ``τ_0`` is added as white FM, so
-that the Allan variance of the model there is the ``2h_{-1}`` of sampled
-flicker FM. A ladder from ``τ_0`` then has between 0.94 and 1.03 times the
-Allan deviation of sampled flicker FM across its band, lowest at the upper
-end, where the ladder stops.
+by factors of 8 or 16. Here, the first time constant sits at the lower end
+of the flicker band, the spacing ratio is 10, and the variance follows
+from ``h_{-1}`` by the relation above.
+
+Any variance that the ladder lacks at ``τ_0`` is added as white FM so
+that the model's Allan variance there matches the ``2h_{-1}`` of sampled
+flicker FM. A ladder starting at ``τ_0`` then stays between 0.94 and 1.03
+times the Allan deviation of sampled flicker FM across its band, reading
+lowest at the upper end where the ladder stops.
 
 ### Flicker PM
 
-The same construction one integration up gives flicker PM states. Markov
-phase processes ``p_j`` of variance ``σ^2 = h_1 \ln 10/(4π^2)`` add to
-each reading and not to the phase,
+The same construction shifted up by one integration yields flicker PM
+states. Markov phase processes ``p_j`` of variance
+``σ^2 = h_1 \ln 10/(4π^2)`` add to each reading rather than to the clock
+phase,
 
 ```math
 z_k = x(kτ_0) + \sum_j p_j(kτ_0) + v_k ,
 ```
 
-so that flicker PM stays noise of the readings, as white PM is, but with
-memory. The filter estimates the ``p_j`` and keeps them out of the phase.
-What the ladder lacks at ``τ_0`` is added to ``R`` as white PM. A ladder
-from ``τ_0`` has between 0.99 and 1.03 times the Allan deviation of
-sampled flicker PM across its band. The paper treats flicker FM only, in
-a filter without measurement noise. Markov states in the readings are this
-package's own.
+so flicker PM remains measurement noise with memory rather than clock
+noise, allowing the filter to estimate ``p_j`` and separate them from the
+phase. Any variance that the ladder lacks at ``τ_0`` is added to ``R`` as
+white PM, giving a ladder from ``τ_0`` that stays between 0.99 and 1.03
+times the Allan deviation of sampled flicker PM across its band. While the
+paper treats only flicker FM in a filter without measurement noise, Markov
+states in the readings are specific to this package.
 
 ```@example clockmodel
 clock_model(h; tau0 = 1.0)
@@ -275,13 +288,16 @@ clock_model(h; tau0 = 1.0)
 
 ### Where the states sit
 
-The states are placed only where a flicker matters. The band of each
-flicker runs from the first to the last ``τ``, between ``τ_0`` and
-`tau_max`, at which it holds at least a quarter of the Allan variance of
-the model. The time constants start at the lower end and rise by decades
-until one reaches the upper end: ``1 + ⌈\log_{10}(τ_2/τ_1)⌉`` states for a
-band from ``τ_1`` to ``τ_2``. A flicker that never holds a quarter gets no
-states. `fm_band` and `pm_band` place the states by hand.
+States are placed only where a flicker component is significant. The band
+for each flicker runs from the first to the last ``τ``, between ``τ_0``
+and `tau_max`, where it contributes at least a quarter of the model's
+Allan variance.
+
+Time constants start at the lower end and rise by decades until reaching
+the upper end, requiring ``1 + ⌈\log_{10}(τ_2/τ_1)⌉`` states for a band
+from ``τ_1`` to ``τ_2``. A flicker component that never reaches a quarter
+of the variance receives no states, though `fm_band` and `pm_band` can
+place states manually.
 
 | Clock | Band | States |
 |:---|:---|---:|
@@ -289,26 +305,27 @@ states. `fm_band` and `pm_band` place the states by hand.
 | quartz: flicker floor ``10^{-12}`` from 1 s, random-walk FM from 3000 s | 1.3 s to 7500 s | 5 |
 | white FM ``10^{-12}`` at 1 s, flicker floor ``10^{-14}``, random-walk FM from 390 s | none | 0 |
 
-A band that starts above ``τ_0`` leaves the ladder short at its lower end,
-where the other noises hold three quarters of the variance. The Allan
-deviation of seven whole models, with one or both flickers and with and
-without random-walk FM, stayed between 0.94 and 1.03 times that of the
-power law each stands for, from ``τ_0`` to `tau_max`.
+A band starting above ``τ_0`` leaves the ladder incomplete at its lower
+end because other noises hold three quarters of the variance there. Across
+seven complete models, with one or both flickers and with or without
+random-walk FM, the Allan deviation stayed between 0.94 and 1.03 times
+that of the target power law from ``τ_0`` to `tau_max`.
 
 ### What the states buy
 
-The figures of this section are from simulation, on records of 65 536
+The figures in this section come from simulation on records of 65 536
 samples at 1 s from [`noise_gen`](@ref).
 
-**Flicker FM.** Two clocks, 256 records each, models fitted to the whole
-record with [`powerlaw_fit`](@ref), and the Kalman predictor of
-[`holdover`](@ref) started after 8192 s. The four models are
+**Flicker FM.** Two clocks, 256 records each, had models fitted to the
+whole record with [`powerlaw_fit`](@ref), and the Kalman predictor of
+[`holdover`](@ref) was started after 8192 s. The four models are
 `clock_model(fit)` of a fit with `alphas = [2, 0, -2]`, the same model
 retuned on the record by [`tune_q`](@ref),
 `clock_model(fit; flicker = false)` of the default fit, and
 `clock_model(fit)` of the default fit.
-The first table gives the median RMS error of the prediction at 10, 100,
-1000 and 10 000 s over that of the true levels with states.
+
+The first table gives the median RMS prediction error at 10, 100, 1000,
+and 10 000 s divided by that of the true levels with states.
 
 | Model | Maser | Quartz |
 |:---|:---|:---|
@@ -317,8 +334,8 @@ The first table gives the median RMS error of the prediction at 10, 100,
 | default fit, flicker FM left out | 1.10, 1.15, 1.09, 1.22 | 1.25, 1.27, 1.40, 1.25 |
 | default fit, flicker FM kept | 1.00, 1.00, 1.00, 1.04 | 1.00, 1.00, 1.00, 1.00 |
 
-The second gives the median RMS error over the error that the filter
-itself claimed.
+The second table gives the ratio of the median RMS error to the error
+predicted by the filter.
 
 | Model | Maser | Quartz |
 |:---|:---|:---|
@@ -329,57 +346,66 @@ itself claimed.
 
 The standard error of a median is 0.03 or less in the first table and
 2.5 % or less in the second, except for the maser with its flicker FM
-left out, where it reaches 8 % at 1000 s and 20 % at 10 000 s.
+omitted, where it reaches 8 % at 1000 s and 20 % at 10 000 s.
 
-A fit without the term spreads the flicker over white and random-walk FM.
-Its predictions are up to 51 % worse, and at long times it claims 4 to 7
-times the error it makes. Retuning the two levels by maximum likelihood does not bring the long
-predictions closer: they are as far from the states as those of the fit it
-starts from, 2 to 55 % worse. Its claim
-is right one sample ahead, where [`tune_q`](@ref) sets the size of the
-levels, and too large beyond: 2 to 8 times the error it makes at 1000 and
-10 000 s. Leaving a fitted flicker out
-removes that noise from the model, and the filter claims several times
-less than the error it makes. In that row the long-time figures depend on
-how much random-walk FM each fit found: at 10 000 s on the maser the ratio
-was between 1.4 and 30 in four records out of five. In 3 of the 256
-quartz records the fit put all of the FM noise into its flicker term, the
-model without it had no clock noise left, and its filter claimed
-thousands of times less than the error it made. With the states the
-predictions are within 4 % of those of the true levels, and the claim
-within 5 % of the error.
+- **Omitted flicker term (`alphas = [2, 0, -2]`):** Without a flicker FM
+  term, the fit spreads the flicker noise across white and random-walk FM.
+  Its predictions are up to 51 % worse, and at long horizons the filter
+  overpredicts its error by a factor of 4 to 7.
+- **Retuned two-state model ([`tune_q`](@ref)):** Retuning the two levels
+  by maximum likelihood does not bring long predictions closer to the
+  true-state model, leaving them 2 to 55 % worse. The predicted
+  uncertainty matches at one sample ahead, where `tune_q` fits the
+  levels, but overpredicts the actual error by a factor of 2 to 8 at 1000
+  and 10 000 s.
+- **Flicker FM fitted but omitted (`flicker = false`):** Removing the
+  fitted flicker FM noise causes the filter to underestimate its error by
+  a wide margin. At 10 000 s on the maser, the ratio depended on how much
+  random-walk FM each fit found, lying between 1.4 and 30 in four records
+  out of five; in 3 of the 256 quartz records, the fit placed all FM noise
+  into the flicker term, leaving no clock noise and causing the filter to
+  underpredict its error by thousands of times.
+- **Full model with Markov states:** Keeping the fitted flicker FM states
+  keeps predictions within 4 % of the true-level model and keeps predicted
+  errors within 5 % of the realized error.
 
-The ladder is an approximation, and a long record resolves it.
-[`innovation_check`](@ref) failed every model of the tables on every
-record but one, the true levels with states included: with states the
-lag-1 autocorrelation was 0.017 on the maser and −0.017 on the quartz,
-against a bound of ±0.0077. With states from ``τ_0`` to the record length
-in place of the default band, the test passed on 225 of the 256 maser
-records, and the predictions moved by 0.3 % in the median at 10 000 s and
-by less below it. On the quartz, whose band already starts near ``τ_0``,
-nothing changed.
+Because the decade-spaced ladder is an approximation, a long record
+resolves its residual mismatch. [`innovation_check`](@ref) failed every
+model in the tables on every record except the true-level model with
+states, which had a lag-1 autocorrelation of 0.017 on the maser and −0.017
+on the quartz against a test bound of ±0.0077.
 
-**Flicker PM.** In the four cases of
-[Flicker PM in the readings](@ref), the innovations of the model with
-states had 0.98 to 0.99 of the variance it claimed and a lag-1
-autocorrelation of −0.009 to −0.014, where the folded model had 0.28 to
-0.63. That is still outside the bound of the test, which passed on 4 of
-the 64 records. Against the folded model the states predicted the next
-reading 4 and 10 % better with 3.2 ps and 15 and 25 % better with 32 ps,
-0.5 to 6 % better at 10 s and 0.3 to 2 % at 100 s. The phase estimate
-itself gained less: its RMS error was 2 to 8 % smaller than that of the
-folded model, whose own was 2 to 8 % smaller than with the white PM alone
-as ``R``. The slow part of flicker PM cannot be told from the clock by any
-of the three.
+When states spanned from ``τ_0`` to the record length instead of the
+default band, the test passed on 225 of the 256 maser records, while
+median predictions changed by 0.3 % at 10 000 s and less below it. On
+the quartz clock, whose default band already starts near ``τ_0``, nothing
+changed.
 
-**In a time scale.** In the `:greenhall` scale of three equal clocks with
-flicker PM on the readings of two, the states left the weights equal and
-changed the Allan deviation of the implicit ensemble mean by 0.2 % at
-most. The scale read at the clock without flicker PM was 11 to 14 %
-quieter at 16 to 64 s than with the fold, 16 % noisier at 1 s, and the
-same from 1000 s. Among unequal clocks the weights moved: flicker PM of 35
-times the Allan deviation of the quietest clock at ``τ_0`` on its readings
-took its weight from 0.76 to 0.75 with the fold and to 0.69 with states.
+**Flicker PM.** In the four cases of [Flicker PM in the readings](@ref),
+the innovations of the model with states had 0.98 to 0.99 of the expected
+variance and a lag-1 autocorrelation of −0.009 to −0.014, compared with
+0.28 to 0.63 for the folded model. That residual correlation remains
+outside the check's bound, so the test passed on only 4 of the 64 records.
 
-The levels are only as good as the fit. At the longest ``τ`` of a short
-record, flicker FM and random-walk FM are hard to tell apart.
+Compared with the folded model, Markov states improved one-step-ahead
+reading predictions by 4 and 10 % at 3.2 ps and by 15 and 25 % at 32 ps,
+with gains of 0.5 to 6 % at 10 s and 0.3 to 2 % at 100 s. The phase
+estimate itself improved less, with RMS error 2 to 8 % smaller than the
+folded model (which was itself 2 to 8 % smaller than using white PM alone
+as ``R``), because the slow part of flicker PM cannot be distinguished
+from clock phase by any of the three models.
+
+**In a time scale.** In the `:greenhall` time scale of three equal clocks
+with flicker PM on the readings of two, adding states kept the weights
+equal and changed the Allan deviation of the implicit ensemble mean by at
+most 0.2 %. The scale read at the clock without flicker PM was 11 to 14 %
+quieter at 16 to 64 s than with the folded model, 16 % noisier at 1 s, and
+identical from 1000 s onward.
+
+Among unequal clocks, the weights shifted: adding flicker PM of 35 times
+the quietest clock's Allan deviation at ``τ_0`` reduced that clock's
+weight from 0.76 to 0.75 with the folded model and to 0.69 with states.
+
+The state levels are only as accurate as the underlying fit. At the
+longest ``τ`` of a short record, flicker FM and random-walk FM remain
+difficult to distinguish.

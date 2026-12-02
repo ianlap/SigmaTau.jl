@@ -1,8 +1,8 @@
 # Bibliography
 
-The sources that the documentation and the docstrings cite, in
-alphabetical order. A citation in the text links to its entry here and
-names the section, the equation or the table that supports the statement.
+This bibliography lists, in alphabetical order, the sources cited in the
+documentation and docstrings. A citation in the text links to its entry
+here and names the section, equation, or table that supports the statement.
 Each entry gives a DOI or a public address where one exists. The papers
 and standards themselves are not distributed with the package.
 

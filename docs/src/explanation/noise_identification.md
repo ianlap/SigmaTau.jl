@@ -50,10 +50,10 @@ The main test is that of
 4. After ``d`` differences the exponent of the noise is
    ``α = 2 - 2(δ + d)``.
 
-The estimate is a real number. On the record as sampled (``m = 1``) it is
-rounded to the nearest integer, as the paper does. The test is reliable
-from about 30 points ([SP1065 §5.5.6](@cite riley-2008-sp1065)), and it is
-used while ``N/m ≥ 30``.
+The estimate is a real number. On the unsampled record (``m = 1``) it is
+rounded to the nearest integer, following the published procedure. The test
+is reliable from about 30 points ([SP1065 §5.5.6](@cite riley-2008-sp1065)),
+and it is used while ``N/m ≥ 30``.
 
 Samples farther than five standard deviations from the mean of the record
 are left out of the test.
@@ -68,38 +68,45 @@ each.
 
 **Flicker FM and random-walk FM.** The second differences of decimated
 phase have lag-1 correlations of ``(9 \ln 3 - 16 \ln 2)/(8 \ln 2) ≈ -0.217``
-and 1/4 on these two, where the discrete-time model has −1/3 and 0. The
-estimate therefore settles on ``α = -1.45`` and −2.4, not −1 and −2. After
-a third difference it reads −3.0, −3.93 and −4.57 on random-walk,
-flicker-walk and random-run FM. All five values follow from the generalized
+and 1/4 on these two noise types, whereas the discrete-time model gives −1/3
+and 0. The estimate therefore settles on ``α = -1.45`` and −2.4 instead of
+−1 and −2. After a third difference it reads −3.0, −3.93, and −4.57 on
+random-walk, flicker-walk, and random-run FM, matching the generalized
 autocovariances of
-[Greenhall and Riley (2003)](@cite greenhall-2003-edf-stability). For
-``m ≥ 2`` the limits between the FM labels are placed halfway between the
-readings, at −0.72, −1.92, −3.46 and −4.25, where rounding puts them at the
+[Greenhall and Riley (2003)](@cite greenhall-2003-edf-stability).
+
+For ``m ≥ 2``, the limits between the FM labels are placed halfway between
+those readings at −0.72, −1.92, −3.46, and −4.25, rather than at the
 half-integers. Rounding at −1.5 cuts through the middle of the flicker FM
-readings: in simulation (4096 points) flicker FM keeps its label in 71 % of
-records at ``m = 8`` and 48 % at ``m = 64`` with rounding, and in 100 % and
-87 % with these limits.
+distribution: in simulation (4096 points), flicker FM keeps its label in
+71 % of records at ``m = 8`` and 48 % at ``m = 64`` with rounding, compared
+to 100 % and 87 % with these limits.
 
-**Flicker PM.** Decimation whitens it. On records of 16 384 points the
-estimate averages 1.0 at ``m = 1``, 1.5 at ``m = 16`` and 1.8 at
-``m = 256``, and the test alone calls flicker PM white in 45 % of records
-at ``m = 16`` and in 94 % at ``m = 256``. From ``m = 4`` a white PM result
-is therefore checked with ``R(n)``, the ratio of the modified to the plain
-Allan variance ([SP1065 §5.5.2 and §5.10](@cite riley-2008-sp1065)), which
-reads every sample of the record. ``R(n)`` is ``1/m`` on white PM and falls
-only as ``1/\ln m`` on flicker PM. A result nearer the flicker PM value is
-relabeled. Flicker PM then keeps its label in 99 % of those records or
-more, and white PM loses its own in 0.3 % at most.
+**Flicker PM.** Decimation whitens flicker PM. On records of 16 384
+points, the lag-1 estimate averages 1.0 at ``m = 1``, 1.5 at ``m = 16``, and
+1.8 at ``m = 256``, so the lag-1 test by itself mislabels flicker PM as
+white PM in 45 % of records at ``m = 16`` and 94 % at ``m = 256``. Starting
+at ``m = 4``, any white PM result is therefore checked with ``R(n)``, the
+ratio of the modified to the plain Allan variance
+([SP1065 §5.5.2 and §5.10](@cite riley-2008-sp1065)), which uses every
+sample of the record.
 
-**PM or FM.** With few decimated points the test takes FM for PM, the
-costly mistake: in simulation (8192 points) white FM in 8 % of records at
-64 points and in 22 % at 32. ``R(n)`` is 1/2, 27/40 and 33/40 on white,
-flicker and random-walk FM, against 0.26 on flicker PM at ``m = 16`` and
-less beyond. From ``m = 16`` a PM result stands only if ``R(n)`` lies
-nearer its flicker PM value than 1/2. One that fails is reported as white
-FM. With this rule, and with the conditions of the next section below 30
-points, none of the 1500 simulated records of white FM was labeled PM at
+Because ``R(n)`` equals ``1/m`` on white PM and falls only as ``1/\ln m``
+on flicker PM, a result closer to the flicker PM value is relabeled as
+flicker PM. With this check, flicker PM retains its label in 99 % or more
+of those records, while white PM is mislabeled in at most 0.3 %.
+
+**PM or FM.** With few decimated points, the lag-1 test can mistake FM for
+PM, which causes overly narrow intervals. In simulation (8192 points), white
+FM was mislabeled as PM in 8 % of records at 64 points and 22 % at 32
+points. By contrast, ``R(n)`` equals 1/2, 27/40, and 33/40 on white,
+flicker, and random-walk FM, compared to 0.26 on flicker PM at ``m = 16``
+and smaller values at larger ``m``.
+
+From ``m = 16`` onward, a PM result stands only if ``R(n)`` is closer to
+its flicker PM value than to 1/2; otherwise it is reported as white FM.
+Together with the conditions below 30 points in the next section, this rule
+prevented any of 1500 simulated white FM records from being labeled PM at
 any averaging factor from 64 to 2048.
 
 ## Fewer than 30 averaged points
@@ -116,64 +123,66 @@ B_1(N, μ) = \frac{N\,(1 - N^{μ})}{2\,(N - 1)\,(1 - 2^{μ})} ,
 ```
 
 which is ``N/2`` on random-walk FM, ``N \ln N / (2 (N-1) \ln 2)`` on
-flicker FM, 1 on white FM and ``2(N+1)/(3N)`` on PM. The measured ratio is
+flicker FM, 1 on white FM, and ``2(N+1)/(3N)`` on PM. The measured ratio is
 compared with the geometric means of neighboring values, and a PM result is
 split into white and flicker PM with ``R(n)``. The test stops at
 random-walk FM.
 
-Three choices here are the package's own.
+Three choices here are specific to this package.
 
 - **The length ``N``.** The expected ratios are evaluated at the number of
-  averaged values the ratio was computed from, which is the ``N`` of the
-  definition. `identify_noise(...; b1_length=:record)` evaluates them at
-  the length of the whole record, which follows Stable32's labels more
-  closely. At that length the limit for random-walk FM lies far above what
-  a few values can reach. In simulation (1024 points, 6 to 24 averaged
-  values) the record length finds random-walk FM in at most 2 % of records
-  and flicker FM in 23 to 46 %, where the default finds them in 59 to 74 %
-  and 34 to 78 %. White FM pays for it: 71 to 96 % against 86 to 100 %.
-- **A floor of 6 values.** With 2 to 4 values the ratio is close to a coin
-  toss, so below 6 averaged values the result is the one found at
-  ``⌊N/6⌋``, the longest averaging factor that still has 6. The value 6
-  comes from simulation, not from the literature.
-- **Two conditions for PM.** In a sum of power-law noises the dominant
-  type only gets redder toward longer ``τ``. A result from fewer than 30
-  points is therefore PM only if the result at ``⌊N/30⌋``, the longest
-  averaging factor that has 30 points, is PM, and ``R(n)`` at ``m``
-  agrees. With 6 points or more ``R(n)`` must lie below the midpoint of
-  ``1/m`` and 1/2, the value it takes where white PM and white FM hold
-  equal shares of the Allan variance, and it then decides between white
-  and flicker PM. With fewer it must lie on the white PM side of the limit
-  between the two PM types, and it is read at ``⌊N/4⌋`` where ``m`` is
-  larger. Below ``m = 16``, which a record shorter than 480 samples
-  reaches with fewer than 30 points, a PM result of the ``B_1`` test takes
-  the place of ``R(n)``. Every other result is the FM type of the ``B_1``
-  ratio, with white FM for a PM result of it.
+  averaged values used to compute ``B_1``, matching the definition of
+  ``N``. Passing `identify_noise(...; b1_length=:record)` evaluates them at
+  the full record length instead, matching Stable32 more closely. At the
+  full record length, the random-walk FM threshold lies above what a few
+  values can reach: in simulation (1024 points, 6 to 24 averaged values),
+  record-length thresholds find random-walk FM in at most 2 % of records
+  and flicker FM in 23 to 46 %, whereas the default finds them in 59 to
+  74 % and 34 to 78 % (with white FM accuracy changing from 86 to 100 % down
+  to 71 to 96 %).
+- **A floor of 6 values.** With 2 to 4 values the ratio is unreliable, so
+  below 6 averaged values the label from ``⌊N/6⌋`` (the longest averaging
+  factor with at least 6 values) is reused. The threshold of 6 comes from
+  simulation rather than from the literature.
+- **Two conditions for PM.** In a sum of power-law noises, the dominant
+  type only becomes redder toward longer ``τ``. A result from fewer than 30
+  points is therefore labeled PM only if the result at ``⌊N/30⌋`` (the
+  longest averaging factor with at least 30 points) is PM, and ``R(n)`` at
+  ``m`` agrees. With 6 points or more, ``R(n)`` must fall below the midpoint
+  of ``1/m`` and 1/2 (where white PM and white FM hold equal shares of the
+  Allan variance) to distinguish white PM from flicker PM. With fewer than
+  6 points, ``R(n)`` must fall on the white PM side of the limit between
+  the two PM types, evaluated at ``⌊N/4⌋`` when ``m`` is larger. Below
+  ``m = 16`` (reached with fewer than 30 points only on records shorter than
+  480 samples), a PM result from the ``B_1`` test substitutes for ``R(n)``.
+  Every other result takes the FM type from the ``B_1`` ratio, mapping a PM
+  result from ``B_1`` to white FM.
 
-The conditions guard both ways. FM noise is not labeled PM on the strength
-of a few points, and white PM is not labeled FM: in simulation (1024
-points) the ``B_1`` ratio alone takes white PM for FM in one record in six
-at 16 averaged points and in one in three at 8, which puts the FM bias
-factor of the total estimators on PM noise, and with the conditions white
-PM keeps its label down to 2 points. The cost falls on flicker PM with
-fewer than 6 averaged points, which was labeled white FM in four records
-in five or more (78 % of the records of 1024 points, 86 % of those of
-8192) and flicker PM in none. Its interval is then wide, and the total,
-modified total and Hadamard total variances read 19, 10 and 25 % high at 4
-points.
+These conditions protect against both errors. Neither is FM noise labeled PM
+from a handful of points, nor is white PM mislabeled FM: in simulation
+(1024 points), the ``B_1`` ratio by itself mislabels white PM as FM in one
+record in six at 16 averaged points and one in three at 8, applying an FM
+bias factor to PM noise in total estimators, whereas these conditions
+preserve the white PM label down to 2 points.
 
-With `b1_length=:record` neither the floor nor the conditions apply: the
-result of the ``B_1`` test stands, subject to the ``R(n)`` check of the
-previous section. `identify_noise(...; b1=false)` leaves the ratio out,
-so that an FM result from fewer than 30 points is the type found at
-``⌊N/30⌋``.
+The cost falls on flicker PM with fewer than 6 averaged points, which is
+labeled white FM in 78 % of 1024-point records and 86 % of 8192-point
+records, and never flicker PM. Its confidence interval becomes wider as a
+result, and the total, modified total, and Hadamard total variances read
+19 %, 10 %, and 25 % high at 4 points.
 
-The lag-1 test removes a quadratic from each decimated series, but the
-standard variance of the ``B_1`` ratio is taken from the record as given. A
-linear frequency drift that dominates the Allan deviation at the longest
-averaging times is therefore labeled random-walk FM there by the Allan
-family. The deviation itself rises with the drift, so remove the drift
-first with [`detrend`](@ref) if those points matter.
+With `b1_length=:record`, neither the floor nor the PM conditions apply, so
+the ``B_1`` result stands subject only to the ``R(n)`` check of the
+previous section. Passing `identify_noise(...; b1=false)` disables the
+``B_1`` ratio altogether, returning the FM type found at ``⌊N/30⌋``
+whenever fewer than 30 points remain.
+
+While the lag-1 test removes a quadratic from each decimated series, the
+standard variance in the ``B_1`` ratio uses the record as given. A linear
+frequency drift that dominates the Allan deviation at the longest averaging
+times is therefore labeled random-walk FM by the Allan family. Because the
+deviation itself also rises with drift, remove the drift first with
+[`detrend`](@ref) if those points matter.
 
 ## The Hadamard family
 
@@ -184,28 +193,32 @@ are also blind to linear frequency drift, and by default their labels are
 too: the noise type is identified on the record less its least-squares
 quadratic.
 
-On that record the ``B_1`` ratio is not used. Its limits are those of a
-record with the drift left in: in simulation, at 16 averaged values,
-removing the quadratic lowered the mean ratio from 7.8 to 3.2 on
-random-walk FM and from 2.2 to 1.7 on flicker FM. The test also stops at
-random-walk FM, two types short of what the family converges for. With
-fewer than 30 averaged points an FM label is therefore the one found at
-``⌊N/30⌋``, the longest averaging factor that has 30, and a PM label is
-subject to the two conditions above. A change from one FM type to another
-beyond that averaging time is not seen. State it with `noise`.
+The ``B_1`` ratio is not used on that detrended record, because its published
+limits assume the drift remains in the data: in simulation at 16 averaged
+values, removing the quadratic lowered the mean ratio from 7.8 to 3.2 on
+random-walk FM and from 2.2 to 1.7 on flicker FM. Moreover, the ``B_1``
+test stops at random-walk FM, two types short of what the Hadamard family
+converges for.
 
-`remove_drift=false` on [`hdev`](@ref), [`mhdev`](@ref), [`htdev`](@ref),
-[`htotdev`](@ref) and [`mhtotdev`](@ref) identifies the noise on the record
-as given, with the ``B_1`` ratio, which is what Stable32 does. The
-deviation is the same either way, except through the bias factor of
-`htotdev` and `mhtotdev`, which follows the label. In simulation, on white
-FM with a drift that dominates the Allan deviation at the longest
-averaging times, the default labeled the points with 16, 8 and 4 averaged
-values white FM in 98 % of records, and `remove_drift=false` labeled them
-random-walk FM in every record. On flicker-walk and random-run FM it is
-the other way round: with `remove_drift=false` neither was found in any
-record below 30 points, where the default kept the labels it found at 30
-(tables below).
+With fewer than 30 averaged points, an FM label therefore reuses the label
+found at ``⌊N/30⌋`` (the longest averaging factor with at least 30 points),
+and a PM label remains subject to the two conditions above. Any transition
+from one FM type to another beyond that averaging time is not detected
+automatically; specify it with `noise`.
+
+Passing `remove_drift=false` to [`hdev`](@ref), [`mhdev`](@ref),
+[`htdev`](@ref), [`htotdev`](@ref), or [`mhtotdev`](@ref) identifies the
+noise on the unmodified record with the ``B_1`` ratio, matching Stable32.
+The deviation itself is unchanged except through the bias factor of
+`htotdev` and `mhtotdev`, which depends on the label.
+
+In simulation on white FM with a drift that dominates the Allan deviation
+at the longest averaging times, the default labeled 16, 8, and 4 averaged
+values white FM in 98 % of records, whereas `remove_drift=false` labeled
+them random-walk FM in every record. Conversely, on flicker-walk and
+random-run FM, `remove_drift=false` identified neither type below 30
+points, whereas the default kept the labels found at 30 points (see the
+tables below).
 
 ## How far to trust a label
 
@@ -237,22 +250,24 @@ half of the records. Below 30 points the Hadamard family repeats the FM
 label found at 30, an FM label of the Allan family is weak evidence of the
 type, and flicker PM is not found with fewer than 6 points.
 
-The intervals hold up better than the labels, because the wrong label is
-usually a neighbor. In the same simulation the 68.3 % interval of the
-Allan, modified Allan, Hadamard and modified Hadamard deviations, with the
-label found automatically, holds the true value in 64 to 76 % of records on
-every FM noise at every ``N/m`` in the tables. The low end is the Allan
-deviation on random-walk FM at 8 and 4 points. On PM noise the figure is
-66 to 73 % at 32 points or more and 66 to 78 % below, with one exception:
-at 4 points the intervals of the Allan and Hadamard deviations of flicker
-PM, which is labeled white FM there, hold the true value in 96 % of
-records. They are on the safe side and wide: the upper limit is 2.2 and
-2.6 times the lower, where the true label gives 1.25 and 1.3.
+The confidence intervals hold up better than the labels, because an
+incorrect label is usually a neighbor. In the same simulation, the 68.3 %
+interval of the Allan, modified Allan, Hadamard, and modified Hadamard
+deviations (with automatic noise identification) holds the true value in
+64 to 76 % of records across every FM noise and every ``N/m`` in the
+tables, with the low end on Allan deviation of random-walk FM at 8 and 4
+points.
+
+On PM noise, coverage is 66 to 73 % at 32 points or more and 66 to 78 %
+below, with one exception: at 4 points, Allan and Hadamard deviations of
+flicker PM are labeled white FM and hold the true value in 96 % of records.
+Those intervals are conservative and wide, with an upper-to-lower limit
+ratio of 2.2 and 2.6 compared to 1.25 and 1.3 under the true label.
 
 A record whose noise type changes is harder, because near the crossing no
 label is right. On simulated records where white or flicker PM gives way
 to FM between 1/64 and 1/8 of the record, the 68.3 % interval of the
-Allan, Hadamard and total deviations held the true value in 64 to 96 % of
+Allan, Hadamard, and total deviations held the true value in 64 to 96 % of
 records at 16 to 4 averaged points, and that of the modified total and
 Hadamard total deviations in 58 to 86 %.
 
@@ -302,10 +317,10 @@ f = powerlaw_fit(p; alphas = [0, -2])
 println(join(adev(p; noise = f).noise_type, " "))
 ```
 
-The command line takes `--noise auto`, `--noise fit` or a label, and the
-explorer has the same choice under **Noise type**. A type redder than an
-estimator converges for counts as the reddest it does: `:RRFM` given to
-[`adev`](@ref) is taken as `:RWFM`.
+The CLI accepts `--noise auto`, `--noise fit`, or a label, and the Explorer
+provides the same choice under **Noise type**. A noise type redder than an
+estimator supports counts as the reddest type it converges for; for example,
+passing `:RRFM` to [`adev`](@ref) is treated as `:RWFM`.
 
 [Coming from Stable32](../guide/from_stable32.md) lists the points at which
 these labels differ from Stable32's, with the option that reproduces each

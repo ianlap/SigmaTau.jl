@@ -1,11 +1,12 @@
 # # Reading and saving data
 #
-# A record usually arrives as a text file: columns of numbers, a table that
-# a logger wrote, or the export of an instrument or of another program.
-# This tutorial writes three small files, reads each one back as a record,
-# looks at what the reader made of it, and saves a record and its results.
-# [Data and files](../reference/data.md) is the reference for every reader
-# and format.
+# Measurement records usually arrive as text files: delimited columns of
+# numbers, logger tables, or exports from an instrument or third-party
+# tool. This tutorial writes three example files, reads each back into a
+# record, inspects the parsed metadata and gap handling, and saves both a
+# record and its stability results. See
+# [Data and files](../reference/data.md) for the reference covering all
+# readers and formats.
 
 using SigmaTau
 using Dates
@@ -17,9 +18,9 @@ nothing #hide
 
 # ## Columns of numbers
 #
-# The plainest file has a time column and a column of samples, separated by
-# blanks, by commas, or by tabs in a `.tsv` file. This one holds the time
-# and the phase of the simulated clock, both in seconds:
+# The simplest format contains a time column and a sample column separated
+# by spaces, commas, or tabs. The code below writes the elapsed time and
+# phase of the simulated clock, both in seconds:
 
 file = joinpath(dir, "clock.txt")
 open(file, "w") do io
@@ -29,18 +30,19 @@ open(file, "w") do io
 end
 foreach(println, readlines(file)[1:3])
 
-# [`read_phase`](@ref) needs no keywords for it. The sample interval is the
-# step of the time column:
+# [`read_phase`](@ref) parses this two-column layout with no keyword
+# arguments, inferring the sample interval from the step size in the time
+# column:
 
 p = read_phase(file)
 p.tau0, length(p)
 
-# The file is read line by line, so a long log costs the memory of its
-# samples and no more. Keywords cover the other layouts: `value_col` and
-# `time_col` choose the columns, `header` skips lines of text, `scaling`
-# converts the unit of the samples, and a file with a single column takes
-# its sample interval from `tau0`. [`read_frequency`](@ref) reads
-# fractional frequency in the same way.
+# Because the reader streams the file line by line, memory usage scales
+# only with the number of stored samples. Keyword arguments handle other
+# layouts: `value_col` and `time_col` select columns, `header` skips
+# leading text lines, `scaling` converts sample units, and `tau0` sets the
+# sample interval for single-column files. [`read_frequency`](@ref) reads
+# fractional frequency records using the same interface.
 #
 # ```julia
 # read_phase("log.txt"; value_col = 4, header = 1, scaling = 1e-9)  # nanoseconds
@@ -49,10 +51,10 @@ p.tau0, length(p)
 #
 # ## Missing readings
 #
-# A logger that drops readings leaves a file with rows missing. The readers
-# place every sample by its time, so a missing row becomes a missing sample,
-# `NaN`, and the samples on either side of it keep their distance. This file
-# lacks twelve rows:
+# When a logger drops readings, rows are omitted from the file. Because
+# the readers index each sample by its timestamp, a missing row becomes a
+# `NaN` gap sample, preserving the time separation between samples on
+# either side of the gap. The example below omits twelve rows:
 
 gapfile = joinpath(dir, "gaps.txt")
 open(gapfile, "w") do io
@@ -64,24 +66,23 @@ end
 g = read_phase(gapfile)
 length(g), count(isnan, g.x)
 
-# The Allan and Hadamard deviations, their modified and time forms,
-# [`mtie`](@ref) and [`tierms`](@ref) leave the missing samples out, and a
-# result counts the terms that were used:
+# The Allan and Hadamard deviations (including modified and time forms),
+# [`mtie`](@ref), and [`tierms`](@ref) skip `NaN` samples and record the
+# effective number of terms used in `neff`:
 
 adev(p, [8]).neff, adev(g, [8]).neff
 
-# The total, Thêo, parabolic and dynamic estimators and the spectra need a
-# complete record. [Timestamps and gaps](@ref) lists what every function
-# does with missing samples, and
-# [Gaps, outliers and drift](../guide/preparing.md) weighs filling them
-# against analyzing around them.
+# By contrast, the total, Thêo, parabolic, and dynamic estimators, as well
+# as spectral estimators, require a gap-free record. See
+# [Timestamps and gaps](@ref) for a summary of missing-sample behavior by
+# function, and [Gaps, outliers and drift](../guide/preparing.md) for
+# trade-offs between gap filling and gap-tolerant analysis.
 #
 # ## A table from a logger
 #
-# [`read_data`](@ref) reads files that carry more than numbers: a line of
-# column names, units, timestamps, or the header of an instrument. This
-# table holds the offset of a 1 PPS output in nanoseconds, beside a
-# temperature:
+# [`read_data`](@ref) handles structured files that include column headers,
+# unit annotations, timestamps, or instrument headers. The example table
+# below logs a 1 PPS phase offset in nanoseconds alongside temperature:
 
 pps = noise_gen(PhaseData, 600, 1.0; sigma1 = Dict(2 => 1e-9), rng = Xoshiro(2))
 table = joinpath(dir, "gpsdo.csv")
@@ -94,60 +95,61 @@ open(table, "w") do io
 end
 foreach(println, readlines(table)[1:3])
 
-# The reader finds the format, takes the time column and the clock column
-# by their names, and converts the samples to seconds by the unit in the
-# name. The timestamps give the sample interval and the UTC time of the
-# first sample:
+# `read_data` detects the file format automatically, selects the time and
+# clock columns by header name, and scales the values to seconds based on
+# the unit in the column header. The timestamps provide both the sample
+# interval and the UTC start time:
 
 q = read_data(table)
 detect_format(table), q.tau0, start_time(q), q.x[1:2]
 
-# The same call reads the `.phd` and `.frd` files of Stable32, the `.tim`
-# files of TimeLab, the readings of a counter, the BIPM files of
-# UTC − UTC(k) and RINEX clock files. The docstring of [`read_data`](@ref)
-# states how each format is read, how a column is chosen when a table has
-# several, and where a file can be read wrongly.
+# The same function parses Stable32 `.phd` and `.frd` files, TimeLab
+# `.tim` files, counter logs, BIPM UTC − UTC(k) files, and RINEX clock
+# files. Consult the [`read_data`](@ref) docstring for format-specific
+# rules, multi-column selection behavior, and potential parsing pitfalls.
 #
 # ## A first look
 #
-# [`summarize`](@ref) reports what a record holds before any analysis: its
-# length and span, the number of missing samples, the indices of its
-# outliers and the slope of its fractional frequency, per day. `pairs`
-# lists the fields one to a line:
+# [`summarize`](@ref) inspects a record prior to analysis, reporting its
+# length, time span, missing sample count, outlier indices, and linear
+# frequency drift rate per day. Calling `pairs` prints each field on its
+# own line:
 
 pairs(summarize(g))
 
-# [Gaps, outliers and drift](../guide/preparing.md) goes through the
-# preparation of a record. `read_phase` and `read_frequency` can also
-# remove a trend and fill the gaps as they read, with the keywords
-# `detrend` and `fillgaps`.
+# See [Gaps, outliers and drift](../guide/preparing.md) for record
+# preprocessing workflows. Both `read_phase` and `read_frequency` also
+# support detrending and gap filling during import via the `detrend` and
+# `fillgaps` keyword arguments.
 #
 # ## Saving a record
 #
-# [`save`](@ref) writes a record as text, under comment lines that hold
-# the file it came from, its sample interval and its start time:
+# [`save`](@ref) writes a record as plain text with header comment lines
+# storing the source file, sample interval, and start time:
 
 saved = save(joinpath(dir, "pps.txt"), q)
 foreach(println, readlines(saved)[1:6])
 
-# The readers take the last two from those lines, so the file reads back as
-# it was written, without keywords:
+# Because the readers parse `tau0` and the start time directly from those
+# header comments, the saved file reloads identically without keyword
+# arguments:
 
 back = read_phase(saved)
 back.x == q.x, start_time(back) == start_time(q)
 
 # ## Saving results
 #
-# A [`StabilityResult`](@ref) is saved as a table with tab-separated
-# columns, which a spreadsheet opens, under comment lines that describe it.
-# The file begins with those lines and the names of the columns:
+# A [`StabilityResult`](@ref) saves as a tab-separated table with
+# descriptive header comments, making it readable by spreadsheets and
+# external scripts. The first few lines contain the metadata header and
+# column names:
 
 r = adev(q)
 resultfile = save(joinpath(dir, "adev.tsv"), r)
 foreach(println, readlines(resultfile)[1:7])
 
-# [`load`](@ref) returns what `save` wrote, whether a record, a result or a
-# [`StabilitySuite`](@ref):
+# [`load`](@ref) reconstructs any saved record, [`StabilityResult`](@ref),
+# or [`StabilitySuite`](@ref):
 
 load(resultfile).dev == r.dev
 
@@ -157,6 +159,6 @@ suite = stability(q)
 suitefile = save(joinpath(dir, "suite.tsv"), suite; source_file = "gpsdo.csv")
 load(suitefile)[:mdev].dev == suite[:mdev].dev
 
-# The command line and the explorer read the same files
+# Both the CLI and the Explorer read the same file formats
 # ([The record](../reference/cli.md#The-record);
 # [Opening a file](../explorer/data.md#Opening-a-file)).

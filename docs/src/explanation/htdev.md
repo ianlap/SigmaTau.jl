@@ -51,8 +51,9 @@ difference have squares that sum to 6:
 σ_x^2(τ) = \frac{σ^2}{m} .
 ```
 
-The 3 is what the variance's own 2 leaves of the 6. Dividing it out makes
-TDEV on white PM the standard deviation of the ``τ``-average of the phase
+The 3 is what remains of the 6 after dividing out the variance's own
+factor of 2. Dividing by 3 makes TDEV on white PM equal to the standard
+deviation of the ``τ``-average of the phase
 ([SP1065 §5.2.6](@cite riley-2008-sp1065)).
 
 The third difference has coefficients ``(-1, 3, -3, 1)``, whose squares sum
@@ -70,10 +71,10 @@ So 10/3 takes the place of TDEV's 3, and the Hadamard time variance is
              = \frac{\langle (Δ^3\bar x)^2 \rangle}{20} .
 ```
 
-HTDEV is then ``σ/\sqrt{m}`` on white PM, as TDEV is, and the two can be
-read on one plot. On a drifting clock they part: a linear frequency drift
-is a quadratic in the phase, which the third difference removes and the
-second does not.
+HTDEV is then ``σ/\sqrt{m}`` on white PM, matching TDEV so both can be
+read on one plot. On a drifting clock, however, the two diverge because a
+linear frequency drift produces a quadratic in the phase, which the third
+difference removes and the second difference does not.
 
 The same rule holds at any difference order ``d``. The variance divides by
 ``d!`` ([SP1065 §5.2.10, Eq. (24)](@cite riley-2008-sp1065)), the squared
@@ -91,9 +92,9 @@ Each difference is a value less a prediction of it:
 \end{aligned}
 ```
 
-The first bracket is the line through two successive averages, carried one
-step on. The second is the parabola through three. With the two time
-variances above,
+The first bracket is the line through two successive averages, extrapolated
+one step forward. The second is the parabola through three. With the two
+time variances above,
 
 ```math
 \mathrm{rms}\,Δ^2\bar x = \sqrt{6}\;σ_x(τ), \qquad
@@ -101,12 +102,13 @@ variances above,
 ```
 
 ``\sqrt{6}`` TDEV is the RMS error of predicting the next ``τ``-average of
-the phase with the frequency learned from the two before it, and
-``\sqrt{20}`` HTDEV the error with the frequency and the drift learned from
-the three before it. The second needs no factor beyond the modified
-Hadamard variance's own 6. [Holdover and the time deviation](@ref)
-compares both with the measured holdover test, which predicts single
-readings from a least-squares fit.
+the phase from the frequency estimated over the two preceding averages.
+Similarly, ``\sqrt{20}`` HTDEV is the RMS prediction error when both
+frequency and drift are estimated from the three preceding averages, which
+requires no factor beyond the modified Hadamard variance's own 6.
+[Holdover and the time deviation](@ref) compares both statistics against
+the measured holdover test, which predicts single readings from a
+least-squares fit.
 
 ## In numbers
 
