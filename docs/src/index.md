@@ -42,7 +42,7 @@ Every estimator requires a [`PhaseData`](@ref) or [`FrequencyData`](@ref) record
 | CLI | shell scripts and pipelines with CSV or JSON output | [CLI guide](guide/cli.md) |
 | Python | calling SigmaTau functions directly from Python | [Python](guide/python.md) |
 
-All four interfaces run the same underlying numerical algorithms and produce consistent results. Python invokes the Julia functions directly, while the standalone CLI binary (which the Explorer uses as its backend) is verified against the Julia implementation to a relative tolerance of ``10^{-12}``.
+All four interfaces run the same underlying numerical algorithms and produce consistent results. Python invokes the Julia functions directly, while the standalone CLI binary (which the Explorer uses as its backend) is verified against the Julia implementation to a relative tolerance of ``10^{-10}``.
 
 ## Install
 

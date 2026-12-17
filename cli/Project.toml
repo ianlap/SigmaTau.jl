@@ -1,6 +1,6 @@
 name = "SigmaTauCLI"
 uuid = "5b0f7a52-3c1e-4d7e-9a43-8a1f0c2d9e11"
-version = "0.1.0"
+version = "0.8.0"
 
 [deps]
 FFTW = "7a1cc6ca-52ef-59f5-83cd-3a7055c09341"

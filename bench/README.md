@@ -77,49 +77,50 @@ factors 1, 2, 4, …, 512, and computes all ten in one call. `adev` and
 ## Results
 
 Tables 1 and 2 are one run on a workstation with an AMD Ryzen 5 9600X
-(6 cores, 12 threads) under Fedora 44 (Linux 6.19.14): SigmaTau.jl 0.6.0 at
-commit `6565d93`, Julia 1.12.6 with 12 threads, Python 3.14.4, numpy 2.5.4,
-allantools 2024.06 and AllanDeviations.jl 0.3.0. It was idle apart from one
-desktop process using about a third of one core. The record has 25 000
-samples. The three scripts were run three times, and the tables
-are those of the run with the smallest sum of SigmaTau.jl times.
+(6 cores, 12 threads) under Fedora 44 (Linux 7.3.8): SigmaTau.jl 0.8.0 at
+commit `cd1fa9d`, Julia 1.13.4 with 12 threads, Python 3.14.10, numpy 2.4.4,
+allantools 2024.06 and AllanDeviations.jl 0.3.0. The record has 25 000
+samples. SigmaTau.jl was run three times (reporting the run with the
+smallest sum of kernel times), and AllanDeviations.jl and allantools were
+each run once.
 
 **Table 1.** Kernels.
 
 | Kernel | SigmaTau (12 threads) | allantools | Speed-up | AllanDeviations.jl | Speed-up |
 |---|---:|---:|---:|---:|---:|
-| adev | 14.9 µs | 177 µs | 12× | 91.4 µs | 6.1× |
-| mdev | 34.9 µs | 863 µs | 25× | 114 µs | 3.3× |
-| hdev | 20.3 µs | 234 µs | 12× | 95.0 µs | 4.7× |
-| tdev | 36.2 µs | 857 µs | 24× | 114 µs | 3.1× |
-| totdev | 7.36 µs | 530 µs | 72× | 129 µs | 18× |
-| mtotdev | 15.9 ms | 108 s | 6,792× | — | — |
-| htotdev | 15.8 ms | 115 s | 7,278× | — | — |
+| adev | 15.6 µs | 182 µs | 12× | 91.7 µs | 5.9× |
+| mdev | 36.0 µs | 906 µs | 25× | 183 µs | 5.1× |
+| hdev | 21.1 µs | 245 µs | 12× | 100 µs | 4.7× |
+| tdev | 36.0 µs | 893 µs | 25× | 182 µs | 5.1× |
+| totdev | 7.81 µs | 557 µs | 71× | 117 µs | 15× |
+| mtotdev | 7.08 ms | 116 s | 16,384× | — | — |
+| htotdev | 6.38 ms | 125 s | 19,592× | — | — |
 
 **Table 2.** The default call of SigmaTau.jl, against the allantools times
 of Table 1.
 
 | Kernel | SigmaTau kernel-only | SigmaTau default call | allantools | Speed-up (allantools ÷ default call) |
 |---|---:|---:|---:|---:|
-| adev | 14.9 µs | 159 µs | 177 µs | 1.1× |
-| mdev | 34.9 µs | 230 µs | 863 µs | 3.8× |
-| hdev | 20.3 µs | 168 µs | 234 µs | 1.4× |
-| tdev | 36.2 µs | 248 µs | 857 µs | 3.5× |
-| totdev | 7.36 µs | 234 µs | 530 µs | 2.3× |
-| mtotdev | 15.9 ms | 17.6 ms | 108 s | 6,136× |
-| htotdev | 15.8 ms | 16.0 ms | 115 s | 7,188× |
+| adev | 15.6 µs | 155 µs | 182 µs | 1.2× |
+| mdev | 36.0 µs | 192 µs | 906 µs | 4.7× |
+| hdev | 21.1 µs | 191 µs | 245 µs | 1.3× |
+| tdev | 36.0 µs | 138 µs | 893 µs | 6.5× |
+| totdev | 7.81 µs | 122 µs | 557 µs | 4.6× |
+| mtotdev | 7.08 ms | 8.71 ms | 116 s | 13,318× |
+| htotdev | 6.38 ms | 7.47 ms | 125 s | 16,734× |
 
 For the first five estimators the noise identification and the intervals
-take 140 to 230 µs, which is more than the kernel takes, and the ratio falls
-to between 1.1 and 3.8. For `mtotdev` and `htotdev` the kernel is nearly the
-whole call, and the ratio stays between 6000 and 7200.
+take 102 to 170 µs, which is more than the kernel takes, and the ratio falls
+to between 1.2 and 6.5. For `mtotdev` and `htotdev` the kernel is most of
+the call, and the ratio stays above 13 000.
 
 **Thêo1.** On allantools' public phase record of a Cs 5071A against a
 hydrogen maser (`tests/Cs5071A/5071A_phase.txt.gz` in the allantools
 repository, downloaded and not stored here), N = 556 990 at τ₀ = 1 s,
 `theo1` at the octave factors up to m = 524 288 takes 1.44 s as a kernel
 (`ci=false, correct_bias=false`) and 14.0 s as the default call, each the
-fastest of three calls on the same machine and commit with 12 threads. The
+fastest of three calls on the same machine with 12 threads at commit
+`6565d93` (SigmaTau.jl 0.6.0, Julia 1.12.6). The
 default call includes the ThêoBR bias ratio, the mean over the ⌊N/6 − 3⌋
 ladder of AVAR/Thêo1 terms out to half the record, with Thêo1 computed at 47
 factors along it and interpolated between them, as well as the noise
@@ -128,7 +129,8 @@ identification and the intervals. allantools is not timed here.
 ## Reading the tables
 
 **They are for one commit.** The tables are not timed again at each
-release, and they hold for `main` at `6565d93` only.
+release; Tables 1 and 2 hold for `main` at `cd1fa9d` (SigmaTau.jl 0.8.0,
+Julia 1.13.4) and the Thêo1 timing above holds for `6565d93`.
 
 **The ratios are those of one machine.** `totdev`, `mtotdev` and `htotdev`
 use every thread in SigmaTau.jl and one in allantools, so their ratios

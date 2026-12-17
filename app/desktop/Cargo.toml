@@ -1,6 +1,6 @@
 [package]
 name = "sigmatau-explorer"
-version = "0.1.0"
+version = "0.8.0"
 description = "Desktop window for the SigmaTau stability explorer"
 edition = "2021"
 publish = false

@@ -116,8 +116,13 @@ try {
     await page.click("#import-dialog [data-act=load]");
     await settled();
   };
+  const openPanel = async () => {
+    if (!(await page.isVisible("#side"))) await page.click("#rail-panel");
+    await page.locator("#side").waitFor();
+    await page.waitForTimeout(300);
+  };
   const run = async () => {
-    await page.click(".run-btn");
+    await page.click((await page.isVisible(".run-btn")) ? ".run-btn" : "#rail-run");
     await settled();
   };
   const shot = async (name, target = page) => {
@@ -133,6 +138,7 @@ try {
 
   // Synthesis: white PM added to the first clock.
   await go("synthesis");
+  await openPanel();
   await page.fill(".synth-clock[data-i='0'] [data-q=R]", "1e-23");
   await page.locator(":focus").blur();
   await settled();
@@ -140,6 +146,7 @@ try {
 
   // Ensemble, on its own four simulated clocks: the scale, then the hat.
   await start("ensemble");
+  await openPanel();
   await plotted("[data-ref=adev]");
   await settled();
   await shot("ensemble");
@@ -150,6 +157,7 @@ try {
 
   // Live: the simulator, half a minute at ten readings a second.
   await go("live");
+  await openPanel();
   await page.click("[data-ctl=go]");
   await page.waitForTimeout(30_000);
   await shot("live");
@@ -161,8 +169,9 @@ try {
   await load();
   await shot("data", page.locator("#page"));
   await page.click("[data-act=remove-outliers]");
-  await run();
+  await settled();
   await go("stability");
+  await run();
   await shot("stability", page.locator("#page"));
   await go("spectrum");
   await shot("spectrum");
@@ -188,7 +197,6 @@ try {
   await start("data");
   await open(stepFile());
   await load();
-  await run();
   await go("dynamic");
   await plotted(".dyn-single [data-ref=map]");
   await settled();
@@ -205,9 +213,10 @@ try {
   await page.locator(":focus").blur();
   await shot("import", page.locator("#import-dialog"));
   await load();
+  await go("stability");
+  await openPanel();
   for (const dev of ["hdev", "mhdev"]) await page.click(`[data-remove=${dev}]`);
   await run();
-  await go("stability");
   await shot("stability-clocks");
 } finally {
   await browser.close();

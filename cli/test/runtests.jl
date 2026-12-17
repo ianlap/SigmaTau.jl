@@ -1388,14 +1388,15 @@ mktempdir() do dir
             # elapsed_ms differs between runs; compare everything before it.
             strip_t(s) = replace(s, r"\"elapsed_ms\":[^}]*}" => "")
             # The compiled code may round the last bit differently from the JIT
-            # (another CPU target), so the text must match with every number
-            # replaced, and the numbers must agree to 1e-12 relative.
+            # (another CPU target: FMA/SIMD differences can amplify in NNLS fits),
+            # so the text must match with every number replaced, and the numbers
+            # must agree to 1e-10 relative.
             numre = r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"
             function same_output(a, b)
                 replace(a, numre => "#") == replace(b, numre => "#") || return false
                 xs = [parse(Float64, m.match) for m in eachmatch(numre, a)]
                 ys = [parse(Float64, m.match) for m in eachmatch(numre, b)]
-                return all(isapprox(x, y; rtol=1e-12, atol=0) for (x, y) in zip(xs, ys))
+                return all(isapprox(x, y; rtol=1e-10, atol=0) for (x, y) in zip(xs, ys))
             end
             for args in (["analyze", pf, "--devs", "adev,mdev,tdev,totdev,theo1"],
                          ["analyze", pf, "--devs", "totdev,mtotdev,theo1", "--bias", "stable32"],

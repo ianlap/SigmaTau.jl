@@ -86,7 +86,7 @@ Every estimator requires a `PhaseData` or `FrequencyData` record, so the sample 
 | CLI | shell scripts and pipelines with CSV or JSON output | [CLI guide](https://ianlap.github.io/SigmaTau.jl/dev/guide/cli/) |
 | Python | calling SigmaTau functions directly from Python | [Python](https://ianlap.github.io/SigmaTau.jl/dev/guide/python/) |
 
-All four interfaces run the same underlying numerical algorithms and produce consistent results. Python invokes the Julia functions directly, while the standalone CLI binary (which the Explorer uses as its backend) is verified against the Julia implementation to a relative tolerance of 10⁻¹².
+All four interfaces run the same underlying numerical algorithms and produce consistent results. Python invokes the Julia functions directly, while the standalone CLI binary (which the Explorer uses as its backend) is verified against the Julia implementation to a relative tolerance of 10⁻¹⁰.
 
 ### Explorer
 
@@ -133,9 +133,9 @@ See [Validation](https://ianlap.github.io/SigmaTau.jl/dev/explanation/validation
 
 ## Speed
 
-The [`bench/`](bench/README.md) suite benchmarks the core estimator kernels against `allantools` and `AllanDeviations.jl` on identical sample records. On a 25,000-sample record using 12 threads (measured on SigmaTau.jl v0.5.0), the standalone kernels for ADEV, MDEV, HDEV, and TDEV ran 12 to 27 times faster than `allantools`, TOTDEV ran 71 times faster, and MTOTDEV and HTOTDEV ran roughly 4,000 times faster (26 ms compared to 108 s).
+The [`bench/`](bench/README.md) suite benchmarks the core estimator kernels against `allantools` and `AllanDeviations.jl` on identical sample records. On a 25,000-sample record using 12 threads (measured on SigmaTau.jl 0.8.0 and Julia 1.13.4), the standalone kernels for ADEV, MDEV, HDEV, and TDEV ran 12 to 25 times faster than `allantools`, TOTDEV ran 71 times faster, and MTOTDEV and HTOTDEV ran 16,000 to 19,600 times faster (6.4–7.1 ms compared to 116–125 s).
 
-By default, SigmaTau.jl also performs noise identification and computes confidence intervals, whereas `allantools` computes only the deviation. Including that extra work reduced the speedup on those first five estimators to a factor of 2 to 10 in v0.5.0, and because noise identification performs additional computation in newer releases, the default call for those five estimators now takes about twice as long. The benchmark page gives the hardware details, methodology, and full timing tables.
+By default, SigmaTau.jl also performs noise identification and computes confidence intervals, whereas `allantools` computes only the deviation. Including that extra work, the default call remains 1.2 to 6.5 times faster on those first five estimators and 13,300 to 16,700 times faster on MTOTDEV and HTOTDEV. The benchmark page gives the hardware details, methodology, and full timing tables.
 
 ## Documentation
 

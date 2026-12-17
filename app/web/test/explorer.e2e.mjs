@@ -431,7 +431,7 @@ test("explorer pages, against the command line", { skip: !CLI && "set SIGMATAU_C
     // All three clocks are read before Ensemble opens: with two of them it asks for a Greenhall scale, which the core refuses.
     await page.waitForFunction(async (url) => (await import(url)).state.clocks.filter((c) => c.source.name === "three.csv" && c.record).length === 3, base + "js/state.js", SLOW);
     await settled();
-    const scale = (alg) => page.waitForFunction((a) => new RegExp(`^${a}.* 1200 samples`).test(document.querySelector("#page [data-ref=sub]")?.textContent ?? ""), alg, SLOW);
+    const scale = (alg) => page.waitForFunction((a) => new RegExp(`^${a}.* 1,?\\s?200 samples`).test(document.querySelector("#page [data-ref=sub]")?.textContent ?? ""), alg, SLOW);
     await page.click("a[data-page=ensemble]");   // Greenhall, as the Ensemble step above left it
     await scale("Greenhall");
     await page.selectOption("#side [data-ctl=alg]", "at1");

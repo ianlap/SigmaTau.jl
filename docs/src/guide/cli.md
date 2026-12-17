@@ -4,7 +4,7 @@
 file, runs one analysis, and writes a table, CSV, or JSON. It needs no Julia
 and starts in a few tens of milliseconds. It is compiled from the code of the
 Julia functions, and the tests require its results to equal theirs within
-a relative difference of ``10^{-12}``. The
+a relative difference of ``10^{-10}``. The
 [Explorer](../explorer/index.md) runs this program for every analysis it
 displays.
 

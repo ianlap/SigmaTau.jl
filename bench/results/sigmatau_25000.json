@@ -1,26 +1,26 @@
 {
-  "library": "SigmaTau.jl 0.6.0",
-  "julia": "1.12.6", "threads": 12,
+  "library": "SigmaTau.jl 0.8.0",
+  "julia": "1.13.4", "threads": 12,
   "cpu": "AMD Ryzen 5 9600X 6-Core Processor", "logical_cpus": 12,
   "source": "synthetic white PM, seed 20260601",
   "N": 25000, "tau0": 1.0, "m_values": [1, 2, 4, 8, 16, 32, 64, 128, 256, 512],
   "reps": {"adev": 20, "mdev": 20, "hdev": 20, "tdev": 20, "totdev": 20, "mtotdev": 3, "htotdev": 3},
   "seconds": {
-    "adev": 1.495000e-05,
-    "mdev": 3.490000e-05,
-    "hdev": 2.034000e-05,
-    "tdev": 3.618000e-05,
-    "totdev": 7.360000e-06,
-    "mtotdev": 1.586473e-02,
-    "htotdev": 1.575481e-02
+    "adev": 1.557100e-05,
+    "mdev": 3.600000e-05,
+    "hdev": 2.109000e-05,
+    "tdev": 3.603000e-05,
+    "totdev": 7.810000e-06,
+    "mtotdev": 7.082615e-03,
+    "htotdev": 6.382872e-03
   },
   "seconds_default_call": {
-    "adev": 1.593110e-04,
-    "mdev": 2.304510e-04,
-    "hdev": 1.683910e-04,
-    "tdev": 2.477220e-04,
-    "totdev": 2.336710e-04,
-    "mtotdev": 1.755103e-02,
-    "htotdev": 1.604508e-02
+    "adev": 1.546910e-04,
+    "mdev": 1.916410e-04,
+    "hdev": 1.910510e-04,
+    "tdev": 1.375100e-04,
+    "totdev": 1.218010e-04,
+    "mtotdev": 8.705534e-03,
+    "htotdev": 7.474168e-03
   }
 }

@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-16
+
 Clock models, the Kalman filter and timescales.
 
 ### Added
@@ -408,6 +410,13 @@ Clock models, the Kalman filter and timescales.
   `--column`.
 - `cross` JSON gives `record_b`, the second channel as prepared, beside
   `record`; each reports its own `filled`.
+- Explorer: inline **Run analysis** / **Cancel** button on the Spectrum
+  toolbar, click-to-highlight sync between the Stability plot and per-τ
+  table, wrapping multi-clock Dynamic grid, and one-click **Copy** on
+  result tables with selectable TSV/CSV delimiter for both clipboard copy
+  and File menu exports.
+- Repository style guide (`STYLEGUIDE.md`) applied across Julia, CLI,
+  Python, Explorer, tools, and test suites.
 
 ### Changed
 
@@ -801,6 +810,25 @@ Clock models, the Kalman filter and timescales.
 - On the Ensemble page, a loaded file that gives too few clocks is no longer
   replaced by four simulated clocks: the page says how many clocks it gives.
   The GFZ sample proposes six clocks in its import dialog.
+- Hot-path optimizations across noise identification, power-law quadrature,
+  `NoiseFit`, EDF, deviation kernels, gap handling, dead time, stability
+  suite, Welch PSD, cross-ADEV, Groslambert covariance, KLTS, Kalman filter,
+  holdover, steering, timescale (avoiding small-matrix BLAS overhead and
+  per-sample allocations; unrolling total-deviation box plans), file
+  readers, line scanner, gap filling, detrend, and outlier detection, with
+  safe `@inbounds`/`@simd`. On the 25 000-point benchmark (12 threads, Julia
+  1.13.4), `mtotdev` and `htotdev` drop to 7.08 ms and 6.38 ms (16,384× and
+  19,592× faster than `allantools`; default calls 8.71 ms and 7.47 ms).
+- Documentation rewritten in a consistent voice across the front page,
+  tutorials, how-to guides, Explorer manual (with synchronized in-app
+  help), background explanations, API reference, and package READMEs, with
+  grouped Documenter sidebar navigation and misplaced docstrings reattached
+  to public functions.
+- Julia, CLI, and Python test suites deduplicated and sped up without
+  reducing coverage.
+- Aligned subpackage versions (`cli/Project.toml`, `app/desktop/Cargo.toml`,
+  `app/desktop/tauri.conf.json`) with `SigmaTau.jl` and `sigmatau`
+  (Python) at `0.8.0`; CLI JSON `schema_version` remains `1`.
 
 ### Removed
 
@@ -1147,6 +1175,13 @@ Clock models, the Kalman filter and timescales.
   as `bipm_utc` by `read_data`, the CLI and the explorer. They were read as
   plain columns, with the MJD taken as seconds and the nanoseconds as
   seconds.
+- Threaded total-deviation kernels: fixed a `Core.Box` shared
+  scratch-buffer data race across threads.
+- `juliac --trim=safe` type inference fixes in the box-run planner, FFTW
+  plan calls, gap filler, and holdover, plus a trim-safe `JsonObject`
+  writer in the CLI.
+- `docs/screenshots.mjs`: updated for the folded side panel and
+  page-specific Run button visibility.
 
 ### Security
 

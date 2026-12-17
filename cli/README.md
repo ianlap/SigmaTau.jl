@@ -70,4 +70,4 @@ SIGMATAU_EXE=cli/build/bin/sigmatau julia --project=cli cli/test/runtests.jl
 The first form runs the commands inside the Julia process. The second
 also runs the compiled program and requires its output to match that of
 the same call in the process: the same text, with every number equal
-within a relative difference of 10⁻¹².
+within a relative difference of 10⁻¹⁰.

@@ -1,6 +1,6 @@
 """Python bindings for SigmaTau.jl (clock stability, spectral, Kalman, and timescale analysis)."""
 
-__version__ = "0.6.0"
+__version__ = "0.8.0"
 
 from ._julia import julia_version, sigmatau_jl_version
 from .cross import cross_adev, cross_psd_x, cross_psd_y
