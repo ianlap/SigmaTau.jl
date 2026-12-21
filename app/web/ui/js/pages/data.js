@@ -574,7 +574,7 @@ function drawRecord(c) {
     plotEl.on("plotly_relayout", (ev) => {
       const k = activeClock();
       const a = ev["xaxis.range[0]"], b = ev["xaxis.range[1]"];
-      if (state.dataDrag !== "range" || state.dataView === "drift" || !k?.record || isTable(k) || a === undefined || b === undefined) return;
+      if (state.dataDrag !== "range" || state.dataView !== "phase" || !k?.record || isTable(k) || a === undefined || b === undefined) return;
       const end = (k.record.n - 1) * k.record.tau0;
       const t0 = Math.max(0, Math.min(a, b) * axisUnit), t1 = Math.min(end, Math.max(a, b) * axisUnit);
       const snap = (t) => Math.round(t / k.record.tau0) * k.record.tau0;

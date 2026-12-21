@@ -158,3 +158,41 @@ test("the unit notes follow the size of the readings and the words in the names"
   assert.match(unitNotes({ names: ["osc.csv", "freq"], kind: "frequency", scale: 1, columns: [seq(100, () => 1.0001)] })[0], /fractional frequency reaches/);
   assert.deepEqual(unitNotes({ names: ["ens.csv", "maser1 phase (s)"], kind: "phase", scale: 1, columns: [seq(100, (i) => 1e-9 * i)] }), []);   // "ens" is not "ns"
 });
+
+test("range selection only listens to relayout on the phase view", async () => {
+  const { state } = await import("../ui/js/state.js");
+  const prev = { doc: globalThis.document, ro: globalThis.ResizeObserver, gcs: globalThis.getComputedStyle, plotly: window.Plotly };
+  const handlers = {};
+  const stubEl = () => ({ innerHTML: "", textContent: "", hidden: false, style: {}, dataset: {}, classList: { toggle() {} },
+    on: (ev, fn) => { handlers[ev] = fn; }, addEventListener() {}, querySelector: () => stubEl(), querySelectorAll: () => [] });
+  const plotEl = stubEl();
+  const root = { ...stubEl(), querySelector: (sel) => (sel === "[data-ref=plot]" ? plotEl : stubEl()) };
+  const relayouts = [];
+  window.Plotly = { react() {}, relayout: (_el, u) => relayouts.push(u), Plots: { resize() {} } };
+  globalThis.document = { activeElement: null, documentElement: {} };
+  globalThis.ResizeObserver = class { observe() {} };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });
+  const savedState = { clocks: state.clocks, activeClock: state.activeClock, dataDrag: state.dataDrag, dataView: state.dataView };
+  try {
+    const clock = { id: 1, name: "c1", slot: 0, kind: "phase", source: { type: "synth", n: 100, tau0: 1, seed: 1 }, range: null,
+      record: { n: 100, tau0: 1, kind: "phase", series: { t: seq(100, (i) => i), x: seq(100, (i) => 1e-9 * i) },
+        check: { samples: 100, span_s: 99, gaps: 0, filled: 0, outliers: 0, drift_per_day: 0, outlier_t: [], outlier_x: [] } } };
+    state.clocks = [clock]; state.activeClock = 1; state.dataDrag = "range"; state.dataView = "phase";
+    const { mount } = await import("../ui/js/pages/data.js");
+    mount(root, { status() {} });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(typeof handlers.plotly_relayout, "function");
+    for (const view of ["drift", "hist", "acf"]) {
+      state.dataView = view;
+      handlers.plotly_relayout({ "xaxis.range[0]": 10, "xaxis.range[1]": 50 });
+      assert.equal(clock.range, null, view);
+    }
+    state.dataView = "phase";
+    handlers.plotly_relayout({ "xaxis.range[0]": 10, "xaxis.range[1]": 50 });
+    assert.deepEqual(clock.range, [10, 50]);
+    assert.equal(relayouts.length, 1);
+  } finally {
+    Object.assign(state, savedState);
+    globalThis.document = prev.doc; globalThis.ResizeObserver = prev.ro; globalThis.getComputedStyle = prev.gcs; window.Plotly = prev.plotly;
+  }
+});

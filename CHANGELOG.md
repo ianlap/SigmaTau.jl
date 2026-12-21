@@ -15,6 +15,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `implicit_mean` skips zero-weight terms so an unstarted clock's `NaN` estimate does not turn the mean into `NaN` before it joins.
 - `timescale(...; algorithm=:stein)` raises its effective weight cap to `1/length(use)` during dropouts and shares excess weight equally among uncapped active clocks when none holds positive weight, so weights always sum to 1.
 - `sigmatau cross --format json` keeps channel A's record kind in `record.quantity` when channel B has a different kind.
+- Explorer: dragging in range-selection mode on the Data page's Histogram or
+  Autocorrelation view no longer sets the record analysis range.
 
 ## [0.8.0] - 2026-12-16
 
