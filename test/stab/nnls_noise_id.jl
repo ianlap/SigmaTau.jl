@@ -83,6 +83,10 @@ end
         r = noise_id_nnls(p4; deviation = :mhdev)
         naive = sort(r.var ./ r.tau .^ 3)
         @test isapprox(r.amplitudes[findfirst(==(-4), r.alphas)], naive[(end + 1) ÷ 2]; rtol = 0.25)
+        # EDF weights use α = -4 directly instead of clamping to :RWFM (α = -2).
+        m1 = round(Int, r.tau[1])
+        nu_m4 = SigmaTau._calc_edf_at(:mhdev, -4, m1, r.tau[1], N, Float64(N - 1))
+        @test r.weights[1] ≈ (nu_m4 / 2) / r.var[1]^2
     end
 
     @testset "two-component record" begin

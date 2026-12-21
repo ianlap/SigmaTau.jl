@@ -438,8 +438,6 @@ function _nnls_deviation(dev::Symbol, data::PhaseData, ms::Vector{Int})
     throw(ArgumentError("noise_id_nnls: unsupported deviation $dev"))
 end
 
-_nnls_edf_symbol(alpha::Int) = alpha <= -3 ? :RWFM : _noise_symbol(alpha)
-
 function _nnls_weighted(K::Matrix{Float64}, v::Vector{Float64}, w::Vector{Float64})
     sw = sqrt.(w)
     A = sw .* K
@@ -462,8 +460,7 @@ function _nnls_edf_weights(dev::Symbol, K::Matrix{Float64}, v::Vector{Float64},
                 best_j, best_val = j, val
             end
         end
-        alpha_edf = _alpha_from_noise(_nnls_edf_symbol(αs[best_j]))
-        ν = _calc_edf_at(dev, alpha_edf, ms[k], taus[k], Ns[k], (Ns[k] - 1) * t0)
+        ν = _calc_edf_at(dev, αs[best_j], ms[k], taus[k], Ns[k], (Ns[k] - 1) * t0)
         w[k] = (isfinite(ν) && ν > 0 ? ν / 2 : 1.0) / v[k]^2
     end
     return w

@@ -29,6 +29,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   or `.dat`) are split on commas when the first data line contains one,
   matching `_auto_delim`.
 - `noise_id_nnls` computes EDF weights from per-`m` gap-equivalent sample counts (`_gap_equivalent_n`) instead of raw record length on gapped records.
+- `noise_id_nnls` and `powerlaw_fit` use the α = -3 and α = -4 EDF tables directly instead of clamping to `:RWFM` (α = -2).
 
 ## [0.8.0] - 2026-12-16
 
