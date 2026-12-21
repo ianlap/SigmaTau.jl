@@ -200,7 +200,7 @@ function _time_field(buf::Vector{UInt8}, r::UnitRange{Int}, iso::Base.RefValue{B
 end
 
 function _read_counter(path::AbstractString, tau0::Float64, nominal::Float64, hint::Int,
-                       delim::Char, do_fill::Bool)
+                       delim::Char, do_fill::Bool, scaling::Float64)
     t, v, iso = Float64[], Float64[], Ref(false)
     d, first_line, fields = '\0', true, UnitRange{Int}[]
     l = _Lines(path)
@@ -227,6 +227,7 @@ function _read_counter(path::AbstractString, tau0::Float64, nominal::Float64, hi
     (length(t) == length(v) && !any(isnan, t)) || empty!(t)
     start = iso[] && !isempty(t) ? t[1] : NaN
     _check_tau0(tau0, NaN, t, "this counter log, without timestamps,", ", the gate time")
+    scaling == 1 || (v .*= scaling)
     finite = filter(isfinite, v)
     isempty(finite) && throw(ArgumentError("read_data: no finite counter readings in " * String(path)))
     phase = hint == 0 ? _median_nonan(abs.(finite)) < 1 : hint > 0 # < 1 s = time interval, >= 1 = Hz
@@ -409,7 +410,7 @@ function _read_data(path::AbstractString, format::Symbol; tau0::Float64=NaN, col
     elseif fmt === :stable32
         _read_stable32(path, tau0, hint, fillgaps, keep_zeros)
     elseif fmt === :counter
-        _read_counter(path, tau0, nominal, hint, delim, fillgaps)
+        _read_counter(path, tau0, nominal, hint, delim, fillgaps, scaling)
     elseif fmt === :table
         _read_table(path, tau0, column, column_name, nominal, hint, delim, fillgaps)
     elseif fmt === :bipm_utc
@@ -430,7 +431,7 @@ function _read_data(path::AbstractString, format::Symbol; tau0::Float64=NaN, col
             "read_data: unknown format :" * String(fmt) * "; use one of " *
             join(map(String, INPUT_FORMATS), ", ")))
     end
-    scaling == 1 || (r.v .*= scaling)
+    (fmt === :counter || scaling == 1) || (r.v .*= scaling)
     phase = hint == 0 ? r.phase : hint > 0
     return _Record(r.v, r.tau0, phase, r.filled, r.start)
 end

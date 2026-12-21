@@ -128,6 +128,11 @@ fmt(f) = joinpath(FMT, f)
         write(slow, "+5.00000001E-01\n+4.99999998E-01\n+5.00000002E-01\n")
         @test read_data(slow; tau0=1.0) isa PhaseData
         @test read_data(slow; tau0=1.0, kind=:frequency).y ≈ [2e-9, -4e-9, 4e-9] rtol=1e-6
+        # Scaling applies before phase-vs-Hz detection and nominal normalization.
+        ns_ti = tempname() * ".txt"
+        write(ns_ti, "+2.50000000E+00\n+2.60000000E+00\n+2.40000000E+00\n")
+        ti = read_data(ns_ti; tau0=1.0, scaling=1e-9)
+        @test ti isa PhaseData && ti.x ≈ [2.5e-9, 2.6e-9, 2.4e-9]
     end
 
     @testset "named columns (GPSDO log)" begin
