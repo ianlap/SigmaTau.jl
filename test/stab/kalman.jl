@@ -72,6 +72,10 @@ using Statistics
         @test !tune_q(p, starts[1]; maxiter=3).converged
         @test_throws ArgumentError tune_q(p, ClockModel(; tau0=1.0, q1=1e-22))
         @test_throws "maxiter must be at least 1" tune_q(p, starts[1]; maxiter=0)
+        @test_throws ArgumentError tune_q(p, starts[1]; burnin=-1)
+        @test_throws ArgumentError prediction_error(kalman_filter(line, m), line, [1]; burnin=-1)
+        @test_throws ArgumentError prediction_error(kalman_filter(line, m), line, [-1])
+        @test_throws ArgumentError prediction_error(kalman_filter(line, m), PhaseData(line.x[1:500], 1.0), [1])
         @test_throws "N must be ≥ 1" simulate_clock(ClockModel(; tau0=1.0, q1=1e-22), 0)
     end
 

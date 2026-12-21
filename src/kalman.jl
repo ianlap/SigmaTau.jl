@@ -434,6 +434,10 @@ RMS reading prediction error in s of filtered `kf` on `data` at sample `horizons
 function prediction_error(kf::KalmanResult, data::PhaseData, horizons::AbstractVector{<:Integer}; burnin::Integer=0)
     z, X = data.x, kf.x
     N = length(z)
+    N == size(X, 1) || throw(ArgumentError(
+        "prediction_error: record has $N samples but filter result has $(size(X, 1))"))
+    burnin >= 0 || throw(ArgumentError("prediction_error: burnin must be non-negative, got $burnin"))
+    all(>=(0), horizons) || throw(ArgumentError("prediction_error: every horizon must be non-negative"))
     h_row = _reading_row(kf.model)
     pred = Vector{Float64}(undef, size(X, 1))
     w = Vector{Float64}(undef, size(X, 2))
@@ -497,6 +501,7 @@ function tune_q(data::PhaseData, m::ClockModel; burnin::Integer=length(data.x) �
     m.q1 > 0 && m.q2 > 0 || throw(ArgumentError("tune_q: needs a model with q1 > 0 and q2 > 0 to start from"))
     isapprox(data.tau0, m.tau0; rtol=1e-9) || throw(ArgumentError(
         "kalman_filter: record τ₀ = $(data.tau0) s but the model's is $(m.tau0) s"))
+    burnin >= 0 || throw(ArgumentError("tune_q: burnin must be non-negative, got $burnin"))
     length(data.x) > burnin || throw(ArgumentError("tune_q: the burn-in leaves no readings"))
     maxiter >= 1 || throw(ArgumentError("tune_q: maxiter must be at least 1, got $maxiter"))
     z = Float64.(data.x)

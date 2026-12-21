@@ -21,6 +21,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   floating-point endpoints like `0.3` at `τ₀ = 0.1` do not drop a sample.
 - Fixed the inverted `published` keyword description in the `bias_correction` docstring.
 - `holdover(data, m::ClockModel)` throws an `ArgumentError` when `N < 4` or the training stretch leaves fewer than 2 samples (`b > N - 2`), instead of indexing `kf.P[:, :, 0]` or leaving too few samples for holdover trials.
+- `prediction_error` validates non-negative `burnin`, non-negative `horizons`, and matching record/filter lengths; `tune_q` validates non-negative `burnin`.
 
 ## [0.8.0] - 2026-12-16
 
