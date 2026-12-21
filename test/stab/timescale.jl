@@ -166,6 +166,14 @@ using Statistics
         @test rejoin(; algorithm=:at1) < 8
         @test rejoin(; algorithm=:at2, steps=true) < 8
         @test rejoin(; algorithm=:stein, models=ms, pivot=2) < 8
+        # While a single clock runs alone, its ε² is not updated against itself.
+        m3 = [ClockModel(; tau0=1.0, q1=qi) for qi in (1e-24, 4e-24, 9e-24)]
+        c3, _ = simulate_ensemble(m3, 6000; reference=0, rng=Xoshiro(7))
+        x3 = copy(c3.x)
+        x3[2001:4000, 2:3] .= NaN
+        at_full = timescale(c3; bias=:exact)
+        at_solo = timescale(ClockComparisons(x3, 1.0); bias=:exact)
+        @test at_solo.weights[4050, 1] ≈ at_full.weights[4050, 1] atol=0.02
     end
 
     @testset "a clock that joins late starts from its own readings" begin

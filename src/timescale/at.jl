@@ -319,7 +319,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 X[n, i] = r[n, i] + u
                 E[n, i] = X[n, i] - xhat[i]
                 est = use[i] || n <= blocked[i]
-                if at1 && est
+                if at1 && est && n_use > 1 # sole active clock's error against itself is zero
                     ehat2 = bias === :paper ? (abs(E[n, i]) + (use[i] ? 2eps_x2 / sqrt(2π * eps2[i]) : 0.0))^2 :
                             E[n, i]^2 / (1 - min(wu[i], 0.9)) # folded-normal vs (1 - w_i) unbiasing
                     eps2[i] = (ehat2 + N_tau * eps2[i]) / (1 + N_tau)

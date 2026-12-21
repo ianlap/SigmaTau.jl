@@ -11,6 +11,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `timescale(...; algorithm=:greenhall)` computes its free-running mean weights over active clocks only, keeping weights nonnegative and matched to the active subset during dropouts.
 - `identify_noise` bridges gaps via the same linear gap record used by `adev`/`mdev` instead of silently returning `:WFM` on records containing `NaN`.
 - `timescale` rejects `tau_min` below `tau0` with an `ArgumentError`, and clamps the AT1 frequency filter constant at zero after long gaps instead of overshooting the span estimate.
+- `timescale` with `:at1` or `:at2` skips updating a clock's prediction-error variance when it is the only active clock, preventing its variance from collapsing during multi-clock dropouts.
 
 ## [0.8.0] - 2026-12-16
 
