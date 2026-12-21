@@ -345,6 +345,11 @@ using Statistics
         @test all(iszero, rg.weights[1001:3000, 3])
         @test implicit_mean(rg, t0).x ≈ -eg
         @test abs(eg[3001] - eg[3000]) < 12 * sqrt(mean(abs2, diff(eg[1:1000])))
+        # A late-joining clock has NaN xhat and weight 0 before it joins.
+        xl = copy(c0.x)
+        xl[1:500, 3] .= NaN
+        rl = timescale(ClockComparisons(xl, 1.0); algorithm=:greenhall, models=g0)
+        @test all(isfinite, implicit_mean(rl, t0).x)
         @test_throws ArgumentError implicit_mean(at, t0)
         a1 = timescale_phase(rmix).x
         a2 = timescale_phase(timescale(cm; algorithm=:greenhall, models=mix, pivot=2)).x

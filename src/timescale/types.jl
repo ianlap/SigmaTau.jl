@@ -54,8 +54,16 @@ function implicit_mean(r::TimescaleResult, truth::AbstractArray{<:Real,3})
         throw(ArgumentError(
             "implicit_mean: truth is $(size(truth)), the scale has $(size(r.weights, 1)) samples and " *
             "$(size(r.weights, 2)) clocks"))
-    m = Float64[sum(r.weights[n, i] * (truth[n, 1, i] - r.xhat[n, i]) for i in axes(r.weights, 2))
-                for n in axes(r.weights, 1)]
+    m = Vector{Float64}(undef, size(r.weights, 1))
+    @inbounds for n in axes(r.weights, 1)
+        s = 0.0
+        for i in axes(r.weights, 2)
+            w = r.weights[n, i]
+            w == 0.0 && continue # avoid 0 * NaN for unstarted clocks
+            s += w * (truth[n, 1, i] - r.xhat[n, i])
+        end
+        m[n] = s
+    end
     return PhaseData(m, r.comparisons.tau0; source="IEM")
 end
 
