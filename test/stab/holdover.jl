@@ -82,6 +82,8 @@ using Random
         @test fk.rms ≈ fk.claimed rtol=0.15
         @test_throws ArgumentError holdover(p, m; train=2000, tau=[1e6])
         @test_throws ArgumentError holdover(p, ClockModel(; tau0=1.0))      # no noise: nothing to weigh a reading with
+        @test_throws ArgumentError holdover(PhaseData(p.x[1:3], 1.0), m)
+        @test_throws ArgumentError holdover(p_short, m; train=length(p_short.x) - 1, tau=[1.0])
     end
 
     @testset "drift and gaps" begin

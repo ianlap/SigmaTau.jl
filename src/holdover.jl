@@ -271,11 +271,14 @@ function holdover(data::PhaseData, m::ClockModel; train::Union{Real,Nothing}=not
     0 < confidence < 1 || throw(ArgumentError("holdover: confidence must be between 0 and 1, got $confidence"))
     _noiseless(m) && throw(ArgumentError(
         "holdover: the clock model has no noise, so its filter cannot weigh a reading"))
-    kf, c = kalman_filter(data, m), _reading_row(m)
-    z, tau0 = Float64.(data.x), m.tau0
-    N = length(z)
+    N = length(data.x)
+    N >= 4 || throw(ArgumentError("holdover: needs at least 4 samples, got $N"))
+    tau0 = m.tau0
     b = train === nothing ? N ÷ 4 : _whole_samples(train, tau0, "train")
-    b < N || throw(ArgumentError("holdover: a training stretch of $b samples does not fit a record of $N"))
+    1 <= b <= N - 2 || throw(ArgumentError(
+        "holdover: a training stretch of $b samples does not leave at least 2 samples past it in a record of $N"))
+    kf, c = kalman_filter(data, m), _reading_row(m)
+    z = Float64.(data.x)
     hs = _holdover_steps(tau, tau0, (N - b) ÷ 2, N - b)
     rms, q, worst, mu = zeros(length(hs)), zeros(length(hs)), zeros(length(hs)), zeros(length(hs))
     cnt, claimed, errs = zeros(Int, length(hs)), zeros(length(hs)), Float64[]
