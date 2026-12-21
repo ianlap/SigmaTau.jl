@@ -273,16 +273,16 @@ function _lag1_acf(x::Vector{Float64})
 end
 
 function _noise_id_b1rn(x::Vector{Float64}, m::Int; detrend::Bool=true, b1_length::Symbol=:averaged)
-    xd = x[1:m:end]
-    detrend && (xd = _noise_detrend!(xd))
+    xr = detrend ? _noise_detrend(x) : x
+    xd = xr[1:m:end]
     avar = _adev_at(xd, 1)^2 / Float64(m)^2
-    n_avg = (length(x) - 1) ÷ m
+    n_avg = length(xd) - 1
     n_avg < 1 && return (NaN, -2, NaN)
-    Nav = b1_length === :averaged ? n_avg : length(x) - 1
+    Nav = b1_length === :averaged ? n_avg : length(xr) - 1
     (Nav < 2 || isnan(avar) || avar <= 0) && return (NaN, -2, NaN)
     y_bar = Vector{Float64}(undef, n_avg)
     @inbounds for j in 1:n_avg
-        y_bar[j] = (x[j * m + 1] - x[(j - 1) * m + 1]) / m
+        y_bar[j] = (xd[j + 1] - xd[j]) / m
     end
     B1 = var(y_bar) / avar
     mus, alphas = (1, 0, -1, -2), (-2, -1, 0, 2)
@@ -295,7 +295,7 @@ function _noise_id_b1rn(x::Vector{Float64}, m::Int; detrend::Bool=true, b1_lengt
             break
         end
     end
-    mu_best == -2 && (alpha_int = _rn_flicker(_mdev_at(_prefix_sums_detrended(x), m), sqrt(avar), m) ? 1 : 2)
+    mu_best == -2 && (alpha_int = _rn_flicker(_mdev_at(_prefix_sums_detrended(xr), m), sqrt(avar), m) ? 1 : 2)
     return (alpha_int, mu_best, B1)
 end
 

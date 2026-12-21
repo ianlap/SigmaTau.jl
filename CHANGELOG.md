@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `identify_noise` detrends the whole record once in the `B1`/`R(n)` fallback so quadratic drift no longer inflates `B1` toward `:RWFM`.
+
 ## [0.8.0] - 2026-12-16
 
 Clock models, the Kalman filter and timescales.

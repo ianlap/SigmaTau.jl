@@ -133,7 +133,7 @@ import SigmaTau as S
         for _ in 1:trials
             x = noise_gen(PhaseData, 1024, 1.0; h=Dict(-2 => 1.0), rng).x
             for mode in (:record, :averaged)
-                hits[mode] += count(==(:RWFM), identify_noise(x, ms; b1_length=mode))
+                hits[mode] += count(==(:RWFM), identify_noise(x, ms; remove_drift=false, b1_length=mode))
             end
         end
         total = trials * length(ms)
@@ -150,6 +150,11 @@ import SigmaTau as S
         @test identify_noise(x, [341, 512]) == identify_noise(x, [170, 170])
         # The Hadamard family, drift removed, has no B1 test: an FM type is the one at N ÷ 30.
         @test hdev(PhaseData(x, 1.0), [64, 128, 340]).noise_type == fill(hdev(PhaseData(x, 1.0), [34]).noise_type[1], 3)
+        # B1 numerator, denominator, and R(n) use the same detrended record.
+        drift_rng = MersenneTwister(42)
+        t_drift = collect(0.0:199.0)
+        wfm_drift = 1e-12 .* cumsum(randn(drift_rng, 200)) .+ 0.5e-10 .* t_drift .^ 2
+        @test :RWFM ∉ identify_noise(wfm_drift, [8, 16, 32]; remove_drift=true)
     end
 
     @testset "PM below 30 averaged points" begin
