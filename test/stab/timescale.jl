@@ -31,6 +31,12 @@ using Statistics
     @test SigmaTau._filter_constant(1.0, 1.0) ≈ (sqrt(5 / 3) - 1) / 2
     @test SigmaTau._filter_constant(100.0, 1.0) > SigmaTau._filter_constant(10.0, 1.0)
     @test adev1(timescale(cc; tau_min=[50, 200, 200, 200])) ≈ adev1(at) rtol=0.05
+    # τ_min below τ₀ is rejected; past sqrt(2)*τ_min the gap filter constant clamps to 0.
+    @test_throws ArgumentError timescale(cc; tau_min=0.5 * cc.tau0)
+    xg_all = copy(cc.x[1:500, :])
+    xg_all[200:230, :] .= NaN                               # 31-sample all-clock gap (span = 32*τ₀)
+    rg_all = timescale(ClockComparisons(xg_all, cc.tau0); algorithm=:at1, tau_min=2.0 * cc.tau0)
+    @test rg_all.y[231, :] ≈ (rg_all.x[231, :] .- rg_all.x[199, :]) ./ (32 * cc.tau0)
     # A short record with random-walk FM: the weights fall with the noise.
     rw = [ClockModel(; tau0=1.0, q1=1e-24 * 4.0^k, q2=1e-30 * 4.0^k) for k in 0:3]
     short, _ = simulate_ensemble(rw, 4096; reference=0, rng=Xoshiro(42))

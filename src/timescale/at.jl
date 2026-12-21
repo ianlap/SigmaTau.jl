@@ -333,7 +333,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                         y[i] = (sa2 * y[i] + Phat * yhat) / (sa2 + Phat)
                         Pf[i] = sa2 * Phat / (sa2 + Phat)
                     else
-                        mi = at1 ? _filter_constant(tmin[i], m * tau0) : 0.0
+                        mi = at1 ? max(0.0, _filter_constant(tmin[i], m * tau0)) : 0.0 # Weiss & Weissert (1991) Eq. (10): 0 past sqrt(2)*tau_min
                         y[i] = (mi * y[i] + yhat) / (mi + 1)
                     end
                 end

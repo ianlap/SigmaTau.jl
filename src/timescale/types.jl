@@ -138,6 +138,8 @@ function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
         throw(ArgumentError("timescale: :$algorithm takes no models; they are for :greenhall, :jones_tryon and :stein"))
     tau_min === nothing || all(>(0), tau_min) ||
         throw(ArgumentError("timescale: tau_min must be positive, got $tau_min"))
+    tau_min === nothing || all(>=(cc.tau0), tau_min) ||
+        throw(ArgumentError("timescale: tau_min must be at least tau0 ($(cc.tau0)), got $tau_min"))
     memory >= 0 || throw(ArgumentError("timescale: memory must be ≥ 0, got $memory"))
     step_threshold > 0 || throw(ArgumentError("timescale: step_threshold must be positive, got $step_threshold"))
     N, k = size(cc.x)
