@@ -1,4 +1,4 @@
-# Greenhall (2006) and Jones-Tryon (1987) reduced-covariance Kalman timescales.
+# Greenhall (2006) and Jones-Tryon (1983) reduced-covariance Kalman timescales.
 
 function _rdiv_cov!(K::AbstractMatrix{Float64}, PHt::AbstractMatrix{Float64},
                     D::AbstractMatrix{Float64}, deq::AbstractVector{Float64})

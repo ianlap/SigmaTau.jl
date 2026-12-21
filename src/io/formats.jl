@@ -25,7 +25,7 @@ struct _Record
     tau0::Float64      # sample interval [s]
     phase::Bool        # true = phase, false = fractional frequency
     filled::BitVector  # true where fillgaps filled a slot; empty when unfilled
-    start::Float64     # epoch [s] since Unix epoch, or NaN
+    start::Float64     # epoch [s] since 2000-01-01T00:00Z, or NaN
 end
 _Record(vf::Tuple{Vector{Float64},BitVector}, tau0::Float64, phase::Bool, start::Float64) =
     _Record(vf[1], tau0, phase, vf[2], start)

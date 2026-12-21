@@ -162,7 +162,7 @@ function _at2_step(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix{
         use[i] || continue
         sa2 = eps2[i] / tau^2
         for s in 2:min(Lmax[i] - 1, (n - from[i]) ÷ c)
-            n0 = n - s * c # Parker (1999) step-detector z-score over lag s*tau
+            n0 = n - s * c # step-detector z-score over lag s*tau
             var = Pf_hist[n0, i] + (sa2 + 1 / inv_sax) / s + (sbt[i] + 1 / inv_sbx) * (s + 1) * (2s + 1) / (6s)
             z = abs((X[n, i] - X[n0, i]) / (s * tau) - y_hist[n0, i]) / sqrt(var)
             z > best && ((best, n0_best, i_best) = (z, n0, i))

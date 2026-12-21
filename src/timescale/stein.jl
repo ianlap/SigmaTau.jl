@@ -59,7 +59,7 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
     isfinite(cc.x[1, p]) || throw(ArgumentError(
         "timescale: the pivot clock $p has no reading at the scale's first sample"))
     X, Y, W, E, Xh = fill(NaN, N, k), fill(NaN, N, k), zeros(N, k), fill(NaN, N, k), fill(NaN, N, k)
-    S = zeros(ns, k) # Stein (1992/1993) relative states S[:, i] = state_i - state_p vs pivot p
+    S = zeros(ns, k) # Stein (2003) relative states S[:, i] = state_i - state_p vs pivot p
     P = [zeros(ns, ns) for _ in 1:k]
     for i in 1:k
         i == p && continue

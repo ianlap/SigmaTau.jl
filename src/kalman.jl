@@ -500,7 +500,7 @@ returns `(model, cost, converged, evaluations)`.
 function tune_q(data::PhaseData, m::ClockModel; burnin::Integer=length(data.x) ÷ 10, maxiter::Integer=300)
     m.q1 > 0 && m.q2 > 0 || throw(ArgumentError("tune_q: needs a model with q1 > 0 and q2 > 0 to start from"))
     isapprox(data.tau0, m.tau0; rtol=1e-9) || throw(ArgumentError(
-        "kalman_filter: record τ₀ = $(data.tau0) s but the model's is $(m.tau0) s"))
+        "tune_q: record τ₀ = $(data.tau0) s but the model's is $(m.tau0) s"))
     burnin >= 0 || throw(ArgumentError("tune_q: burnin must be non-negative, got $burnin"))
     length(data.x) > burnin || throw(ArgumentError("tune_q: the burn-in leaves no readings"))
     maxiter >= 1 || throw(ArgumentError("tune_q: maxiter must be at least 1, got $maxiter"))
