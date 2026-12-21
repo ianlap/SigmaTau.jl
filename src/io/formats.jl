@@ -170,7 +170,7 @@ function _read_stable32(path::AbstractString, tau0::Float64, hint::Int, do_fill:
         end
     end
     start = hstart
-    if length(t) >= 2 && t[1] > _MJD_RANGE[1] && _median_step(t) < 1
+    if length(t) >= 2 && _MJD_RANGE[1] < t[1] && t[end] < _MJD_RANGE[2] && _median_step(t) <= 1
         isnan(start) && (start = _mjd_seconds(t[1]))
         t .*= _SEC_DAY
     end

@@ -104,6 +104,11 @@ fmt(f) = joinpath(FMT, f)
         @test read_data(old).y == [1e-12, 2e-12, 3e-12] && read_data(old).tau0 == 10.0
         write(old, "type: freq\ntau: 2\n1e-12\n2e-12\n3e-12\n")
         @test read_data(old).tau0 == 2.0                              # in any case
+        # Daily MJD time tags (step == 1 day) convert to seconds and set start.
+        daily = tempname() * ".phd"
+        write(daily, join((string(60000 + k, " ", 1e-9k) for k in 0:4), "\n") * "\n")
+        d = read_data(daily)
+        @test d isa PhaseData && d.tau0 == 86400.0 && start_time(d) == DateTime(2023, 2, 25)
     end
 
     @testset "counter logs" begin

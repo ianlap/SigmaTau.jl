@@ -22,6 +22,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Fixed the inverted `published` keyword description in the `bias_correction` docstring.
 - `holdover(data, m::ClockModel)` throws an `ArgumentError` when `N < 4` or the training stretch leaves fewer than 2 samples (`b > N - 2`), instead of indexing `kf.P[:, :, 0]` or leaving too few samples for holdover trials.
 - `prediction_error` validates non-negative `burnin`, non-negative `horizons`, and matching record/filter lengths; `tune_q` validates non-negative `burnin`.
+- `read_data` treats daily MJD time tags (step `1`) in Stable32 `.phd`/`.frd` files as MJD, converting `tau0` to `86400.0` s and setting `start`.
 
 ## [0.8.0] - 2026-12-16
 
