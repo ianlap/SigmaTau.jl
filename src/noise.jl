@@ -39,14 +39,17 @@ function identify_noise(x::Vector{Float64}, m_values::Vector{Int}; dmin::Int=0, 
     _check_m(:identify_noise, m_values)
     b1_length in (:record, :averaged) ||
         throw(ArgumentError("b1_length must be :record or :averaged, got :$b1_length"))
-    alphas, ok = _noise_alphas(_preprocess(x), m_values, dmin, dmax, remove_drift, b1_length, b1)
+    xr = _allfinite(x) ? x : _gap_noise_record(x, false)
+    isempty(xr) && return fill(:WFM, length(m_values))
+    alphas, ok = _noise_alphas(_preprocess(xr), m_values, dmin, dmax, remove_drift, b1_length, b1)
     return _fill_noise_symbols(alphas, ok, m_values)
 end
 
 identify_noise(data::PhaseData, m_values::AbstractVector{<:Integer}; kwargs...) =
     identify_noise(Vector{Float64}(data.x), collect(Int, m_values); kwargs...)
 identify_noise(data::FrequencyData, m_values::AbstractVector{<:Integer}; kwargs...) =
-    identify_noise(_freq_to_phase(data), m_values; kwargs...)
+    identify_noise(_allfinite(data.y) ? _freq_to_phase(data).x : _gap_noise_record(_f64(data.y), true, data.tau0),
+                   collect(Int, m_values); kwargs...)
 
 function _adev_at(x::Vector{Float64}, m::Int)
     N = length(x)

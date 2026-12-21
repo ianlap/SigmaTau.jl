@@ -119,6 +119,10 @@ import SigmaTau as S
         @test identify_noise(fill(3.0, 256), [1, 2, 4]) == fill(:WFM, 3)
         short = cumsum(randn(rng, 40))
         @test all(in(known), identify_noise(short, [1, 2, 4, 8, 13]))
+        # Gapped records bridge NaNs the same way adev/mdev do instead of returning :WFM.
+        wpm_gap = noise_gen(PhaseData, 512, 1.0; h=Dict(2 => 1.0), rng=MersenneTwister(3)).x
+        wpm_gap[100] = NaN
+        @test identify_noise(wpm_gap, [1]) == [:WPM]
     end
 
     @testset "noise-ID B1 length (b1_length)" begin
