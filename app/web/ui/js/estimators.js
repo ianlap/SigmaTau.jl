@@ -42,7 +42,6 @@ export const CONFIDENCES = [[0.683, "68.3 %"], [0.9, "90 %"], [0.95, "95 %"], [0
 // SigmaTau's noise types, with the power-law exponent α of S_y(f) ∝ f^α.
 export const NOISE_ALPHA = { WPM: 2, FPM: 1, WFM: 0, FFM: -1, RWFM: -2, FWFM: -3, RRFM: -4 };
 export const NOISE_LONG = { WPM: "white phase", FPM: "flicker phase", WFM: "white frequency", FFM: "flicker frequency", RWFM: "random-walk frequency", FWFM: "flicker-walk frequency", RRFM: "random-run frequency" };
-export const noiseAlpha = (s) => NOISE_ALPHA[String(s)];
 const alphaText = (a) => (a > 0 ? `+${a}` : a < 0 ? `−${-a}` : "0");
 export const noiseTitle = (s) => (s in NOISE_ALPHA ? `${NOISE_LONG[s]} noise, α = ${alphaText(NOISE_ALPHA[s])}` : String(s));
 

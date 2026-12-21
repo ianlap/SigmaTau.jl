@@ -54,7 +54,7 @@ function Base.show(io::IO, ::MIME"text/plain", h::HoldoverResult)
 end
 
 function _window_moments!(T::Vector{Float64}, v::Vector{Float64}, s::Int, n::Int)
-    fill!(T, 0.0)
+    fill!(T, 0.0) # shifted-origin moments Σ v[s - i] (-i)^(j-1)
     m = length(T)
     @inbounds for i in 0:n-1
         vi = v[s - i]
@@ -70,7 +70,7 @@ function _window_moments!(T::Vector{Float64}, v::Vector{Float64}, s::Int, n::Int
 end
 
 function _slide_moments!(T::Vector{Float64}, v::Vector{Float64}, s::Int, n::Int)
-    m = length(T)
+    m = length(T) # shift moments from window ending at s-1 to s via binomial recurrence
     vn = v[s - n]
     fn = float(n)
     @inbounds if m == 2
@@ -122,7 +122,7 @@ function _sliding_fits(x::Vector{Float64}, n::Int, d::Int)
         end
         2W[1] >= n && W[1] > d || continue
         row = s - n + 1
-        if d == 1
+        if d == 1 # scaled Cramer's rule solves normal equations in place without allocation
             a00 = W[1]
             a01 = W[2] / s1
             a11 = W[3] / s2
@@ -165,7 +165,7 @@ function _time_to_limit(tau::Vector{Float64}, q::Vector{Float64}, limit::Real)
     i = findfirst(>=(limit), q)
     i === nothing && return Inf
     i == 1 && return 0.0
-    q[i - 1] > 0 || return tau[i]
+    q[i - 1] > 0 || return tau[i] # log-log interpolation between bracketing τ points
     return tau[i - 1] * (tau[i] / tau[i - 1])^(log(limit / q[i - 1]) / log(q[i] / q[i - 1]))
 end
 
@@ -269,7 +269,7 @@ function holdover(data::PhaseData, m::ClockModel; train::Union{Real,Nothing}=not
                   tau::Union{AbstractVector{<:Real},Nothing}=nothing,
                   limit::Union{Real,Nothing}=nothing, confidence::Real=0.95)
     0 < confidence < 1 || throw(ArgumentError("holdover: confidence must be between 0 and 1, got $confidence"))
-    max(m.R, m.q1, m.q2, m.q3, m.flicker_fm, m.flicker_pm) > 0 || throw(ArgumentError(
+    _noiseless(m) && throw(ArgumentError(
         "holdover: the clock model has no noise, so its filter cannot weigh a reading"))
     kf, c = kalman_filter(data, m), _reading_row(m)
     z, tau0 = Float64.(data.x), m.tau0
@@ -361,11 +361,6 @@ function _holdover_weights!(w::Vector{Float64}, n::Int, h::Int, d::Int, anchor::
     return w
 end
 
-function _holdover_weights(n::Int, h::Int, d::Int, anchor::Bool)
-    u, Ainv = _holdover_basis(n, d)
-    return _holdover_weights!(Vector{Float64}(undef, n + h), n, h, d, anchor, u, Ainv)
-end
-
 mutable struct _FlickerWork{Pf,Pb}
     M::Int
     buf_real::Vector{Float64}
@@ -399,7 +394,7 @@ function _flicker_form!(a::Vector{Float64}, st::_FlickerWork, L_req::Int)
     _irfft_exec!(st.buf_real, st.pb, st.buf_freq)
     s = 0.0
     @inbounds @simd for m in 1:L-1
-        s += st.buf_real[m + 1] / (1 - 4.0 * m^2)
+        s += st.buf_real[m + 1] / (1 - 4.0 * m^2) # Hilbert autocorrelation kernel for odd flicker α
     end
     return st.buf_real[1] + 2 * s
 end
@@ -407,23 +402,6 @@ end
 _holdover_form(a::Vector{Float64}, ::Int, ::Nothing, ::Int) = π / 2 * sum(abs2, a)
 _holdover_form(a::Vector{Float64}, alpha::Int, st::_FlickerWork, L::Int) =
     iseven(alpha) ? π / 2 * sum(abs2, a) : _flicker_form!(a, st, L)
-
-function _flicker_form(a::Vector{Float64})
-    L = length(a)
-    F = rfft(vcat(a, zeros(nextpow(2, 2L) - L)))
-    r = irfft(abs2.(F), 2 * (length(F) - 1))
-    return r[1] + 2 * sum(r[m + 1] / (1 - 4.0 * m^2) for m in 1:L-1)
-end
-
-function _holdover_var(w::Vector{Float64}, alpha::Int, tau0::Float64)
-    p = (3 - alpha) ÷ 2
-    a = w
-    for _ in 1:p
-        a = cumsum(a)
-    end
-    form = iseven(alpha) ? π / 2 * sum(abs2, a) : _flicker_form(a)
-    return tau0^2 * 4.0^(p - 1) / (π * tau0)^(alpha + 1) * form
-end
 
 function _fill_budget!(budget::Matrix{Float64}, hs::Vector{Int}, alphas::Vector{Int}, hd::Dict{Int,Float64},
                        n::Int, k::Int, d::Int, anchor::Bool, t0::Float64, st::S) where {S}
@@ -439,7 +417,7 @@ function _fill_budget!(budget::Matrix{Float64}, hs::Vector{Int}, alphas::Vector{
         copyto!(a, w)
         cur_p = 0
         for (j, alpha) in enumerate(alphas)
-            p = (3 - alpha) ÷ 2
+            p = (3 - alpha) ÷ 2 # integration order converting y(t) noise weight to discrete x-weights a
             while cur_p < p
                 cumsum!(a, a)
                 cur_p += 1

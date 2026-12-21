@@ -102,7 +102,7 @@ function _drift_phase_fit(x::Vector{Float64}, tau0::Float64)
     cov = _drift_cov(:quadratic, c, t, x, ok)
     var_a = cov[2, 2] + 2tau0 * cov[2, 3] + tau0^2 * cov[3, 3]
     se = 2sqrt(max(cov[3, 3], 0.0))
-    return [c[2] + c[3] * tau0, 2c[3]], [sqrt(max(var_a, 0.0)), se], se
+    return [c[2] + c[3] * tau0, 2c[3]], [sqrt(max(var_a, 0.0)), se], se # SP1065 §5.22 discrete freq y(0) = x'(0) + ½τ₀x''(0)
 end
 
 function _range_mean(t::Vector{Float64}, y::Vector{Float64}, ok::BitVector, r::UnitRange{Int})
@@ -153,7 +153,7 @@ function _drift_four_point(x::Vector{Float64}, t::Vector{Float64}, y::Vector{Flo
     n1 = max(1, round(Int, N / 10))
     r = n1 / N
     z = _detrend_core!(copy(x), :endpoint) # remove endpoint line to avoid sum cancellation
-    b = 6 / (float(N)^3 * tau0^2 * r * (1 - r)) * (sum(z) - sum(view(z, n1+1:N-n1)) / (1 - 2r))
+    b = 6 / (float(N)^3 * tau0^2 * r * (1 - r)) * (sum(z) - sum(view(z, n1+1:N-n1)) / (1 - 2r)) # SP1065 §5.21 decile 4-pt estimator
     return [sum(y) / length(y) - b * sum(t) / length(t), b], [NaN, NaN], NaN
 end
 
@@ -247,7 +247,7 @@ function _drift_poly(t, y, ok, p)
     return p == 2 ? [beta[1], beta[2] / T] : [beta[1], beta[2] / T, beta[3] / T^2]
 end
 
-function _profile_min(rss::Function, lo::Float64, hi::Float64)
+function _profile_min(rss::Function, lo::Float64, hi::Float64) # coarse grid + golden-section search
     grid = range(lo, hi; length=81)
     k = argmin([rss(g) for g in grid])
     a, b = grid[max(k - 1, 1)], grid[min(k + 1, length(grid))]
@@ -268,7 +268,7 @@ function _profile_min(rss::Function, lo::Float64, hi::Float64)
     return (a + b) / 2
 end
 
-function _drift_log(t, y, ok)
+function _drift_log(t, y, ok) # profile likelihood over b in y = a ln(1 + b t) + c
     T, ones_col = max(t[end], 1.0), ones(length(t))
     rss(lb) = last(_lsq(hcat(log1p.((10.0^lb / T) .* t), ones_col), y, ok))
     b = 10.0^_profile_min(rss, -3.0, 4.0) / T

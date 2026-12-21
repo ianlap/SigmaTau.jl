@@ -68,7 +68,6 @@ function _gap_noise_record(v::Vector{Float64}, is_freq::Bool, scale::Float64=1.0
     return x
 end
 
-@inline _span_ok(g::_GapRecord, a::Int, b::Int) = g.edges ? g.bad[b] == g.bad[a] : g.bad[b + 1] == g.bad[a]
 @inline _point_ok(g::_GapRecord, k::Int) = g.edges || g.bad[k + 1] == g.bad[k]
 
 function _gap_prefix(g::_GapRecord)

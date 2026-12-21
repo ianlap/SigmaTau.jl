@@ -201,10 +201,6 @@ function _gridded_step(t::Vector{Float64}, v::Vector{Float64}, do_fill::Bool, ph
     return _gridded_slots(s, v, do_fill, phase), t0
 end
 
-function _gridded(t::Vector{Float64}, v::Vector{Float64}, do_fill::Bool, phase::Bool)
-    return _gridded_slots(_time_grid(t)[1], v, do_fill, phase)
-end
-
 _mjd_seconds(mjd::Float64) = (mjd - _MJD_EPOCH) * _SEC_DAY
 
 function _is_mjd(t::Vector{Float64})

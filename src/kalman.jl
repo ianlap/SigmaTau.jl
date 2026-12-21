@@ -1,7 +1,5 @@
 # Single-clock Kalman filter, RTS smoother, holdover variance, innovation check, simulation, and MLE Q-tuning.
 
-using LinearAlgebra: lu!, rdiv!
-
 """
 Output of [`kalman_filter`](@ref) or [`kalman_smooth`](@ref): state trajectory `x`,
 covariances `P`, and measurement innovations.
@@ -29,11 +27,6 @@ end
 
 Base.show(io::IO, ::MIME"text/plain", r::KalmanResult) =
     print(io, r.smoothed ? "Smoothed " : "", "KalmanResult, ", length(r.t), " samples, ", size(r.x, 2), " states")
-
-function _rdiv_cov(A::AbstractMatrix, B::AbstractMatrix) # diagonally equilibrated A / B
-    d = sqrt.(max.(diag(B), floatmin()))
-    return ((A ./ d') / (B ./ (d * d'))) ./ d'
-end
 
 function _kalman_start(z::Vector{Float64}, tau0::Float64, n::Int)
     cap = max(4n, 16)
@@ -79,7 +72,7 @@ function _model_start(z::Vector{Float64}, m::ClockModel; widen::Float64=1.0, zer
     for j in np+n_fm+1:n
         P[j, j] = pm_v
         P[1, 1] += pm_v
-        P[1, j] = P[j, 1] = -pm_v
+        P[1, j] = P[j, 1] = -pm_v # reading z = x_1 + sum(pm) -> Cov(x_1, pm_j) = -pm_v
     end
     return x, P
 end
@@ -105,7 +98,7 @@ function _kalman_predict!(xhat::Vector{Float64}, P::Matrix{Float64}, Phi::Matrix
             tmp[i, j] += Phi[i, l] * plj
         end
     end
-    copyto!(Ppred_buf, Q)
+    copyto!(Ppred_buf, Q) # Φ P Φ' + Q
     @inbounds for l in 1:n, j in 1:n
         pjl = Phi[j, l]
         pjl == 0.0 && continue
@@ -142,7 +135,7 @@ function _kalman_update!(xhat::Vector{Float64}, P::Matrix{Float64}, zk::Float64,
         K[i] = ki
         xhat[i] += ki * nu
     end
-    @inbounds for j in 1:n
+    @inbounds for j in 1:n # Joseph form (I - K h) P (I - K h)' + K R K' preserves symmetry & PSD
         hj = h[j]
         for i in 1:n
             IKH[i, j] = (i == j ? 1.0 : 0.0) - K[i] * hj
@@ -273,7 +266,7 @@ function kalman_smooth(kf::KalmanResult)
     for k in N-1:-1:1
         P_kf = view(kf.P, :, :, k)
         Pp_next = view(kf.Ppred, :, :, k + 1)
-        fill!(A_buf, 0.0)
+        fill!(A_buf, 0.0) # RTS smoother gain C_k = P_k Φ' P_{k+1|k}⁻¹ with diagonal equilibration
         @inbounds for l in 1:n, j in 1:n
             phijl = Phi[j, l]
             phijl == 0.0 && continue
@@ -365,10 +358,10 @@ function innovation_check(kf::KalmanResult; confidence::Real=0.95)
     chi2 = Chisq(n)
     alpha = (1 - confidence) / 2
     bounds = (quantile(chi2, alpha) / n, quantile(chi2, 1 - alpha) / n)
-    nis = sum(abs2, e) / n
+    nis = sum(abs2, e) / n # normalized innovation squared (expected 1.0 under model)
     ec = e .- sum(e) / n
     acf_val = sum(ec[1:end-1] .* ec[2:end]) / sum(abs2, ec)
-    bound = quantile(Normal(), 1 - alpha) / sqrt(n)
+    bound = quantile(Normal(), 1 - alpha) / sqrt(n) # ±z_{1-α/2} / √n whiteness band
     return (nis=nis, nis_bounds=bounds, acf=acf_val, acf_bound=bound,
             ok=bounds[1] <= nis <= bounds[2] && abs(acf_val) <= bound)
 end
@@ -483,7 +476,7 @@ function _kalman_nll(z::Vector{Float64}, x0::Vector{Float64}, P0::Matrix{Float64
         if isfinite(zk)
             nu, Sk = _kalman_update!(xhat, P, zk, h, R, Ph, K, IKH, Ppred_buf, tmp)
             if k > burnin && isfinite(nu) && Sk > 0
-                s += log(Sk) + nu^2 / Sk
+                s += log(Sk) + nu^2 / Sk # Gaussian innovation NLL (up to constant)
                 n_valid += 1
             end
         end
@@ -545,7 +538,7 @@ function _nelder_mead(f::FN, x0::Vector{Float64}; step=1.0, maxiter=300, ftol=1e
         xr = c + (c - P[end])
         fr = f(xr)
         evals += 1
-        if fr < F[1]
+        if fr < F[1] # standard Nelder-Mead reflection / expansion / contraction / shrink
             xe = c + 2 * (c - P[end])
             fe = f(xe)
             evals += 1

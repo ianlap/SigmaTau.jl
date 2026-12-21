@@ -50,7 +50,7 @@ function _gauss_legendre(n::Int)
     end
     return x, w
 end
-const _GL_X, _GL_W = _gauss_legendre(16)
+const _GL_X, _GL_W = _gauss_legendre(16) # 16-pt Gauss-Legendre nodes/weights on [-1, 1]
 
 function _gl(f::F, a::Float64, b::Float64) where {F}
     c, r, s = (a + b) / 2, (b - a) / 2, 0.0
@@ -87,7 +87,7 @@ _powerlaw_response(dev::Symbol) =
 
 function _powerlaw_var(dev::Symbol, alpha::Int, m::Int, tau0::Float64)
     c, p, q = _powerlaw_response(dev)
-    scale = c / (_pow_int(Float64(m), q) * _pow_int(π * tau0, alpha + 1))
+    scale = c / (_pow_int(Float64(m), q) * _pow_int(π * tau0, alpha + 1)) # ∫ c sin^p(mθ)/(m^q sin^q θ) sin^(α-q)(θ) dθ
     env(theta) = _pow_int(sin(theta), alpha - q)
     full(theta) = _pow_int(sin(m * theta), p) * env(theta)
     lobe = π / m
@@ -100,7 +100,7 @@ function _powerlaw_var(dev::Symbol, alpha::Int, m::Int, tau0::Float64)
     if nl < _PL_LOBES
         theta_c < π / 2 && (total += _gl(full, theta_c, π / 2))
     else
-        mean_p = p == 4 ? 3 / 8 : p == 6 ? 5 / 16 : 35 / 128
+        mean_p = p == 4 ? 3 / 8 : p == 6 ? 5 / 16 : 35 / 128 # asymptotic <sin^p(mθ)> = (p-1)!!/p!!
         ratio = exp((log(π / 2) - log(theta_c)) / 64)
         a = theta_c
         for j in 1:64
@@ -235,7 +235,7 @@ function _powerlaw_fit_curve(res::StabilityResult, deviation::Symbol, alpha_vec:
     mk, tau, v = ms[keep], res.tau[keep], res.dev[keep] .^ 2
     K = _powerlaw_var_matrix(deviation, alpha_vec, mk, t0)
     Ns = [_gap_equivalent_n(deviation, mk[k], res.neff[keep[k]]) for k in eachindex(keep)]
-    half_nu = _nnls_edf_weights(deviation, K, v, alpha_vec, mk, tau, Ns, t0) .* v .^ 2
+    half_nu = _nnls_edf_weights(deviation, K, v, alpha_vec, mk, tau, Ns, t0) .* v .^ 2 # ν_k / 2 for χ² inverse-var weights
     h, _ = _nnls_weighted(K, v, half_nu ./ v .^ 2)
     for _ in 1:3 # IRLS: evaluate χ² weights at model variance to avoid low-point bias
         model = max.(K * h, 1e-3 .* v)
@@ -255,7 +255,7 @@ powerlaw_fit(f::AbstractVector{<:Real}, S::AbstractVector{<:Real};
 
 function _powerlaw_to_sy(quantity::Symbol, f::Vector{Float64}, S::Vector{Float64}, f_carrier, tau0::Float64)
     quantity === :Sy && return S
-    d2 = isnan(tau0) ? (2π .* f) .^ 2 : (2 .* sin.(π .* f .* tau0) ./ tau0) .^ 2
+    d2 = isnan(tau0) ? (2π .* f) .^ 2 : (2 .* sin.(π .* f .* tau0) ./ tau0) .^ 2 # discrete 1st-diff vs continuous d/dt transfer
     quantity === :Sx && return d2 .* S
     (quantity === :Sphi || quantity === :L) ||
         throw(ArgumentError("powerlaw: quantity must be :Sy, :Sx, :Sphi or :L, got :$quantity"))

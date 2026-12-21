@@ -5,7 +5,7 @@ module SigmaTau
 using Statistics
 using Distributions
 using FFTW
-using LinearAlgebra: I, Diagonal, SingularException, Symmetric, cholesky, diag, dot, eigen, eigvals, issuccess, mul!
+using LinearAlgebra: I, Diagonal, SingularException, Symmetric, cholesky, diag, dot, eigen, eigvals, issuccess, lu!, mul!, rdiv!
 using Dates
 using Printf
 using PrecompileTools: @setup_workload, @compile_workload
@@ -40,7 +40,10 @@ include("kalman.jl")
 include("holdover.jl")
 include("steering.jl")
 include("comparisons.jl")
-include("timescale.jl")
+include("timescale/types.jl")
+include("timescale/at.jl")
+include("timescale/kalman.jl")
+include("timescale/stein.jl")
 include("deviations.jl")
 include("deadtime.jl")
 include("registry.jl")

@@ -345,66 +345,6 @@ function _eval_box_plan(plan::Vector{_BoxRun{K}}, Vb::Vector{Float64}, Vr::Vecto
     return total
 end
 
-@inline function _extension_term(piece::Int, VL::Float64, L::Int, p::Int, m::Int, w::Float64)
-    piece == 1 && return (w * VL, -w, true, p * m)         # (const, coeff, use_Vr, offset)
-    piece == 2 && return (w * VL,  w, false, p * m - L)
-    return (3.0 * w * VL, -w, true, p * m - 2L)
-end
-
-function _sumsq_box_run(w::NTuple{K,Float64}, Vb::Vector{Float64}, Vr::Vector{Float64},
-                        L::Int, m::Int, ja::Int, jb::Int) where {K}
-    ja > jb && return 0.0
-    VL = Vb[L + 1]
-    t = ntuple(p -> _extension_term(_extension_piece(jb - 1 + (p - 1) * m, L), VL, L, p - 1, m, w[p]), Val(K))
-    cst = 0.0
-    for p in 1:K
-        cst += t[p][1]
-    end
-    a = ntuple(p -> t[p][3] ? Vr : Vb, Val(K))
-    c = ntuple(p -> t[p][2], Val(K))
-    o = ntuple(p -> t[p][4], Val(K))
-    s = 0.0
-    @inbounds @simd for j in ja:jb
-        d = cst
-        for p in 1:K
-            d += c[p] * a[p][j + o[p]]
-        end
-        s += d * d
-    end
-    return s
-end
-
-"""
-Sum squared weighted box-cumsum stencils `w` over `j ∈ ja:jb`, splitting at reflection seams `L` and `2L`.
-"""
-function _sumsq_boxes(w::NTuple{K,Float64}, Vb::Vector{Float64}, Vr::Vector{Float64},
-                      L::Int, m::Int, ja::Int, jb::Int) where {K}
-    s, lo = 0.0, ja
-    while lo <= jb
-        hi = jb
-        for p in 0:K-1, seam in (L, 2L)
-            jc = seam + 2 - p * m # first start j with q = seam + 1
-            (jc > lo && jc <= hi) && (hi = jc - 1)
-        end
-        s += _sumsq_box_run(w, Vb, Vr, L, m, lo, hi)
-        lo = hi + 1
-    end
-    return s
-end
-
-"""
-Palindromic mirror shortcut for `_sumsq_boxes`: evaluates the first half of `ja:jb` and doubles it.
-"""
-function _sumsq_boxes_mirrored(w::NTuple{K,Float64}, Vb::Vector{Float64}, Vr::Vector{Float64},
-                               L::Int, m::Int, ja::Int, jb::Int) where {K}
-    n = jb - ja + 1
-    n <= 0 && return 0.0
-    h = n ÷ 2
-    s = 2.0 * _sumsq_boxes(w, Vb, Vr, L, m, ja, ja + h - 1)
-    isodd(n) && (s += _sumsq_boxes(w, Vb, Vr, L, m, ja + h, ja + h))
-    return s
-end
-
 function _sum_over_windows(window_sum::F, nwin::Int, Lmax::Int) where {F}
     nwin <= 0 && return 0.0
     nchunks = max(1, min(Threads.nthreads(), nwin))
