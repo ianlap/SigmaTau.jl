@@ -497,6 +497,12 @@ mktempdir() do dir
         @test run_cli("cross", named, "--column", "a,b", "--m", "1,2,4").out == both_out
         @test run_cli("cross", both, "--column", "2,3,3").code == 1
         @test run_cli("cross", both, "--column", "2,3", "--with", f2).code == 1
+        # Channel B with a different kind leaves channel A's kind in JSON metadata.
+        freq_b = joinpath(dir, "freq_b.csv")
+        write(freq_b, "t,freq (ppb)\n" * join(string.(0:254, ",", diff(X2) .* 1e9), "\n") * "\n")
+        kind_json = run_cli("cross", pf, "--with", freq_b, "--format", "json")
+        @test kind_json.code == 0
+        @test match(r"\"record\":\{[^}]*\"quantity\":\"([^\"]+)\"", kind_json.out)[1] == "phase"
     end
 
     @testset "reference column" begin

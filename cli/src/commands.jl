@@ -325,7 +325,7 @@ function cmd_dynamic(io::IO, opts::Options, data::PhaseData, t_start::UInt64)
 end
 
 function second_channel(opts::Options)
-    saved = (opts.input, opts.value_col, opts.measured, opts.removed_offset, opts.removed_drift, opts.filled)
+    saved = (opts.input, opts.value_col, opts.measured, opts.removed_offset, opts.removed_drift, opts.filled, opts.freq)
     isempty(opts.with) ? (opts.value_col = opts.value_cols[2]) : (opts.input = opts.with)
     opts.measured = falses(0)
     try
@@ -336,7 +336,7 @@ function second_channel(opts::Options)
         src_label = isempty(opts.with) ? "column " * string(opts.value_col) : "--with " * opts.with
         throw(CLIError(EXIT_INPUT, src_label * ": " * error_message(e)))
     finally
-        opts.input, opts.value_col, opts.measured, opts.removed_offset, opts.removed_drift, opts.filled = saved
+        opts.input, opts.value_col, opts.measured, opts.removed_offset, opts.removed_drift, opts.filled, opts.freq = saved
     end
 end
 
