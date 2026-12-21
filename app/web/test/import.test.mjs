@@ -196,3 +196,19 @@ test("range selection only listens to relayout on the phase view", async () => {
     globalThis.document = prev.doc; globalThis.ResizeObserver = prev.ro; globalThis.getComputedStyle = prev.gcs; window.Plotly = prev.plotly;
   }
 });
+
+test("range sample count rounds floating-point endpoints", async () => {
+  const { state } = await import("../ui/js/state.js");
+  const { holdoverKey } = await import("../ui/js/core.js");
+  const prevFrac = state.hold.frac;
+  try {
+    state.hold.frac = 1;
+    // (0.6 - 0) / 0.1 === 5.999999999999999: 7 samples, not 6.
+    const clock = { kind: "phase", source: { type: "synth", n: 100, tau0: 0.1, seed: 1 }, range: [0, 0.6], record: { n: 100, tau0: 0.1 } };
+    const { args } = JSON.parse(holdoverKey(clock));
+    const train = Number(args[args.indexOf("--train") + 1]);
+    assert.ok(Math.abs(train - 0.7) < 1e-12, `expected 0.7, got ${train}`);
+  } finally {
+    state.hold.frac = prevFrac;
+  }
+});

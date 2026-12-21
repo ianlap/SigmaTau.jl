@@ -236,7 +236,7 @@ export const dynamicKey = (clock) =>
 
 // Samples of the record, or of its analysis range.
 const samples = (clock) =>
-  clock.range ? Math.floor((clock.range[1] - clock.range[0]) / clock.record.tau0) + 1 : clock.record?.n ?? 0;
+  clock.range ? Math.round((clock.range[1] - clock.range[0]) / clock.record.tau0) + 1 : clock.record?.n ?? 0;
 
 // The samples the Histogram and Autocorrelation views describe: phase or
 // frequency, by default those of the record.
