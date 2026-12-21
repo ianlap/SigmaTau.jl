@@ -107,6 +107,17 @@ end
         end
         rf = noise_id_nnls(FrequencyData(diff(p.x) ./ p.tau0, p.tau0); deviation = :mhdev)
         @test rf.deviation === :mhdev && all(>=(0.0), rf.amplitudes)
+        # Gapped records use _gap_equivalent_n per m for EDF weights instead of raw length(x).
+        xg = copy(p.x)
+        xg[400:700] .= NaN
+        pg = PhaseData(xg, p.tau0)
+        ms_g = [4, 8, 16, 32, 64]
+        rg = noise_id_nnls(pg, ms_g; deviation = :mhdev, alphas = [0])
+        res_g = mhdev(pg, ms_g; ci = false)
+        K_g = reshape((rg.tau ./ pg.tau0) .^ -1.0, :, 1)
+        Ns_g = [SigmaTau._gap_equivalent_n(:mhdev, ms_g[k], res_g.neff[k]) for k in eachindex(ms_g)]
+        @test rg.weights ≈ SigmaTau._nnls_edf_weights(:mhdev, K_g, rg.var, [0], ms_g, rg.tau, Ns_g, pg.tau0)
+        @test all(rg.weights .< SigmaTau._nnls_edf_weights(:mhdev, K_g, rg.var, [0], ms_g, rg.tau, fill(length(xg), length(ms_g)), pg.tau0))
     end
 
     @testset "argument validation" begin

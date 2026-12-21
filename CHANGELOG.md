@@ -28,6 +28,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Explorer importer: comma-separated files with any extension (such as `.txt`
   or `.dat`) are split on commas when the first data line contains one,
   matching `_auto_delim`.
+- `noise_id_nnls` computes EDF weights from per-`m` gap-equivalent sample counts (`_gap_equivalent_n`) instead of raw record length on gapped records.
 
 ## [0.8.0] - 2026-12-16
 

@@ -518,7 +518,8 @@ function noise_id_nnls(data::PhaseData, m_values::AbstractVector{<:Integer}=Int[
     elseif weights === :relative
         1.0 ./ v .^ 2
     elseif weights === :edf
-        _nnls_edf_weights(deviation, K, v, αs, ms[keep], taus, fill(length(x), length(keep)), t0)
+        Ns = [_gap_equivalent_n(deviation, ms[k], res.neff[k]) for k in keep]
+        _nnls_edf_weights(deviation, K, v, αs, ms[keep], taus, Ns, t0)
     else
         throw(ArgumentError("noise_id_nnls: unknown weights $weights; expected :edf, :relative or a vector"))
     end
