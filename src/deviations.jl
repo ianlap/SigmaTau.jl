@@ -16,7 +16,7 @@ _check_m(est::Symbol, m_values::Vector{Int}) = all(>=(1), m_values) ||
     throw(ArgumentError("$est: averaging factors must be ≥ 1, got $(minimum(m_values))"))
 
 function _hadamard_noise(x::Vector{Float64}, m_values::Vector{Int}, remove_drift::Bool; detrended::Bool=false)
-    remove_drift || return identify_noise(x, m_values, dmin=0, dmax=3)
+    remove_drift || return identify_noise(x, m_values, dmin=0, dmax=3, remove_drift=false) # match caller's drift setting
     _check_m(:identify_noise, m_values)
     xd = detrended ? x : _noise_detrend(x)
     x_clean = _preprocess(xd)

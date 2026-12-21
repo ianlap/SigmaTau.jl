@@ -163,7 +163,7 @@ using SigmaTau
         @test htotdev(drifting, ms).dev ≈ htotdev(clean, ms).dev rtol = 1e-8
 
         asgiven = hdev(drifting, ms; remove_drift=false)
-        @test asgiven.noise_type == identify_noise(drifting.x, ms; dmin=0, dmax=3)
+        @test asgiven.noise_type == identify_noise(drifting.x, ms; dmin=0, dmax=3, remove_drift=false)
         @test asgiven.noise_type[end] === :RWFM !== h.noise_type[end]
         @test asgiven.dev == hd.dev
         @test deviation(:hdev, drifting, ms; remove_drift=false).noise_type == asgiven.noise_type

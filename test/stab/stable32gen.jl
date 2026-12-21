@@ -60,24 +60,23 @@ using SigmaTau
     ours = identify_noise(x, ms; remove_drift=false, b1_length=:record)
     @test ms[ours .!= [αsym[parse(Int, r[5])] for r in oa]] == [256]
     @test ours[ms .== 256] == [:FPM]
-    # From τ = 1024 Stable32 reads white FM, where σ(τ) runs flat and then
-    # rises and SigmaTau reads flicker FM and random-walk FM.
+    # From τ = 1024 both Stable32 and detrended B1/R(n) read white FM.
     tot = filter(r -> r[1] == "Total", csv)
     ms = [parse(Int, r[2]) for r in tot]
     B = bias_correction([αsym[parse(Int, r[5])] for r in tot], :totvar, ms, length(x); published=true)
     @test length(tot) >= 10
     @test all(isapprox.(totdev(pd, ms; ci=false, correct_bias=false).dev ./ sqrt.(B),
                         parse.(Float64, getindex.(tot, 7)); rtol=1e-4))
-    @test totdev(pd, [1024, 2048, 4096]).noise_type == [:FFM, :RWFM, :RWFM]
+    @test totdev(pd, [1024, 2048, 4096]).noise_type == [:WFM, :WFM, :WFM]
 
     # correct_bias=:stable32 is Stable32's bias convention for each estimator:
-    # its σ on the nine rows where the two programs read the same noise type.
-    for (k, est) in (("Total", totdev), ("Modified Total", mtotdev), ("Time Total", ttotdev),
-                     ("Hadamard Total", (p, m; kw...) -> htotdev(p, m; remove_drift=false, kw...)))
+    # its σ on the rows where the two programs read the same noise type.
+    for (k, est, n_same) in (("Total", totdev, 12), ("Modified Total", mtotdev, 11), ("Time Total", ttotdev, 11),
+                             ("Hadamard Total", (p, m; kw...) -> htotdev(p, m; remove_drift=false, kw...), 9))
         s32 = filter(r -> r[1] == k, csv)
         r = est(pd, [parse(Int, r[2]) for r in s32]; correct_bias=:stable32)
         same = [αsym[parse(Int, r[5])] for r in s32] .== r.noise_type
-        @test count(same) == 9
+        @test count(same) == n_same
         @test r.dev[same] ≈ parse.(Float64, getindex.(s32, 7))[same] rtol = 1e-4
     end
     @test_throws ArgumentError totdev(pd, [4]; correct_bias=:sp1065)
