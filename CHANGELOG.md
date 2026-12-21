@@ -19,6 +19,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   Autocorrelation view no longer sets the record analysis range.
 - Explorer: sample counts for analysis ranges round instead of flooring, so
   floating-point endpoints like `0.3` at `τ₀ = 0.1` do not drop a sample.
+- Fixed the inverted `published` keyword description in the `bias_correction` docstring.
 
 ## [0.8.0] - 2026-12-16
 

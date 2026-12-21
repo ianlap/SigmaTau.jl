@@ -344,7 +344,7 @@ end
 Variance bias factor `B = E[total]/E[parent]` for `var_type` in `:totvar`, `:mtot`, `:htot`, `:mhtot`.
 Divide total deviations by `sqrt(B)`.
 
-- `published=false`: restrict to published tables only (no PM or small-`m` extensions).
+- `published=false`: include PM and small-`m` extensions; `published=true` restricts to published tables only.
 """
 function bias_correction(noises::Vector{Symbol}, var_type::Symbol, m_values::Vector{Int}, N::Int;
                          published::Bool=false)
