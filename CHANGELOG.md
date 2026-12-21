@@ -30,6 +30,7 @@ versions follow [Semantic Versioning](https://semver.org/).
   matching `_auto_delim`.
 - `noise_id_nnls` computes EDF weights from per-`m` gap-equivalent sample counts (`_gap_equivalent_n`) instead of raw record length on gapped records.
 - `noise_id_nnls` and `powerlaw_fit` use the α = -3 and α = -4 EDF tables directly instead of clamping to `:RWFM` (α = -2).
+- `StreamingStability` periodically rebuilds the sliding inner sum for `:mdev` and `:mhdev` from the ring buffer every `cap` samples to prevent floating-point roundoff drift on long records with large phase drift.
 
 ## [0.8.0] - 2026-12-16
 

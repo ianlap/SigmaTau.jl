@@ -107,6 +107,18 @@ using SigmaTau
               [2, 3, 3, 4] .* 64 .+ 1
     end
 
+    @testset "periodic inner-sum rebuild prevents roundoff drift" begin
+        rng = MersenneTwister(42)
+        N_drift = 50_000
+        t = 0:N_drift-1
+        w = 1e-12 .* randn(rng, N_drift)
+        x_drift = 1e-9 .* t .^ 2 .+ w
+        acc = append!(StreamingStability(:mhdev, 1.0, [1]), x_drift)
+        # Compare to drift-free batch mhdev (since _mhdev_core's _prefix_sums_detrended
+        # only removes a linear trend, leaving ~0.65% cancellation error on 1e-9*t^2).
+        @test snapshot(acc).dev[1] ≈ mhdev(PhaseData(w, 1.0), [1]; ci=false).dev[1] rtol=1e-6
+    end
+
     @testset "constructor validation" begin
         @test_throws ArgumentError StreamingStability(:totdev, 1.0, [1, 2])  # can't stream
         @test_throws ArgumentError StreamingStability(:theo1, 1.0, [2, 4])   # can't stream

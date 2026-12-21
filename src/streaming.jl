@@ -73,8 +73,17 @@ function Base.push!(acc::StreamingStability, x_next::Real)
         inner = acc.inner
         for (k, m) in enumerate(ms)
             if t > 3m
-                @inbounds inner[k] += _ring_get(buf, cap, t) - 3.0 * _ring_get(buf, cap, t - m) +
-                                      3.0 * _ring_get(buf, cap, t - 2m) - _ring_get(buf, cap, t - 3m)
+                if (t - 3m) % cap == 0 # periodic exact rebuild prevents roundoff drift
+                    s = 0.0
+                    @inbounds for j in 0:m-1
+                        s += _ring_get(buf, cap, t - j) - 2.0 * _ring_get(buf, cap, t - j - m) +
+                             _ring_get(buf, cap, t - j - 2m)
+                    end
+                    @inbounds inner[k] = s
+                else
+                    @inbounds inner[k] += _ring_get(buf, cap, t) - 3.0 * _ring_get(buf, cap, t - m) +
+                                          3.0 * _ring_get(buf, cap, t - 2m) - _ring_get(buf, cap, t - 3m)
+                end
                 @inbounds sumsq[k] += inner[k]^2
             elseif t >= 2m + 1
                 @inbounds inner[k] += _ring_get(buf, cap, t) - 2.0 * _ring_get(buf, cap, t - m) +
@@ -86,9 +95,18 @@ function Base.push!(acc::StreamingStability, x_next::Real)
         inner = acc.inner
         for (k, m) in enumerate(ms)
             if t > 4m
-                @inbounds inner[k] += _ring_get(buf, cap, t) - 4.0 * _ring_get(buf, cap, t - m) +
-                                      6.0 * _ring_get(buf, cap, t - 2m) - 4.0 * _ring_get(buf, cap, t - 3m) +
-                                      _ring_get(buf, cap, t - 4m)
+                if (t - 4m) % cap == 0 # periodic exact rebuild prevents roundoff drift
+                    s = 0.0
+                    @inbounds for j in 0:m-1
+                        s += _ring_get(buf, cap, t - j) - 3.0 * _ring_get(buf, cap, t - j - m) +
+                             3.0 * _ring_get(buf, cap, t - j - 2m) - _ring_get(buf, cap, t - j - 3m)
+                    end
+                    @inbounds inner[k] = s
+                else
+                    @inbounds inner[k] += _ring_get(buf, cap, t) - 4.0 * _ring_get(buf, cap, t - m) +
+                                          6.0 * _ring_get(buf, cap, t - 2m) - 4.0 * _ring_get(buf, cap, t - 3m) +
+                                          _ring_get(buf, cap, t - 4m)
+                end
                 @inbounds sumsq[k] += inner[k]^2
             elseif t >= 3m + 1
                 @inbounds inner[k] += _ring_get(buf, cap, t) - 3.0 * _ring_get(buf, cap, t - m) +
