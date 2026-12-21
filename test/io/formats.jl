@@ -168,6 +168,11 @@ fmt(f) = joinpath(FMT, f)
         @test read_data(units; column="osc (ms)") isa PhaseData
         @test read_data(units; column="freq (ns/s)").y ≈ [1e-9, 2e-9, 4e-9]
         @test_throws ArgumentError read_data(units; column="drift ppm", kind=:phase)
+        mhz = tempname() * ".csv"
+        write(mhz, "time,freq (MHz)\n0,10.000001\n1,9.999999\n2,10.000002\n")
+        fm = read_data(mhz; column="freq (MHz)")
+        @test fm isa FrequencyData
+        @test fm.y ≈ [1e-7, -1e-7, 2e-7] atol=1e-15
         write(units, "time (ms),phase (ns)\n" *
                      "2026-11-08T12:00:00Z,1\n2026-11-08T12:00:01Z,2\n2026-11-08T12:00:02Z,4\n")
         @test read_data(units).tau0 == 1.0                            # not for ISO timestamps

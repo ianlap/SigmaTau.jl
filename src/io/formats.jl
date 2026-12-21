@@ -17,7 +17,8 @@ const _UNITS         = [(Regex("(^|[\\s(\\[_/-])" * u * "([\\s)\\]]|\$)"), f, k)
                                           ("µs/s", 1e-6, -1), ("μs/s", 1e-6, -1), ("ms/s", 1e-3, -1),
                                           ("s/s", 1.0, -1), ("ps", 1e-12, 1), ("ns", 1e-9, 1), ("us", 1e-6, 1),
                                           ("µs", 1e-6, 1), ("μs", 1e-6, 1), ("ms", 1e-3, 1), ("ppt", 1e-12, -1),
-                                          ("ppb", 1e-9, -1), ("ppm", 1e-6, -1), ("hz", NaN, -1), ("s", 1.0, 1))]
+                                          ("ppb", 1e-9, -1), ("ppm", 1e-6, -1), ("ghz", NaN, -1), ("mhz", NaN, -1),
+                                          ("khz", NaN, -1), ("hz", NaN, -1), ("s", 1.0, 1))]
 
 struct _Record
     v::Vector{Float64} # phase [s] or fractional frequency samples

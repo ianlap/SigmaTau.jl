@@ -212,3 +212,11 @@ test("range sample count rounds floating-point endpoints", async () => {
     state.hold.frac = prevFrac;
   }
 });
+
+test("kHz, MHz and GHz column units match Hz handling", () => {
+  assert.deepEqual(clockLabels(["osc1 (kHz)", "osc2 (MHz)", "osc3 [GHz]"]), ["osc1", "osc2", "osc3"]);
+  for (const unit of ["kHz", "MHz", "GHz"]) {
+    const notes = unitNotes({ names: ["osc.csv", `freq (${unit})`], kind: "frequency", scale: 1, columns: [seq(20, () => 1e-12)] });
+    assert.match(notes[0] ?? "", new RegExp(`says ${unit.toLowerCase()}`));
+  }
+});

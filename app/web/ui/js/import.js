@@ -229,7 +229,7 @@ const unitOf = (name) => (NAME_UNITS.find(([re]) => re.test(name)) ?? [null, 1])
 // reading are taken off ("maser1 phase (s)" is maser1, "UTC-UTC(NIST) (ns)" is
 // UTC-UTC(NIST)), since the record already knows both. If that leaves two
 // columns with one name, or none, the headings stay as they are.
-const UNIT_TAIL = /\s*[(\[]\s*(?:[nuµμmpf]?s|Hz|pp[mbt]|1)\s*[)\]]$/i, KIND_TAIL = /\s+(?:phase|freq(?:uency)?)$/i;
+const UNIT_TAIL = /\s*[(\[]\s*(?:[nuµμmpf]?s|[kMG]?Hz|pp[mbt]|1)\s*[)\]]$/i, KIND_TAIL = /\s+(?:phase|freq(?:uency)?)$/i;
 export function clockLabels(names) {
   const short = names.map((n) => { const u = n.replace(UNIT_TAIL, ""); return u.replace(KIND_TAIL, "") || u; });
   return short.every(Boolean) && new Set(short).size === short.length ? short : names;
@@ -395,7 +395,7 @@ export function parseFactor(text) {
 // What the size and the names of the readings say about their unit, for the
 // dialog: the checks of `sigmatau check`. `scale` multiplies the readings;
 // `names` are the file's and the clocks' names; `columns` the clocks' readings.
-const UNIT_NAMES = ["rad", "ns", "ps", "ppb", "ppm", "hz"];
+const UNIT_NAMES = ["rad", "ns", "ps", "ppb", "ppm", "hz", "khz", "mhz", "ghz"];
 export function unitNotes({ names, kind, scale, columns }) {
   const notes = [];
   if (scale === 1) {
