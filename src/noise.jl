@@ -190,7 +190,7 @@ end
 function _preprocess(x::Vector{Float64})
     mu = mean(x)
     s = std(x; mean=mu)
-    s < eps() && return x
+    (s == 0 || s <= eps() * maximum(abs, x)) && return x
     thr, nkeep = 5.0 * s, 0
     @inbounds @simd for v in x
         nkeep += abs(v - mu) < thr ? 1 : 0

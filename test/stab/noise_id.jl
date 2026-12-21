@@ -87,6 +87,10 @@ import SigmaTau as S
         # `_lag1_acf` guards.
         noises_scaled = identify_noise(x .* 1e6, m_grid; dmin=0, dmax=2)
         @test noises_scaled == noises
+        # Outlier rejection in _preprocess is scale-free at sub-eps amplitudes.
+        spike = 1e-17 .* randn(MersenneTwister(19), 200)
+        spike[100] = 1e-15
+        @test length(SigmaTau._preprocess(spike)) == 199
     end
 
     @testset "noise ID never returns :unknown" begin
