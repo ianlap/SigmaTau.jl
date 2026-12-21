@@ -13,6 +13,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `timescale` rejects `tau_min` below `tau0` with an `ArgumentError`, and clamps the AT1 frequency filter constant at zero after long gaps instead of overshooting the span estimate.
 - `timescale` with `:at1` or `:at2` skips updating a clock's prediction-error variance when it is the only active clock, preventing its variance from collapsing during multi-clock dropouts.
 - `implicit_mean` skips zero-weight terms so an unstarted clock's `NaN` estimate does not turn the mean into `NaN` before it joins.
+- `timescale(...; algorithm=:stein)` raises its effective weight cap to `1/length(use)` during dropouts and shares excess weight equally among uncapped active clocks when none holds positive weight, so weights always sum to 1.
 
 ## [0.8.0] - 2026-12-16
 

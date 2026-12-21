@@ -11,7 +11,17 @@ function _inverse_weights(v::AbstractVector{Float64}, use::Vector{Int}, wmax::Fl
         w[use] .= 1.0
     end
     w ./= sum(w)
-    return wmax < 1 ? _cap_weights!(w, wmax) : w
+    cap = max(wmax, 1 / length(use))
+    cap < 1 || return w
+    capped = Vector{Bool}(undef, length(w))
+    _cap_weights!(w, cap, capped)
+    if !any(i -> !capped[i] && w[i] > 0.0, use) # share excess equally when no uncapped clock has positive weight
+        free = [i for i in use if !capped[i]]
+        if !isempty(free)
+            w[free] .= (1.0 - sum(w)) / length(free)
+        end
+    end
+    return w
 end
 
 function _stein_start(d::Vector{Float64}, m::ClockModel, stop::Int)

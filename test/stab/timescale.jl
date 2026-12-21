@@ -405,6 +405,8 @@ using Statistics
         @test_throws ArgumentError timescale(cc; algorithm=:stein, models=ms, wmax=0.2)
         @test_throws "no noise" timescale(cc; algorithm=:stein,
                                           models=[ClockModel(; tau0=1.0), ClockModel(; tau0=1.0), ms[3]])
+        @test sum(SigmaTau._inverse_weights([0.0, 1e-38, 1e-38], [1, 2, 3], 0.5)) ≈ 1.0
+        @test sum(SigmaTau._inverse_weights([1.0, 1.0, 1.0, 1.0], [1, 2], 0.3)) ≈ 1.0
     end
 
     @testset "flicker states in the Kalman scales" begin
