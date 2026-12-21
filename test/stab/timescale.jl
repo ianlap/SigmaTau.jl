@@ -335,6 +335,18 @@ using Statistics
         a1 = timescale_phase(rmix).x
         a2 = timescale_phase(timescale(cm; algorithm=:greenhall, models=mix, pivot=2)).x
         @test 1e-13 < std(a1 .- a2) < 3e-12                    # about the readings' noise, √R = 1e-12 s
+        # Absent clocks are excluded from the reduced-filter mean weights lam.
+        m6 = [ClockModel(; tau0=1.0, q1=q1, q2=q2) for (q1, q2) in
+              ((1e-24, 1e-30), (4e-24, 2e-30), (9e-24, 5e-31),
+               (2e-24, 3e-30), (5e-24, 1e-31), (1.6e-23, 4e-30))]
+        c6, _ = simulate_ensemble(m6, 5000; reference=0, rng=Xoshiro(5))
+        x6 = copy(c6.x)
+        x6[2000:3000, 4:6] .= NaN
+        r6 = timescale(ClockComparisons(x6, 1.0); algorithm=:greenhall, models=m6)
+        r3 = timescale(ClockComparisons(c6.x[:, 1:3], 1.0); algorithm=:greenhall, models=m6[1:3])
+        @test all(>=(0), r6.weights[2000:3000, :])
+        @test mean(r6.weights[2000:3000, 1] ./ r6.weights[2000:3000, 2]) ≈
+              mean(r3.weights[2000:3000, 1] ./ r3.weights[2000:3000, 2]) rtol=0.01
     end
 
     @testset "Stein Kalman (KAS-2)" begin

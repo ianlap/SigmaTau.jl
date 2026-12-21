@@ -455,14 +455,18 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
             end
             _mul_add_kz!(Xhat, K, z, M, m)
             _mul_sub_kpht_sym!(P, K, PHt, M, m)
-            fill!(lam, 1.0 / k)
+            n_use = length(use)
+            fill!(lam, 0.0) # mean weights over active clocks only
+            @inbounds for i in use
+                lam[i] = 1.0 / n_use
+            end
             @inbounds for row in 1:m
                 csum = 0.0
-                for i in 1:k
+                for i in use
                     csum += K[i, row]
                 end
-                lam[p] += csum / k
-                lam[rest[row]] -= csum / k
+                lam[p] += csum / n_use
+                lam[rest[row]] -= csum / n_use
             end
         end
         if !isempty(use)

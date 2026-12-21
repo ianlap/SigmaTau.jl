@@ -8,6 +8,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - `identify_noise` detrends the whole record once in the `B1`/`R(n)` fallback so quadratic drift no longer inflates `B1` toward `:RWFM`.
+- `timescale(...; algorithm=:greenhall)` computes its free-running mean weights over active clocks only, keeping weights nonnegative and matched to the active subset during dropouts.
 
 ## [0.8.0] - 2026-12-16
 
