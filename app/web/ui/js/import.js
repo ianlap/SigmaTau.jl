@@ -9,11 +9,13 @@ const PREVIEW_ROWS = 9;
 
 function splitter(name, lines) {
   const ext = name.toLowerCase().split(".").pop();
-  let delim = ext === "csv" ? "," : ext === "tsv" ? "\t" : null;
-  // A blank-separated file named .csv still reads: the extension's delimiter
-  // counts only when the first data line holds it, as in the readers.
+  // A blank-separated file named .csv still reads, and a comma-separated file
+  // with any extension reads as CSV, matching the reader's _auto_delim.
   const first = lines.find((l) => l.trim() && !l.trim().startsWith("#"));
-  if (delim && first !== undefined && !first.includes(delim)) delim = null;
+  const delim = first === undefined ? null
+    : ext === "tsv" && first.includes("\t") ? "\t"
+    : first.includes(",") ? ","
+    : null;
   const fn = (line) => {
     const t = line.trim();
     if (!t) return [];

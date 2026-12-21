@@ -52,6 +52,13 @@ test("a blank-separated file named .csv is split on blanks", () => {
   assert.deepEqual([g.time, g.value], [1, 2]);
 });
 
+test("a comma-separated file with any extension is split on commas", () => {
+  const { s, g } = read("phase.txt", seq(20, (i) => `${i},${1e-9 * i}`));
+  assert.equal(s.nCols, 2);
+  assert.equal(s.delimName, "comma-separated");
+  assert.deepEqual([g.time, g.value], [1, 2]);
+});
+
 test("a one-column file gets its sample interval from a 'data interval' note", () => {
   const { s, g } = read("p.txt", ["# data interval 1.0 s", ...seq(20, (i) => `${1e-9 * i}`)]);
   assert.equal(s.tau0Hint, 1);

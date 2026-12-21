@@ -25,6 +25,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `read_data` treats daily MJD time tags (step `1`) in Stable32 `.phd`/`.frd` files as MJD, converting `tau0` to `86400.0` s and setting `start`.
 - `read_data` applies `scaling` before phase-vs-Hz detection and nominal normalization on `:counter` logs, and no longer applies it twice.
 - `read_data` recognizes `kHz`, `MHz`, and `GHz` table column units as frequency normalized by the nominal.
+- Explorer importer: comma-separated files with any extension (such as `.txt`
+  or `.dat`) are split on commas when the first data line contains one,
+  matching `_auto_delim`.
 
 ## [0.8.0] - 2026-12-16
 
