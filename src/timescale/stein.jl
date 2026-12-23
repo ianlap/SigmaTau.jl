@@ -29,8 +29,7 @@ function _stein_start(d::Vector{Float64}, m::ClockModel, stop::Int)
     z = d[idx[1]:max(min(length(d), idx[1] + stop - 1), idx[min(length(idx), 16)])]
     x0, P0 = _model_start(z, m; widen=1e5)
     ks = kalman_smooth(kalman_filter(PhaseData(z, m.tau0), m; x0, P0))
-    Phi = state_transition(m, -(idx[1] - 1) * m.tau0)
-    return Phi * ks.x[1, :], Phi * ks.P[:, :, 1] * Phi'
+    return ks.x[1, :], ks.P[:, :, 1], idx[1]
 end
 
 function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot::Int, wmax::Float64)
@@ -61,15 +60,23 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
     X, Y, W, E, Xh = fill(NaN, N, k), fill(NaN, N, k), zeros(N, k), fill(NaN, N, k), fill(NaN, N, k)
     S = zeros(ns, k) # Stein (2003) relative states S[:, i] = state_i - state_p vs pivot p
     P = [zeros(ns, ns) for _ in 1:k]
+    S0 = zeros(ns, k)
+    P0 = [zeros(ns, ns) for _ in 1:k]
+    join = fill(N + 1, k)
+    join[p] = 1
     for i in 1:k
         i == p && continue
         d = cc.x[:, i] .- cc.x[:, p]
         count(isfinite, d) > ns || continue
         md = ClockModel(tau0, r[i] + r[p], (V[1, i] + V[1, p]) / tau0, (V[2, i] + V[2, p]) / tau0,
                         ns == 3 ? (V[3, i] + V[3, p]) / tau0 : 0.0, ns == 3)
-        S[:, i], P[i] = _stein_start(d, md, min(N, max(16, N ÷ 10)))
+        S0[:, i], P0[i], join[i] = _stein_start(d, md, min(N, max(16, N ÷ 10)))
+        if join[i] == 1
+            S[:, i] = S0[:, i]
+            copyto!(P[i], P0[i])
+        end
     end
-    members = findall(isfinite, cc.x[1, :])
+    members = [i for i in 1:k if join[i] == 1]
     xs = zeros(ns) # pivot state relative to the ensemble mean: x_p - z
     for m in 1:ns
         w = _inverse_weights(view(V, m, :), members, wmax)
@@ -78,7 +85,6 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
             xs[m] -= w[i] * S[m, i]
         end
     end
-    from = [something(findfirst(isfinite, view(cc.x, :, i)), N + 1) for i in 1:k]
     use, kept, prev_kept = Int[], Int[], Int[]
     sizehint!(use, k)
     sizehint!(kept, k)
@@ -94,7 +100,7 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
     for n in 1:N
         empty!(use)
         @inbounds for i in 1:k
-            ok = isfinite(cc.x[n, i])
+            ok = n >= join[i] && isfinite(cc.x[n, i])
             in_use[i] = ok
             ok && push!(use, i)
         end
@@ -129,6 +135,14 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
             live = in_use[p]
             for i in 1:k # decoupled per-clock relative Kalman update
                 i == p && continue
+                n < join[i] && continue
+                if n == join[i] # initialize late clock directly at its join epoch (no backward/forward inflation)
+                    @inbounds for a in 1:ns
+                        S[a, i] = S0[a, i]
+                    end
+                    copyto!(P[i], P0[i])
+                    continue
+                end
                 Pi = P[i]
                 @inbounds for b in 1:ns, a in 1:ns
                     s = 0.0
@@ -173,7 +187,7 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
             copyto!(xs, xs_pred)
             empty!(kept)
             @inbounds for i in use
-                isfinite(cc.x[n - 1, i]) && push!(kept, i)
+                n > join[i] && isfinite(cc.x[n - 1, i]) && push!(kept, i)
             end
             if isempty(kept)
                 resize!(kept, length(use))
@@ -204,7 +218,7 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
             end
         end
         @inbounds for i in 1:k
-            n < from[i] && continue
+            n < join[i] && continue
             Xh[n, i] = xs[1] + (i == p ? 0.0 : S[1, i])
             Y[n, i] = xs[2] + (i == p ? 0.0 : S[2, i])
         end
@@ -220,12 +234,12 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
             u = NaN
         end
         @inbounds for i in 1:k
-            n < from[i] && continue
+            n < join[i] && continue
             X[n, i] = in_use[i] ? cc.x[n, i] + u : Xh[n, i]
         end
         if n > 1
             @inbounds for i in use
-                E[n, i] = X[n, i] - pred[i]
+                n > join[i] && (E[n, i] = X[n, i] - pred[i])
             end
         end
     end

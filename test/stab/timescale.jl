@@ -473,6 +473,21 @@ using Statistics
                                           models=[ClockModel(; tau0=1.0), ClockModel(; tau0=1.0), ms[3]])
         @test sum(SigmaTau._inverse_weights([0.0, 1e-38, 1e-38], [1, 2, 3], 0.5)) ≈ 1.0
         @test sum(SigmaTau._inverse_weights([1.0, 1.0, 1.0, 1.0], [1, 2], 0.3)) ≈ 1.0
+        # Late-joining clock initializes directly at its join epoch without backward-then-forward
+        # covariance inflation: its decoupled relative state matches a time-shifted record identically.
+        for q3 in (0.0, 1e-36)
+            ml = [ClockModel(; tau0=1.0, R=1e-20, q1=1e-24 * i, q2=1e-30 * i, q3=q3 * i) for i in 1:3]
+            cl_full, _ = simulate_ensemble(ml, 3000; reference=0, rng=Xoshiro(17))
+            xl_cut = copy(cl_full.x[1:2000, :])
+            xl_cut[1:1000, 3] .= NaN
+            r_late = timescale(ClockComparisons(xl_cut, 1.0); algorithm=:stein, models=ml, pivot=1)
+            r_sub = timescale(ClockComparisons(cl_full.x[1001:3000, :], 1.0); algorithm=:stein, models=ml, pivot=1)
+            @test all(isnan, r_late.x[1:1000, 3]) && all(isfinite, r_late.x[1001:2000, 3])
+            @test (r_late.xhat[1001:2000, 3] .- r_late.xhat[1001:2000, 1]) ≈
+                  (r_sub.xhat[1:1000, 3] .- r_sub.xhat[1:1000, 1]) atol=1e-20
+            @test (r_late.y[1001:2000, 3] .- r_late.y[1001:2000, 1]) ≈
+                  (r_sub.y[1:1000, 3] .- r_sub.y[1:1000, 1]) atol=1e-22
+        end
     end
 
     @testset "flicker states in the Kalman scales" begin
