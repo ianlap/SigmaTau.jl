@@ -597,6 +597,127 @@ function _gap_equivalent_n(est::Symbol, m::Int, n::Int)
     return n + 4m - 1 # :mhdev
 end
 
+@inline _g1_int(k::Int) = k == 0 ? 0.0 : Float64(k)^2 * log(abs(Float64(k)))
+
+@inline function _sx_fpm_unmod(j::Int, m::Int) # cancellation-free F=m, α=1 generalized autocovariance
+    k = abs(j)
+    k <= 64 && return 2.0 * _g1_int(k) - _g1_int(k - 1) - _g1_int(k + 1) + 2.0 * log(Float64(m))
+    t = k / Float64(m)
+    inv_k2 = 1.0 / (Float64(k)^2)
+    return -(2.0 * log(t) + 3.0) + inv_k2 * (1.0 / 6.0 + inv_k2 / 30.0)
+end
+
+@inline function _sz_exact_lag(j::Int, m::Int, F::Int, alpha::Int, d::Int)
+    if F == m && alpha == 2 # unmodified WPM: nonzero only at j = 0, m, ..., d*m
+        j % m == 0 || return 0.0
+        k = j ÷ m
+        k > d && return 0.0
+        if d == 2
+            return k == 0 ? 6.0 : k == 1 ? -4.0 : 1.0
+        end
+        return k == 0 ? 20.0 : k == 1 ? -15.0 : k == 2 ? 6.0 : -1.0
+    elseif F == m && alpha == 1 && m > 16
+        if d == 2
+            return 6.0 * _sx_fpm_unmod(j, m) - 4.0 * _sx_fpm_unmod(j - m, m) - 4.0 * _sx_fpm_unmod(j + m, m) +
+                   _sx_fpm_unmod(j - 2m, m) + _sx_fpm_unmod(j + 2m, m)
+        end
+        return 20.0 * _sx_fpm_unmod(j, m) - 15.0 * _sx_fpm_unmod(j - m, m) - 15.0 * _sx_fpm_unmod(j + m, m) +
+               6.0 * _sx_fpm_unmod(j - 2m, m) + 6.0 * _sx_fpm_unmod(j + 2m, m) -
+               _sx_fpm_unmod(j - 3m, m) - _sx_fpm_unmod(j + 3m, m)
+    elseif F == m && alpha <= 0 && m > 32
+        return _compute_sz(j / Float64(m), Inf, alpha, d)
+    end
+    return _compute_sz(j / Float64(m), Float64(F), alpha, d)
+end
+
+function _valid_term_mask(est::Symbol, g::_GapRecord, m::Int)
+    N = length(g.x)
+    bad = g.bad
+    span = est === :adev ? 2m : est === :hdev ? 3m : est === :mdev ? 3m - 1 : 4m - 1
+    hi = N - span
+    hi < 1 && return Bool[]
+    mask = Vector{Bool}(undef, hi)
+    if g.edges
+        @inbounds for i in 1:hi
+            mask[i] = bad[i + span] == bad[i]
+        end
+    elseif est === :mdev || est === :mhdev
+        @inbounds for i in 1:hi
+            mask[i] = bad[i + span + 1] == bad[i]
+        end
+    elseif est === :adev
+        @inbounds for i in 1:hi
+            mask[i] = (bad[i + 1] == bad[i]) & (bad[i + m + 1] == bad[i + m]) & (bad[i + 2m + 1] == bad[i + 2m])
+        end
+    else # :hdev
+        @inbounds for i in 1:hi
+            mask[i] = (bad[i + 1] == bad[i]) & (bad[i + m + 1] == bad[i + m]) &
+                      (bad[i + 2m + 1] == bad[i + 2m]) & (bad[i + 3m + 1] == bad[i + 3m])
+        end
+    end
+    return mask
+end
+
+function _mask_autocorr(mask::Vector{Bool}, J::Int)
+    M = length(mask)
+    if M <= 256
+        ac = zeros(Float64, J + 1)
+        @inbounds for j in 1:J
+            c = 0
+            for i in 1:(M - j)
+                c += mask[i] & mask[i + j]
+            end
+            ac[j + 1] = Float64(c)
+        end
+        return ac
+    end
+    nfft = nextpow(2, M + J + 1)
+    buf = zeros(Float64, nfft)
+    @inbounds for i in 1:M
+        mask[i] && (buf[i] = 1.0)
+    end
+    return irfft(abs2.(rfft(buf)), nfft)
+end
+
+"""
+Exact Greenhall-Riley EDF `n² / (n + 2 Σ c_I(j) ρ(j)²)` from the valid-term mask autocorrelation `c_I(j)`.
+"""
+function _gap_edf(est::Symbol, g::_GapRecord, alpha::Int, m::Int)
+    d = (est === :adev || est === :mdev) ? 2 : 3
+    alpha + 2d <= 1 && return NaN
+    F = (est === :mdev || est === :mhdev) ? 1 : m
+    mask = _valid_term_mask(est, g, m)
+    n = count(mask)
+    n < 2 && return NaN
+    M = length(mask)
+    sz0 = _sz_exact_lag(0, m, F, alpha, d)
+    (isfinite(sz0) && sz0 != 0.0) || return NaN
+    inv_sz0_2 = 1.0 / (sz0 * sz0)
+    denom = Float64(n)
+    if F == m && alpha == 2
+        for k in 1:d
+            lag = k * m
+            lag >= M && break
+            c = 0
+            @inbounds for i in 1:(M - lag)
+                c += mask[i] & mask[i + lag]
+            end
+            r = _sz_exact_lag(lag, m, F, alpha, d)
+            denom += 2.0 * c * (r * r * inv_sz0_2)
+        end
+        return Float64(n)^2 / denom
+    end
+    J = min(M - 1, (d + 1) * m)
+    ac = _mask_autocorr(mask, J)
+    @inbounds for j in 1:J
+        cj = ac[j + 1]
+        cj > 0.5 || continue
+        r = _sz_exact_lag(j, m, F, alpha, d)
+        denom += 2.0 * cj * (r * r * inv_sz0_2)
+    end
+    return Float64(n)^2 / denom
+end
+
 function _gap_result(est::Symbol, g::_GapRecord, m_values::Vector{Int};
                      ci::Bool=true, remove_drift::Bool=true, overlapping::Bool=true,
                      noise=:auto, confidence::Float64=DEFAULT_CONFIDENCE,
@@ -638,10 +759,16 @@ function _gap_result(est::Symbol, g::_GapRecord, m_values::Vector{Int};
     d = (est === :adev || est === :mdev) ? 2 : 3
     f_step = (est === :mdev || est === :mhdev) ? 1 : 0
     edfs = Vector{Float64}(undef, length(m_values))
-    @inbounds for k in eachindex(m_values)
-        m = m_values[k]
-        n_eq = _gap_equivalent_n(est, m, ns[k])
-        edfs[k] = _calc_edf_core(_alpha_from_noise(noises[k]), d, m, f_step == 1 ? 1 : m, m, n_eq)
+    if g.bad[end] == 0
+        N = length(g.x)
+        @inbounds for k in eachindex(m_values)
+            m = m_values[k]
+            edfs[k] = _calc_edf_core(_alpha_from_noise(noises[k]), d, m, f_step == 1 ? 1 : m, m, N)
+        end
+    else
+        @inbounds for k in eachindex(m_values)
+            edfs[k] = _gap_edf(est, g, _alpha_from_noise(noises[k]), m_values[k])
+        end
     end
     lower, upper = confidence_intervals(devs, edfs, confidence)
     return _result(pd, confidence, est, taus, devs, noises, _zip_ci(lower, upper), edfs, ns)

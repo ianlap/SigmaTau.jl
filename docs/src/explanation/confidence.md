@@ -105,8 +105,9 @@ EDF: overlapping terms are correlated, and the 2048 terms at the last point
 of the first example hold only a few degrees of freedom.
 
 On a record with gaps the estimators that skip missing samples compute the
-EDF for the record length that would give the number of terms they summed
-([Timestamps and gaps](@ref)).
+EDF directly from the autocorrelation of their valid-term mask and the
+Greenhall–Riley generalized autocovariance of the noise type, accounting for
+multi-block and random dropouts ([Timestamps and gaps](@ref)).
 
 ## How well the intervals hold
 

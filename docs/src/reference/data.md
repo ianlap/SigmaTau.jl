@@ -120,7 +120,9 @@ identification runs directly on the valid samples without bridging across gaps
 (using lag-1 autocorrelation on valid pairs — starting from frequency differences
 on `FrequencyData` so missing frequency readings never inject phase steps — and
 gap-tolerant `B₁`/`R(n)`). `neff` records the number of valid terms summed, and
-the EDF is evaluated for a gap-free record yielding that same `neff`.
+the EDF is evaluated directly from the autocorrelation of the valid-term mask
+using the Greenhall–Riley generalized autocovariance of the identified noise
+type, accounting for separated blocks and periodic or random dropouts.
 
 In a frequency record a missing sample loses the phase change across it,
 so a term counts only when no missing sample lies within its span, and one
