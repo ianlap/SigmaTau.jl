@@ -58,8 +58,10 @@ function _model_start(z::Vector{Float64}, m::ClockModel; widen::Float64=1.0, zer
     xp, Pp = _kalman_start(z, m.tau0, np)
     x, P = zeros(n), zeros(n, n)
     if zero_drift && np == 3
-        x[1:2], P[1:2, 1:2] = _kalman_start(z, m.tau0, 2)
-        P[3, 3] = Pp[3, 3]
+        x2, P2 = _kalman_start(z, m.tau0, 2)
+        x[1:2] = x2
+        P[1:2, 1:2] = widen .* P2
+        P[3, 3] = widen * Pp[3, 3]
     else
         x[1:np] = xp
         P[1:np, 1:np] = widen .* Pp

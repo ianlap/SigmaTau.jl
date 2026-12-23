@@ -39,6 +39,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `StreamingStability` subtracts the first sample on entry, uses factored finite differences, and rebuilds each `:mdev`/`:mhdev` inner sum on its own period `m` instead of the global ring-buffer capacity, eliminating roundoff drift at small `m` when large `m` values are present.
 - `timescale` with `:greenhall`, `:jones_tryon`, or `:stein` uses an order-independent weighted readout over active clocks during a `pivot` gap, restoring clock-order invariance when reading noise is present; `timescale_phase` skips clocks whose phase estimate is `NaN` (unstarted clocks).
 - `timescale` with `:stein` loads late-joining clocks' initial relative state and covariance directly at their first co-measured epoch instead of backward-mapping to epoch 1 and propagating forward, eliminating late-join covariance inflation and restoring time-shift invariance.
+- `_model_start` applies `widen` to the polynomial initial covariance block when `zero_drift = true` on 3-state (drift) models, matching the `zero_drift = false` branch.
 
 ## [0.8.0] - 2026-12-16
 
