@@ -36,6 +36,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `timescale` with `:greenhall` or `:jones_tryon` initializes starting clocks from co-measured readings centered on their mean rather than raw readings against the external reference, restoring common-mode reference invariance and preventing `P₀ = 0` weight collapse when a member clock serves as the hardware reference.
 - `timescale` with `:at1` or `:at2` computes its initial N-cornered-hat variances and `τ_min` estimates from pairwise clock differences alone instead of treating the external reference as an extra clock, restoring common-mode reference invariance.
 - `simulate_ensemble` includes the reference clock's white and flicker phase noise in every comparison when `reference != 0`, matching `reference = 0` pairwise differences and the site-based noise model of `clock_models` and the Kalman timescales.
+- `StreamingStability` subtracts the first sample on entry, uses factored finite differences, and rebuilds each `:mdev`/`:mhdev` inner sum on its own period `m` instead of the global ring-buffer capacity, eliminating roundoff drift at small `m` when large `m` values are present.
 
 ## [0.8.0] - 2026-12-16
 
