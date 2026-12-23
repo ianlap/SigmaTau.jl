@@ -203,12 +203,25 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
                 end
             end
         end
-        u = in_use[p] ? xs[1] - cc.x[n, p] : 0.0
         @inbounds for i in 1:k
             n < from[i] && continue
             Xh[n, i] = xs[1] + (i == p ? 0.0 : S[1, i])
-            X[n, i] = in_use[i] && in_use[p] ? cc.x[n, i] + u : Xh[n, i]
             Y[n, i] = xs[2] + (i == p ? 0.0 : S[2, i])
+        end
+        if in_use[p]
+            u = xs[1] - cc.x[n, p]
+        elseif !isempty(use)
+            w_u = _inverse_weights(view(V, 1, :), use, wmax)
+            u = 0.0
+            @inbounds for i in use
+                u += w_u[i] * (Xh[n, i] - cc.x[n, i]) # order-independent weighted readout during pivot gap
+            end
+        else
+            u = NaN
+        end
+        @inbounds for i in 1:k
+            n < from[i] && continue
+            X[n, i] = in_use[i] ? cc.x[n, i] + u : Xh[n, i]
         end
         if n > 1
             @inbounds for i in use

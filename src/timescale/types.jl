@@ -35,9 +35,19 @@ end
 Reference minus timescale phase `x_i - z_i` in s (`NaN` where no clock is read).
 """
 function timescale_phase(r::TimescaleResult)
-    c = r.comparisons.x
-    u = Float64[(i = findfirst(isfinite, view(c, n, :))) === nothing ? NaN : r.x[n, i] - c[n, i]
-                for n in axes(c, 1)]
+    c, x = r.comparisons.x, r.x
+    N, k = size(c)
+    u = Vector{Float64}(undef, N)
+    @inbounds for n in 1:N
+        val = NaN
+        for i in 1:k
+            if isfinite(c[n, i]) && isfinite(x[n, i])
+                val = x[n, i] - c[n, i]
+                break
+            end
+        end
+        u[n] = val
+    end
     return PhaseData(u, r.comparisons.tau0; source=uppercase(String(r.algorithm)))
 end
 

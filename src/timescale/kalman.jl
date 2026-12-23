@@ -574,8 +574,16 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
             end
         end
         algorithm === :greenhall && _reduce_covariance!(P, a, u_vec, v_vec, k, M)
-        p = pivot in use ? pivot : (isempty(use) ? 0 : use[1])
-        u = p == 0 ? NaN : Xhat[p] - cc.x[n, p]
+        if pivot in use
+            u = Xhat[pivot] - cc.x[n, pivot]
+        elseif !isempty(use)
+            u = 0.0
+            @inbounds for i in use
+                u += a[i] * (Xhat[i] - cc.x[n, i]) # order-independent weighted readout during pivot gap
+            end
+        else
+            u = NaN
+        end
         @inbounds for i in 1:k
             s = 0.0
             for idx_f in f_off[i]:(f_off[i + 1] - 1)

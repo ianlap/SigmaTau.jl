@@ -408,6 +408,30 @@ using Statistics
                 end
             end
         end
+        # Clock-order invariance during a pivot gap with reading noise, and unstarted column 1.
+        mpiv = [ClockModel(; tau0=1.0, R=1e-20 * i, q1=1e-24 * i, q2=1e-30 * i) for i in 1:4]
+        mpiv_id = fill(ClockModel(; tau0=1.0, R=1e-20, q1=1e-24, q2=1e-30), 4)
+        cpiv, _ = simulate_ensemble(mpiv, 400; reference=0, rng=Xoshiro(11))
+        xpiv = copy(cpiv.x)
+        xpiv[150:200, 1] .= NaN
+        perm = [3, 1, 4, 2]
+        invp = invperm(perm)
+        for models_case in (mpiv, mpiv_id), alg in (:greenhall, :jones_tryon, :stein)
+            r0 = timescale(ClockComparisons(xpiv, 1.0); algorithm=alg, models=models_case, pivot=1)
+            r1 = timescale(ClockComparisons(xpiv[:, perm], 1.0);
+                           algorithm=alg, models=models_case[perm], pivot=invp[1])
+            @test r1.x[:, invp] ≈ r0.x rtol=1e-10
+            @test timescale_phase(r1).x ≈ timescale_phase(r0).x rtol=1e-10
+            tp0 = timescale_phase(r0).x
+            @test all(isapprox(r0.x[n, i] - xpiv[n, i], tp0[n]; atol=1e-20)
+                      for n in 150:200, i in 2:4)
+        end
+        xun = copy(cpiv.x)
+        xun[1:49, 1] .= NaN
+        xun[51:end, 1] .= NaN
+        runst = timescale(ClockComparisons(xun, 1.0); algorithm=:greenhall, models=mpiv, pivot=2)
+        tpu = timescale_phase(runst).x
+        @test isfinite(tpu[50]) && tpu[50] == runst.x[50, 2] - xun[50, 2]
     end
 
     @testset "Stein Kalman (KAS-2)" begin

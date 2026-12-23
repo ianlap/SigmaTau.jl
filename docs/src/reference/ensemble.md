@@ -436,7 +436,9 @@ When reading noise is present, the corrected phases ``x_i - \hat{x}_i`` no
 longer coincide and their weighted mean cannot be directly observed (§4 of the
 2006 paper). The scale is therefore read out at clock `pivot` as its reading
 minus its estimated phase, carrying the white PM of that clock's readings;
-when `R = 0` everywhere, all pivots yield the exact same scale.
+when `pivot` has a missing reading, the readout uses the ``a``-weighted average
+of active clocks' ``\hat{x}_i - z_i`` so the scale stays independent of clock
+column order. When `R = 0` everywhere, all pivots yield the exact same scale.
 
 Clocks read at the first sample initialize from lines through their first 16
 co-measured readings centered on their mean, so any common-mode signal from the
@@ -508,8 +510,10 @@ frequency, and aging; this startup procedure is this package's own. Missing
 readings propagate via prediction, and a clock's first reading after a gap
 is excluded from the pivot's shock update because its innovation spans the
 gap, preventing scale steps. While `pivot` itself is unread, no differences
-can be measured, so every clock runs on prediction and the scale steps when
-`pivot` returns.
+can be measured, so every clock runs on prediction, active clocks are aligned
+through the phase-weighted average readout over active clocks (preserving
+clock-order invariance and pairwise reading differences), and the scale steps
+when `pivot` returns.
 
 !!! note "What the learned weights are optimal for"
     `:at1` and `:at2` weight each clock by its one-sample prediction error.
