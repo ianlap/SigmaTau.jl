@@ -96,6 +96,12 @@ function simulate_ensemble(models::AbstractVector{ClockModel}, N::Int; reference
     return ClockComparisons(x, tau0; names, reference=reference == 0 ? "ideal reference" : names[reference]), truth
 end
 
+function _sample_step(v::AbstractVector{Float64})
+    rows = findall(isfinite, v)
+    head = rows[1:min(length(rows), max(16, length(rows) ÷ 10))]
+    return length(head) < 2 ? 1 : round(Int, _middle(Float64.(diff(head))))
+end
+
 """
     clock_models(cc::ClockComparisons; alphas=[2, 1, 0, -2], flicker=false) -> Vector{ClockModel}
 
@@ -114,7 +120,7 @@ function clock_models(cc::ClockComparisons; alphas=[2, 1, 0, -2], flicker::Bool=
     end
     flicker && (alphas = union(alphas, [1, -1]))
     N = size(cc.x, 1)
-    steps = unique([_start(view(cc.x, :, i:i))[2] for i in 1:k if any(isfinite, view(cc.x, :, i))])
+    steps = unique([_sample_step(view(cc.x, :, i)) for i in 1:k if any(isfinite, view(cc.x, :, i))])
     ms = sort!(unique!(reduce(vcat, [c .* _default_m_values(cld(N, c), :adev) for c in steps if N > 3c]; init=Int[])))
     curves = groslambert(pair, ms; weighted=true)
     for (name, r) in zip(cc.names, curves)

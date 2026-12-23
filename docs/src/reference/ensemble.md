@@ -287,13 +287,17 @@ those epochs alone, using constants evaluated at that spacing; a clock
 sampled less often than the others re-joins at each of its readings and never
 accumulates weight.
 
-The scale starts at the mean of the initial readings, and each clock
-initializes over its first readings (one-tenth of its finite sample count).
-A clock present at the first sample starts with the slope of a line fitted
-through those readings minus the weighted mean slope of those initial
-clocks; a clock joining later starts with its slope minus the scale slope
-over the same span (so the common reference cancels), shifting the scale's
-rate by that frequency error times the clock's weight.
+All six algorithms are strictly causal by default: no output at epoch ``n``
+depends on readings after ``n``, and appending readings at the end of a record
+leaves all earlier epochs unchanged (the sole non-causal mode is explicit
+post-processing step detection, `steps = :best`).
+
+The scale starts at the mean of the initial readings with zero initial
+frequency; each clock initializes its frequency causally on its second reading
+relative to the scale, canceling any constant frequency offset. A clock joining
+after the initial epoch is monitored at zero weight over its first 18 readings
+to estimate its relative frequency and (for `:at1`/`:at2`) pairwise-difference
+variance before entering the weighted sum.
 
 `:ewfa` assigns equal weights to all clocks and sets ``y_i`` to the latest
 frequency step, ``[x_i(t) - x_i(t - τ)]/τ``
@@ -311,24 +315,28 @@ weighting clocks by the inverse variances of their prediction errors:
 w_i = \frac{ε_x^2}{ε_i^2}, \qquad ε_x^2 = \Bigl(\sum_i ε_i^{-2}\Bigr)^{-1} ,
 ```
 
-where ``ε_i^2`` is an exponential moving average (with time constant
-`memory`) of the square of
+where ``ε_i^2`` warms up causally with sub-linear effective count
+``n_{\text{eff}} = \min\bigl((n_i - 1)^{3/4},\, N_τ\bigr)`` until it reaches
+the requested exponential averaging time ``N_τ = \text{memory}/τ`` (`memory` is
+never shortened silently). By default (`bias = :exact`), the unbiased variance
+update ``\hat{ε}_i^2 = (\hat{x}_i - x_i)^2 / (1 - w_i)`` is used so weights
+converge to the inverse-variance optimum even when one clock dominates;
+passing `bias = :paper` selects the folded-normal compensation of
+[Weiss and Weissert (1991), Eqs. (5)–(8)](@cite weiss-weissert-1991-at2):
 
 ```math
 \hat{ε}_i = |\hat{x}_i - x_i| + K_i, \qquad K_i = \frac{2 ε_x^2}{\sqrt{2π ε_i^2}} .
 ```
 
-The term ``K_i`` compensates for each clock contributing to the scale against
-which it is compared. ``ε_i^2`` is initialized to ``τ^2 σ_{y,i}^2(τ)``
-(§2.7 of the paper) from the clock's initial readings using an N-cornered hat
-over the pairwise clock differences alone
+After a 32-read-epoch equal-weight warm-up, ``ε_i^2`` is seeded causally from
+the past readings alone using an N-cornered hat over pairwise clock differences
 ([Gray and Allan (1974)](@cite gray-1974-three-cornered-hat);
 [SP1065 §10.14](@cite riley-2008-sp1065)), so the external reference cancels
-while isolating individual noise and assigning a weight immediately to
-late-joining clocks; weighting each pair by the inverse variance of its sum is
-this package's own addition.
+while isolating individual noise; weighting each pair by the inverse variance
+of its sum is this package's own addition.
 
-The frequency estimate updates as an exponential average of frequency steps:
+The frequency estimate updates as an exponential average of frequency steps
+(warming up as the cumulative mean frequency until ``m_i`` steps accumulate):
 
 ```math
 y_i(t + τ) = \frac{1}{m_i + 1} \Bigl[\frac{x_i(t + τ) - x_i(t)}{τ} + m_i\,y_i(t)\Bigr],
@@ -336,7 +344,10 @@ y_i(t + τ) = \frac{1}{m_i + 1} \Bigl[\frac{x_i(t + τ) - x_i(t)}{τ} + m_i\,y_i
 ```
 
 where ``τ_{\min,i}`` is the averaging time at which the clock's Allan
-deviation reaches its minimum.
+deviation reaches its minimum. When `tau_min = nothing`, ``τ_{\min,i}`` is
+estimated causally online from running pairwise octave second differences;
+before an upturn into random-walk FM is observed, `:at1` averages all frequency
+steps seen so far.
 
 `:at2` keeps the AT1 weights and filters the frequency steps ``\bar{y}_i``
 with a scalar Kalman filter
@@ -423,14 +434,14 @@ and from ``a``, which is formed over the observed clocks alone
 clocks propagate via model prediction, so the scale does not step when their
 readings resume.
 
-A clock first observed after the initial epoch is initialized relative to
-the highest-weight clock co-measured with it, using a line fitted through its
-first 16 difference readings with a widened initial covariance so subsequent
-measurements determine its phase and frequency. Because the reference cancels
-in the difference, the scale does not step at initialization; the sources
-omit late clock insertion ([Greenhall (2003), §5](@cite greenhall-2003-jones-tryon)
-notes it as an open practical issue), so this procedure is this package's
-own.
+A clock first observed after the initial epoch attaches causally to the
+``a``-weighted average of active clocks co-measured with it, anchoring its
+phase on its first reading and setting its relative frequency from its first
+two co-measured readings with a model-scaled initial covariance. Because the
+reference cancels in the difference, the scale does not step at initialization;
+the sources omit late clock insertion
+([Greenhall (2003), §5](@cite greenhall-2003-jones-tryon) notes it as an open
+practical issue), so this procedure is this package's own.
 
 When reading noise is present, the corrected phases ``x_i - \hat{x}_i`` no
 longer coincide and their weighted mean cannot be directly observed (§4 of the
@@ -440,16 +451,16 @@ when `pivot` has a missing reading, the readout uses the ``a``-weighted average
 of active clocks' ``\hat{x}_i - z_i`` so the scale stays independent of clock
 column order. When `R = 0` everywhere, all pivots yield the exact same scale.
 
-Clocks read at the first sample initialize from lines through their first 16
-co-measured readings centered on their mean, so any common-mode signal from the
-external reference cancels; initial frequency errors remain in the scale as a
-constant frequency offset
+Clocks read at the first sample initialize causally from their centered initial
+phase at epoch 1 and centered two-point frequency difference at epoch 2 with a
+model-scaled prior covariance, so any common-mode signal from the external
+reference cancels; initial frequency errors remain in the scale as a constant
+frequency offset
 ([Greenhall (2007), §2](@cite greenhall-2007-measurement-noise-corrections)).
-For models with drift, the drift state starts at zero with the variance of a
-parabolic fit over those initial readings
-([Jones and Tryon (1983), Fig. 1](@cite jones-tryon-1983-estimating-time)),
-so the scale drift reflects a weighted mean of the clock drifts rather than
-an unobservable common parabolic fit error.
+For models with drift, the drift state starts at zero with a model-scaled prior
+variance ([Jones and Tryon (1983), Fig. 1](@cite jones-tryon-1983-estimating-time)),
+so the scale drift reflects a weighted mean of the clock drifts rather than an
+unobservable common drift error.
 
 Models with flicker FM carry their Markov states into the joint filter,
 matching
@@ -503,10 +514,12 @@ while sub-threshold flicker levels count as white noise as in the other
 filters.
 
 To initialize without external state values (after Eq. (7.3) of the paper),
-each clock difference starts from its filter estimate at its first reading,
-smoothed backward over the first tenth of its record (at least 16 readings),
-and the scale starts as the weighted mean of the initial clocks in phase,
-frequency, and aging; this startup procedure is this package's own. Missing
+each clock difference starts causally at its first co-measured epoch with
+`pivot` using a diffuse frequency/aging prior anchored to its reading
+difference, and the scale starts as the weighted mean of the initial clocks;
+a late-joining clock runs its relative filter for 16 co-measured steps before
+contributing shocks to the pivot, preventing startup rate steps. This startup
+procedure is this package's own. Missing
 readings propagate via prediction, and a clock's first reading after a gap
 is excluded from the pivot's shock update because its innovation spans the
 gap, preventing scale steps. While `pivot` itself is unread, no differences
@@ -625,12 +638,15 @@ late insertion, as noted in
 [Greenhall (2003), §5](@cite greenhall-2003-jones-tryon), these rules are
 this package's own):
 
-- In `:ewfa`, `:at1`, and `:at2`, its initial frequency equals its slope
-  over its first tenth of the record minus the scale's slope over the same
-  span.
-- In `:greenhall` and `:jones_tryon`, it initializes from the highest-weight
-  clock read alongside it plus a line through its first 16 difference
-  readings with a widened covariance.
+- In `:ewfa`, `:at1`, and `:at2`, it is monitored at zero weight over its first
+  18 readings to estimate its relative frequency and (for `:at1`/`:at2`)
+  pairwise-difference variance against the active clocks.
+- In `:greenhall` and `:jones_tryon`, it attaches causally to the
+  ``a``-weighted average of active clocks co-measured with it, anchoring phase
+  on its first reading and relative frequency on its second reading.
+- In `:stein`, it initializes its relative filter at its first co-measured
+  reading with `pivot` and monitors for 16 co-measured steps before entering
+  the pivot shock sum.
 
 In simulation with three clocks whose white FM variances stood in ratio
 1 : 4 : 16 and one clock starting at sample 1001 of 8192, the rate change at

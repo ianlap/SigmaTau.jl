@@ -306,11 +306,35 @@ function _reduce_covariance!(P::Matrix{Float64}, a::Vector{Float64}, u_vec::Vect
     return nothing
 end
 
-function _zero_start(m::ClockModel)
+function _model_phase_scale(m::ClockModel)
+    tau0 = m.tau0
+    Q = process_noise(m, tau0)
+    sx2 = Q[1, 1] + _reading_var(m) + _pm_var(m)
+    if sx2 == 0.0
+        sx2 = Q[2, 2] * tau0^2 + (_npoly(m) == 3 ? Q[3, 3] * tau0^4 : 0.0)
+    end
+    return sx2
+end
+
+function _causal_model_prior(x_val::Float64, m::ClockModel, fallback_sx2::Float64)
     np, n = _npoly(m), _nstates(m)
+    tau0 = m.tau0
+    Q = process_noise(m, tau0)
+    r, pm_v, fm_v = _reading_var(m), _pm_var(m), _fm_var(m)
+    sx2 = _model_phase_scale(m)
+    sx2 == 0.0 && (sx2 = fallback_sx2)
+    sy2 = Q[2, 2] + (2.0 * (r + pm_v) + Q[1, 1]) / tau0^2
+    sy2 == 0.0 && (sy2 = sx2 / tau0^2)
+    x = zeros(n)
+    x[1] = x_val
     P = zeros(n, n)
+    P[1, 1] = 2.0 * sx2
+    P[2, 2] = 2.0 * sy2
+    if np == 3
+        sd2 = Q[3, 3] + sy2 / tau0^2
+        P[3, 3] = (m.q3 > 0 ? 2.0 : 1.0) * sd2
+    end
     n_fm = _band_len(m.fm_band)
-    fm_v, pm_v = _fm_var(m), _pm_var(m)
     for j in 1:n_fm
         P[np + j, np + j] = fm_v
     end
@@ -319,76 +343,7 @@ function _zero_start(m::ClockModel)
         P[1, 1] += pm_v
         P[1, j] = P[j, 1] = -pm_v
     end
-    return zeros(n), P
-end
-
-function _common_start_rows(r::Matrix{Float64}, s_idx::Vector{Int}, cap::Int)
-    N = size(r, 1)
-    rows = Int[]
-    means = Float64[]
-    sizehint!(rows, cap)
-    sizehint!(means, cap)
-    inv_k = 1.0 / length(s_idx)
-    @inbounds for t in 1:N
-        s = 0.0
-        ok = true
-        for j in s_idx
-            v = r[t, j]
-            if !isfinite(v)
-                ok = false
-                break
-            end
-            s += v
-        end
-        ok || continue
-        push!(rows, t)
-        push!(means, s * inv_k)
-        length(rows) == cap && break
-    end
-    return rows, means
-end
-
-function _centered_start(r::Matrix{Float64}, s_idx::Vector{Int}, rows::Vector{Int},
-                         means::Vector{Float64}, i::Int, m::ClockModel)
-    length(s_idx) < 2 && return _zero_start(m)
-    np = _npoly(m)
-    cap = max(4np, 16)
-    if length(rows) > np
-        n_use = min(length(rows), cap)
-        d = fill(NaN, rows[n_use])
-        @inbounds for idx_r in 1:n_use
-            t = rows[idx_r]
-            d[t] = r[t, i] - means[idx_r] # cancel common-mode external reference
-        end
-        return _model_start(d, m; zero_drift=true)
-    end
-    N = size(r, 1) # fallback for heavily gapped starts: co-measured started clocks per row
-    f_rows = Int[]
-    f_vals = Float64[]
-    sizehint!(f_rows, cap)
-    sizehint!(f_vals, cap)
-    @inbounds for t in 1:N
-        ri = r[t, i]
-        isfinite(ri) || continue
-        s, cnt = 0.0, 0
-        for j in s_idx
-            v = r[t, j]
-            if isfinite(v)
-                s += v
-                cnt += 1
-            end
-        end
-        cnt >= 2 || continue
-        push!(f_rows, t)
-        push!(f_vals, ri - s / cnt)
-        length(f_rows) == cap && break
-    end
-    length(f_rows) > np || return _zero_start(m)
-    d = fill(NaN, f_rows[end])
-    @inbounds for idx_r in eachindex(f_rows)
-        d[f_rows[idx_r]] = f_vals[idx_r]
-    end
-    return _model_start(d, m; zero_drift=true)
+    return x, P
 end
 
 function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot::Int, algorithm::Symbol)
@@ -404,9 +359,20 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
     G, F = zeros(k, M), zeros(k, M)
     phis = Vector{Matrix{Float64}}(undef, k)
     started = isfinite.(cc.x[1, :])
+    freq_ready = falses(k)
+    first_row = Int[started[i] ? 1 : 0 for i in 1:k]
     s_idx = findall(started)
-    start_cap = max(4 * maximum(_npoly, models), 16)
-    start_rows, start_means = length(s_idx) >= 2 ? _common_start_rows(cc.x, s_idx, start_cap) : (Int[], Float64[])
+    m1 = 0.0
+    if !isempty(s_idx)
+        for j in s_idx
+            m1 += cc.x[1, j]
+        end
+        m1 /= length(s_idx)
+    end
+    fallback_sx2 = 0.0
+    for m in models
+        fallback_sx2 = max(fallback_sx2, _model_phase_scale(m))
+    end
     g_off = Vector{Int}(undef, k + 1)
     g_col = Int[]
     g_coef = Float64[]
@@ -416,11 +382,12 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
         phi, q, g = state_transition(m, tau0), process_noise(m, tau0), _reading_row(m)
         phis[i] = phi
         n = size(phi, 1)
-        x0, P0 = started[i] ? _centered_start(cc.x, s_idx, start_rows, start_means, i, m) : (zeros(n), zeros(n, n))
+        np = _npoly(m)
+        x0, P0 = started[i] ? _causal_model_prior(cc.x[1, i] - m1, m, fallback_sx2) : (zeros(n), zeros(n, n))
         f_off[i] = length(f_col) + 1
         F[i, idx(i, 2)] = 1.0
         push!(f_col, idx(i, 2))
-        for s in _npoly(m) .+ (1:_band_len(m.fm_band))
+        for s in np .+ (1:_band_len(m.fm_band))
             F[i, idx(i, s)] = 1.0
             push!(f_col, idx(i, s))
         end
@@ -470,26 +437,86 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
     sizehint!(quiet_buf, k)
     sizehint!(prev_use, k)
     for n in 1:N
-        n > 1 && _predict_ensemble_state!(Xhat, P, x_buf, tmp, phis, Q, k, ns)
-        for i in 1:k # late-joining clock initialized against highest-weight active clock
+        if n > 1
+            # Causal 2nd-reading frequency initialization (cancels arbitrary frequency offsets at O(1) P)
+            any_f = any(freq_ready)
+            if !any_f
+                need_f = [i for i in 1:k if started[i] && isfinite(cc.x[n, i])]
+                if length(need_f) >= 2
+                    sl_sum = 0.0
+                    for i in need_f
+                        sl_sum += (cc.x[n, i] - cc.x[first_row[i], i]) / ((n - first_row[i]) * tau0)
+                    end
+                    msl = sl_sum / length(need_f)
+                    for i in need_f
+                        Xhat[idx(i, 2)] = (cc.x[n, i] - cc.x[first_row[i], i]) / ((n - first_row[i]) * tau0) - msl
+                        freq_ready[i] = true
+                    end
+                end
+            else
+                for i in 1:k
+                    (started[i] && !freq_ready[i] && isfinite(cc.x[n, i])) || continue
+                    n0 = first_row[i]
+                    refs = [j for j in 1:k if freq_ready[j] && isfinite(cc.x[n, j]) && isfinite(cc.x[n0, j])]
+                    isempty(refs) && continue
+                    wa = Float64[a[j] for j in refs]
+                    ws = sum(wa)
+                    if ws > 0.0
+                        wa ./= ws
+                    else
+                        fill!(wa, 1.0 / length(refs))
+                    end
+                    dt_i = (n - n0) * tau0
+                    y_est = 0.0
+                    for (t_idx, j) in enumerate(refs)
+                        d_slope = ((cc.x[n, i] - cc.x[n, j]) - (cc.x[n0, i] - cc.x[n0, j])) / dt_i
+                        fj = 0.0
+                        for idx_f in f_off[j]:(f_off[j + 1] - 1)
+                            fj += Xhat[f_col[idx_f]]
+                        end
+                        y_est += wa[t_idx] * (d_slope + fj)
+                    end
+                    Xhat[idx(i, 2)] = y_est
+                    freq_ready[i] = true
+                end
+            end
+            _predict_ensemble_state!(Xhat, P, x_buf, tmp, phis, Q, k, ns)
+        end
+        for i in 1:k # late-joining clock initialized causally against weighted active clocks
             (started[i] || !isfinite(cc.x[n, i])) && continue
-            d = cc.x[n:N, i:i] .- cc.x[n:N, :]
-            others = [j for j in 1:k if started[j] && isfinite(d[1, j]) &&
-                      count(isfinite, view(d, :, j)) > _npoly(models[i])]
+            others = [j for j in 1:k if started[j] && isfinite(cc.x[n, j])]
             isempty(others) && continue
-            j = others[argmax(a[others])]
-            x0, P0 = _model_start(d[:, j], models[i]; widen=1e5)
+            wa = Float64[a[j] for j in others]
+            ws = sum(wa)
+            if ws > 0.0
+                wa ./= ws
+            else
+                fill!(wa, 1.0 / length(others))
+            end
+            d_phase = 0.0
+            for (t_idx, j) in enumerate(others)
+                d_phase += wa[t_idx] * (cc.x[n, i] - cc.x[n, j])
+            end
+            x0, P0 = _causal_model_prior(d_phase, models[i], fallback_sx2)
             own = [idx(i, s) for s in eachindex(x0)]
             T = Matrix{Float64}(I, M, M)
             T[own, :] .= 0
-            T[own[1], :] = G[j, :]
-            T[own[2], :] = F[j, :]
-            _npoly(models[i]) == 3 && _npoly(models[j]) == 3 && (T[own[3], idx(j, 3)] = 1.0)
+            for (t_idx, j) in enumerate(others)
+                wt = wa[t_idx]
+                for col in 1:M
+                    T[own[1], col] += wt * G[j, col]
+                    T[own[2], col] += wt * F[j, col]
+                end
+                if _npoly(models[i]) == 3 && _npoly(models[j]) == 3
+                    T[own[3], idx(j, 3)] += wt
+                end
+            end
             Xhat = T * Xhat
             Xhat[own] += x0
             P = T * P * T'
             P[own, own] += P0
             started[i] = true
+            first_row[i] = n
         end
         empty!(use)
         @inbounds for i in 1:k

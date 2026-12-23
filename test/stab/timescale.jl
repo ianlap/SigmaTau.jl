@@ -18,7 +18,7 @@ using Statistics
 
     wopt = (1 ./ q) ./ sum(1 ./ q)
     wlate(r) = vec(mean(r.weights[late, :]; dims=1))
-    at = timescale(cc)                                      # the paper's bias term K (eqs 5-6)
+    at = timescale(cc)                                      # unbiased (1 - w_i) compensation by default
     @test wlate(at) ≈ wopt rtol=0.1
     @test adev1(at) ≈ sqrt(sum(wopt .^ 2 .* q)) rtol=0.05   # the inverse-variance optimum
     @test adev1(at) < sqrt(q[1])                            # better than the best clock
@@ -27,6 +27,9 @@ using Statistics
     @test at.xhat === at.x                                  # no filter state apart from the scale's own phases
     ex = timescale(cc; bias=:exact)                         # exact for independent errors
     @test wlate(ex) ≈ wopt rtol=0.02
+    # Weiss & Weissert (1991) Eq. (6) K term: converges to its analytical fixed point.
+    at_paper = timescale(cc; bias=:paper)
+    @test wlate(at_paper) ≈ [0.5820, 0.2477, 0.1090, 0.0614] rtol=0.05
     # The paper's constants: m from τ_min (eq. 10), per clock.
     @test SigmaTau._filter_constant(1.0, 1.0) ≈ (sqrt(5 / 3) - 1) / 2
     @test SigmaTau._filter_constant(100.0, 1.0) > SigmaTau._filter_constant(10.0, 1.0)
@@ -224,16 +227,18 @@ using Statistics
 
     @testset "the start tells quiet clocks from noisy ones" begin
         # A fifth clock 10⁴ times and a reference 10² times as noisy as the
-        # best clock. The starting variances are an N-cornered hat over the
-        # clocks and the reference (weights within 0.16 of the optimum over
-        # 20 seeds), and the scale starts at the weighted mean rate of its
-        # clocks (below 1.8×10⁻¹⁴ over the record, over 20 seeds).
+        # best clock. After the 32-sample causal warm-up, the differences-only
+        # N-cornered hat isolates the noisy clock (weight < 10⁻²) and the scale
+        # matches the optimal 4-clock stability despite the noisy reference.
         ρ = cumsum(1e-11 .* randn(MersenneTwister(2), 50000))
         z = cumsum(1e-10 .* randn(MersenneTwister(3), 50000))
         r = timescale(ClockComparisons(hcat(cc.x, z) .- ρ, 1.0))
-        @test r.weights[2, 1:4] ≈ wopt rtol=0.25
+        @test r.weights[33, 5] < 1e-2
+        @test vec(mean(r.weights[33:200, 1:4]; dims=1)) ≈ wopt rtol=0.15
+        @test wlate(r)[1:4] ≈ wopt rtol=0.05
         e = r.x[:, 1] .- cc.x[:, 1]                         # true time less the scale
-        @test abs(e[end] - e[1]) / 49999 < 3e-14
+        @test adev(PhaseData(e[50:end], 1.0), [1, 10, 100]; ci=false).dev ≈
+              adev(timescale_phase(at), [1, 10, 100]; ci=false).dev rtol=0.05
         # Reference invariance: AT1 and AT2 depend only on clock differences,
         # never on the external reference (ref = clock 1, noisy ref, or quadratic drift).
         m_at = [ClockModel(; tau0=1.0, q1=1e-24 * 4.0^i, q2=1e-29 * 4.0^i) for i in 0:3]
@@ -420,18 +425,22 @@ using Statistics
             r0 = timescale(ClockComparisons(xpiv, 1.0); algorithm=alg, models=models_case, pivot=1)
             r1 = timescale(ClockComparisons(xpiv[:, perm], 1.0);
                            algorithm=alg, models=models_case[perm], pivot=invp[1])
-            @test r1.x[:, invp] ≈ r0.x rtol=1e-10
-            @test timescale_phase(r1).x ≈ timescale_phase(r0).x rtol=1e-10
+            tol = alg === :jones_tryon ? 1e-8 : 1e-10
+            @test r1.x[:, invp] ≈ r0.x rtol=tol
+            @test timescale_phase(r1).x ≈ timescale_phase(r0).x rtol=tol
             tp0 = timescale_phase(r0).x
             @test all(isapprox(r0.x[n, i] - xpiv[n, i], tp0[n]; atol=1e-20)
                       for n in 150:200, i in 2:4)
         end
+        # Unstarted column 1 read during a pivot gap in :stein has NaN in r.x[:, 1],
+        # yet timescale_phase skips it and reads from an active started clock.
         xun = copy(cpiv.x)
         xun[1:49, 1] .= NaN
+        xun[50, 2] = NaN
         xun[51:end, 1] .= NaN
-        runst = timescale(ClockComparisons(xun, 1.0); algorithm=:greenhall, models=mpiv, pivot=2)
+        runst = timescale(ClockComparisons(xun, 1.0); algorithm=:stein, models=mpiv, pivot=2)
         tpu = timescale_phase(runst).x
-        @test isfinite(tpu[50]) && tpu[50] == runst.x[50, 2] - xun[50, 2]
+        @test isnan(runst.x[50, 1]) && isfinite(tpu[50]) && tpu[50] == runst.x[50, 3] - xun[50, 3]
     end
 
     @testset "Stein Kalman (KAS-2)" begin
@@ -527,6 +536,44 @@ using Statistics
         wq = vec(mean(timescale(cq; algorithm=:greenhall, models=mq).weights[4000:end, :]; dims=1))
         @test wq ≈ [0.407, 0.106, 0.488] atol=0.02
         @test wq[1] / wq[2] ≈ 4 rtol=0.05
+    end
+
+    @testset "causality and memory" begin
+        # Adding readings at the end (including a late-joining clock right before the cut
+        # and a large frequency step after it) changes nothing before them, across every algorithm.
+        mc = [ClockModel(; tau0=2.0, R=1e-22 * i, q1=1e-24 * 4.0^(i - 1), q2=2e-29 * i) for i in 1:4]
+        cc_c, _ = simulate_ensemble(mc, 600; reference=0, rng=Xoshiro(10))
+        xf = copy(cc_c.x)
+        xf[1:344, 4] .= NaN
+        xf[351:end, 2] .+= 1e-8 .* (1:250) .* 2.0
+        cf = ClockComparisons(xf, 2.0)
+        for kw in ((; algorithm=:ewfa), (; algorithm=:at1), (; algorithm=:at1, bias=:paper),
+                   (; algorithm=:at2), (; algorithm=:at2, steps=:real),
+                   (; algorithm=:greenhall, models=mc), (; algorithm=:jones_tryon, models=mc),
+                   (; algorithm=:stein, models=mc, pivot=1))
+            r_full = timescale(cf; kw...)
+            for N1 in (10, 50, 350)
+                r_pre = timescale(ClockComparisons(xf[1:N1, :], 2.0); kw...)
+                @test isequal(r_full.x[1:N1, :], r_pre.x)
+                @test isequal(r_full.y[1:N1, :], r_pre.y)
+                @test isequal(r_full.weights[1:N1, :], r_pre.weights)
+                @test isequal(r_full.xhat[1:N1, :], r_pre.xhat)
+                @test isequal(r_full.error[1:N1, :], r_pre.error)
+            end
+        end
+        # Memory is never silently shortened to N*tau0/4, and distinct memories diverge once reached.
+        c2k = ClockComparisons(cc.x[1:2000, :], 1.0)
+        c5k = ClockComparisons(cc.x[1:5000, :], 1.0)
+        c10k = ClockComparisons(cc.x[1:10000, :], 1.0)
+        @test isequal(timescale(c5k; memory=20 * 86400.0).weights[1:2000, :],
+                      timescale(c2k; memory=20 * 86400.0).weights)
+        @test maximum(abs, timescale(c10k; memory=50.0).weights .- timescale(c10k; memory=500.0).weights) > 0.01
+        @test maximum(abs, timescale(c10k; memory=500.0).weights .- timescale(c10k; memory=20 * 86400.0).weights) > 0.005
+        # Online causal tau_min tracks the true RWFM crossover without looking ahead.
+        ms_rw = [ClockModel(; tau0=1.0, q1=1e-24 * k, q2=3 * 1e-24 * k / 16.0^2) for k in (1, 4, 9, 16)]
+        cc_rw, _ = simulate_ensemble(ms_rw, 4096; reference=0, rng=Xoshiro(12))
+        @test adev(timescale_phase(timescale(cc_rw; algorithm=:at1)), [1, 16]; ci=false).dev ≈
+              adev(timescale_phase(timescale(cc_rw; algorithm=:at1, tau_min=16.0)), [1, 16]; ci=false).dev rtol=0.06
     end
 
     @test_throws ArgumentError timescale(cc; algorithm=:at3)

@@ -122,15 +122,15 @@ _cap_weights!(w::Vector{Float64}, wmax::Float64) = _cap_weights!(w, wmax, Vector
 
 """
     timescale(cc::ClockComparisons; algorithm=:at1, tau_min=nothing, memory=20*86400.0,
-              bias=:paper, wmax=1.0, outlier=Inf, models=nothing, pivot=1, steps=false,
+              bias=:exact, wmax=1.0, outlier=Inf, models=nothing, pivot=1, steps=false,
               step_threshold=5.0, lmax=nothing, step_inflate=4.0) -> TimescaleResult
 
-Form an ensemble timescale from multi-clock phase comparisons `cc`.
+Form a causal ensemble timescale from multi-clock phase comparisons `cc`.
 
 - `algorithm=:at1`: `:ewfa`, `:at1`, `:at2`, `:greenhall`, `:jones_tryon`, or `:stein`.
-- `tau_min=nothing`: per-clock white-to-RWFM crossover in s for AT1/AT2 (estimated when `nothing`).
-- `memory=20*86400.0`: exponential averaging time in s for AT1/AT2 variance estimates.
-- `bias=:paper`: prediction-error bias compensation (`:paper` or `:exact`).
+- `tau_min=nothing`: per-clock white-to-RWFM crossover in s for AT1/AT2 (estimated causally online when `nothing`).
+- `memory=20*86400.0`: exponential averaging time in s for AT1/AT2 variance estimates (never silently shortened; warms up causally until `memory` is reached).
+- `bias=:exact`: prediction-error bias compensation (`:exact` unbiased `(1 - w_i)` scaling, or `:paper` for Weiss & Weissert Eq. 6).
 - `wmax=1.0`: maximum weight allowed for any single clock (`1/K <= wmax <= 1`).
 - `outlier=Inf`: σ-threshold for AT1/AT2 outlier exclusion.
 - `models=nothing`: per-clock `ClockModel` vector (required for Kalman scales).
@@ -140,7 +140,7 @@ Form an ensemble timescale from multi-clock phase comparisons `cc`.
 """
 function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
                    tau_min::Union{Nothing,Real,AbstractVector{<:Real}}=nothing,
-                   memory::Real=20 * 86400.0, bias::Symbol=:paper, wmax::Real=1.0,
+                   memory::Real=20 * 86400.0, bias::Symbol=:exact, wmax::Real=1.0,
                    outlier::Real=Inf, models::Union{Nothing,AbstractVector{ClockModel}}=nothing,
                    pivot::Integer=1, steps::Union{Bool,Symbol}=false, step_threshold::Real=5.0,
                    lmax::Union{Nothing,Integer}=nothing, step_inflate::Real=4.0)

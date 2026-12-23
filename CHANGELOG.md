@@ -40,6 +40,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `timescale` with `:greenhall`, `:jones_tryon`, or `:stein` uses an order-independent weighted readout over active clocks during a `pivot` gap, restoring clock-order invariance when reading noise is present; `timescale_phase` skips clocks whose phase estimate is `NaN` (unstarted clocks).
 - `timescale` with `:stein` loads late-joining clocks' initial relative state and covariance directly at their first co-measured epoch instead of backward-mapping to epoch 1 and propagating forward, eliminating late-join covariance inflation and restoring time-shift invariance.
 - `_model_start` applies `widen` to the polynomial initial covariance block when `zero_drift = true` on 3-state (drift) models, matching the `zero_drift = false` branch.
+- `timescale` is now strictly causal by default across all six algorithms (`:ewfa`, `:at1`, `:at2` including `steps = :real`, `:greenhall`, `:jones_tryon`, and `:stein`): appending readings at the end changes nothing before them. Removed the silent `N * tau0 / 4` cap on `memory` in favor of causal warm-up up to the requested `memory`, replaced full-record `_estimate_tau_min` and `N ÷ 10` lookahead with online pairwise octave estimation and causal startup, accounted for reference-median variance in AT1/AT2 outlier rejection, and defaulted `bias` to `:exact` (keeping `bias = :paper` for Weiss & Weissert Eq. 6).
 
 ## [0.8.0] - 2026-12-16
 

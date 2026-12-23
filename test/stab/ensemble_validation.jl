@@ -51,10 +51,11 @@ using LinearAlgebra
         Q = zeros(2k, 2k)
         X = zeros(2k)
         P = zeros(2k, 2k)
-        xbar = vec(mean(cc.x; dims=2))
+        m1 = mean(cc.x[1, :])
+        fallback_sx2 = maximum(SigmaTau._model_phase_scale, ms)
         for (i, m) in enumerate(ms)
             j = [i, k+i]
-            x0, P0 = SigmaTau._kalman_start(cc.x[:, i] .- xbar, 1.0, 2)
+            x0, P0 = SigmaTau._causal_model_prior(cc.x[1, i] - m1, m, fallback_sx2)
             Φ[j, j] = SigmaTau.state_transition(m, 1.0)
             Q[j, j] = SigmaTau.process_noise(m, 1.0)
             X[j] = x0
@@ -68,6 +69,10 @@ using LinearAlgebra
         dy = 0.0
         dw = 0.0
         for n in 1:2000
+            if n == 2
+                sl = vec(cc.x[2, :] .- cc.x[1, :])
+                X[k+1:2k] .= sl .- mean(sl)
+            end
             if n > 1
                 X = Φ*X
                 P = Φ*P*Φ' + Q

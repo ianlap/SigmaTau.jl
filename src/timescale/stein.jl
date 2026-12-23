@@ -1,4 +1,4 @@
-# Stein KAS-2 decoupled relative-state Kalman timescale.
+# Stein KAS-2 causal decoupled relative-state Kalman timescale.
 
 function _inverse_weights(v::AbstractVector{Float64}, use::Vector{Int}, wmax::Float64)
     w = zeros(length(v))
@@ -24,12 +24,27 @@ function _inverse_weights(v::AbstractVector{Float64}, use::Vector{Int}, wmax::Fl
     return w
 end
 
-function _stein_start(d::Vector{Float64}, m::ClockModel, stop::Int)
-    idx = findall(isfinite, d)
-    z = d[idx[1]:max(min(length(d), idx[1] + stop - 1), idx[min(length(idx), 16)])]
-    x0, P0 = _model_start(z, m; widen=1e5)
-    ks = kalman_smooth(kalman_filter(PhaseData(z, m.tau0), m; x0, P0))
-    return ks.x[1, :], ks.P[:, :, 1], idx[1]
+function _stein_init_rel!(S::Matrix{Float64}, Pi::Matrix{Float64}, V::Matrix{Float64},
+                          r::Vector{Float64}, i::Int, p::Int, ns::Int, tau0::Float64, d_val::Float64)
+    @inbounds for a in 1:ns
+        S[a, i] = 0.0
+    end
+    @inbounds S[1, i] = d_val
+    fill!(Pi, 0.0)
+    sx2 = V[1, i] + V[1, p] + r[i] + r[p]
+    if sx2 == 0.0
+        sx2 = (V[2, i] + V[2, p]) * tau0^2 + (ns == 3 ? (V[3, i] + V[3, p]) * tau0^4 : 0.0)
+    end
+    sy2 = V[2, i] + V[2, p] + sx2 / tau0^2
+    @inbounds begin
+        Pi[1, 1] = r[i] + r[p] # reading difference d_val already anchors phase
+        Pi[2, 2] = 1e10 * sy2  # diffuse frequency prior learned at next co-measured step
+        if ns == 3
+            sd2 = V[3, i] + V[3, p] + sy2 / tau0^2
+            Pi[3, 3] = 1e6 * sd2
+        end
+    end
+    return nothing
 end
 
 function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot::Int, wmax::Float64)
@@ -60,23 +75,23 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
     X, Y, W, E, Xh = fill(NaN, N, k), fill(NaN, N, k), zeros(N, k), fill(NaN, N, k), fill(NaN, N, k)
     S = zeros(ns, k) # Stein (2003) relative states S[:, i] = state_i - state_p vs pivot p
     P = [zeros(ns, ns) for _ in 1:k]
-    S0 = zeros(ns, k)
-    P0 = [zeros(ns, ns) for _ in 1:k]
-    join = fill(N + 1, k)
-    join[p] = 1
+    joined = falses(k)
+    joined[p] = true
+    obs = zeros(Int, k)
+    obs[p] = 17
+    is_late = falses(k)
+    warm_late = 17 # 16 co-measured steps for late clock relative filter to settle before shocking pivot
     for i in 1:k
         i == p && continue
-        d = cc.x[:, i] .- cc.x[:, p]
-        count(isfinite, d) > ns || continue
-        md = ClockModel(tau0, r[i] + r[p], (V[1, i] + V[1, p]) / tau0, (V[2, i] + V[2, p]) / tau0,
-                        ns == 3 ? (V[3, i] + V[3, p]) / tau0 : 0.0, ns == 3)
-        S0[:, i], P0[i], join[i] = _stein_start(d, md, min(N, max(16, N ÷ 10)))
-        if join[i] == 1
-            S[:, i] = S0[:, i]
-            copyto!(P[i], P0[i])
+        if isfinite(cc.x[1, i])
+            _stein_init_rel!(S, P[i], V, r, i, p, ns, tau0, cc.x[1, i] - cc.x[1, p])
+            joined[i] = true
+            obs[i] = 1
+        else
+            is_late[i] = true
         end
     end
-    members = [i for i in 1:k if join[i] == 1]
+    members = [i for i in 1:k if joined[i]]
     xs = zeros(ns) # pivot state relative to the ensemble mean: x_p - z
     for m in 1:ns
         w = _inverse_weights(view(V, m, :), members, wmax)
@@ -98,12 +113,6 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
     tmpP = Matrix{Float64}(undef, ns, ns)
     w_cache = Matrix{Float64}(undef, k, ns)
     for n in 1:N
-        empty!(use)
-        @inbounds for i in 1:k
-            ok = n >= join[i] && isfinite(cc.x[n, i])
-            in_use[i] = ok
-            ok && push!(use, i)
-        end
         if n > 1
             if ns == 2
                 @inbounds begin
@@ -132,15 +141,15 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
             end
             fill!(nu, 0.0)
             fill!(K, 0.0)
-            live = in_use[p]
+            live = isfinite(cc.x[n, p])
             for i in 1:k # decoupled per-clock relative Kalman update
                 i == p && continue
-                n < join[i] && continue
-                if n == join[i] # initialize late clock directly at its join epoch (no backward/forward inflation)
-                    @inbounds for a in 1:ns
-                        S[a, i] = S0[a, i]
+                if !joined[i]
+                    if live && isfinite(cc.x[n, i]) # causal join at first co-measured epoch with pivot
+                        _stein_init_rel!(S, P[i], V, r, i, p, ns, tau0, cc.x[n, i] - cc.x[n, p])
+                        joined[i] = true
+                        obs[i] = 1
                     end
-                    copyto!(P[i], P0[i])
                     continue
                 end
                 Pi = P[i]
@@ -158,7 +167,7 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
                     end
                     Pm[a, b] = s
                 end
-                if live && in_use[i]
+                if live && isfinite(cc.x[n, i])
                     @inbounds begin
                         nui = cc.x[n, i] - cc.x[n, p] - S_pred[1, i]
                         nu[i] = nui
@@ -177,6 +186,7 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
                             Pi[b, a] = v
                         end
                     end
+                    obs[i] += 1
                 else
                     @inbounds for a in 1:ns
                         S[a, i] = S_pred[a, i]
@@ -184,16 +194,30 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
                     copyto!(Pi, Pm)
                 end
             end
+        end
+        empty!(use)
+        @inbounds for i in 1:k
+            ok = joined[i] && isfinite(cc.x[n, i])
+            in_use[i] = ok
+            ok && push!(use, i)
+        end
+        if n > 1
             copyto!(xs, xs_pred)
+            live = in_use[p]
             empty!(kept)
             @inbounds for i in use
-                n > join[i] && isfinite(cc.x[n - 1, i]) && push!(kept, i)
+                if i == p
+                    isfinite(cc.x[n - 1, p]) && push!(kept, p)
+                else
+                    min_obs = is_late[i] ? warm_late : 2
+                    obs[i] >= min_obs && isfinite(cc.x[n - 1, i]) && push!(kept, i)
+                end
             end
             if isempty(kept)
                 resize!(kept, length(use))
                 copyto!(kept, use)
             end
-            if live && length(use) >= 2 # update pivot state using inverse-diffusion state weights
+            if live && length(use) >= 2 && length(kept) >= 2 # update pivot state using inverse-diffusion weights
                 if kept != prev_kept
                     for m in 1:ns
                         w_cache[:, m] .= _inverse_weights(view(V, m, :), kept, wmax)
@@ -218,7 +242,7 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
             end
         end
         @inbounds for i in 1:k
-            n < join[i] && continue
+            joined[i] || continue
             Xh[n, i] = xs[1] + (i == p ? 0.0 : S[1, i])
             Y[n, i] = xs[2] + (i == p ? 0.0 : S[2, i])
         end
@@ -234,12 +258,12 @@ function _stein(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot:
             u = NaN
         end
         @inbounds for i in 1:k
-            n < join[i] && continue
+            joined[i] || continue
             X[n, i] = in_use[i] ? cc.x[n, i] + u : Xh[n, i]
         end
         if n > 1
             @inbounds for i in use
-                n > join[i] && (E[n, i] = X[n, i] - pred[i])
+                obs[i] > 1 && (E[n, i] = X[n, i] - pred[i])
             end
         end
     end
