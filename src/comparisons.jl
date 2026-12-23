@@ -76,7 +76,10 @@ function simulate_ensemble(models::AbstractVector{ClockModel}, N::Int; reference
     tau0 = models[1].tau0
     all(m -> m.tau0 == tau0, models) || throw(ArgumentError("simulate_ensemble: the models must share one τ₀"))
     truth, pm = zeros(N, 3, k), zeros(N, k)
-    noise(m) = sqrt(_reading_var(m)) .* (rng === nothing ? randn(N) : randn(rng, N))
+    function noise(m)
+        rv = _reading_var(m)
+        return rv == 0 ? zeros(N) : sqrt(rv) .* (rng === nothing ? randn(N) : randn(rng, N))
+    end
     for (i, m) in enumerate(models)
         _, X = simulate_clock(m, N; rng)
         np = _npoly(m)
@@ -86,8 +89,9 @@ function simulate_ensemble(models::AbstractVector{ClockModel}, N::Int; reference
             j <= nf ? (truth[:, 2, i] .+= X[:, j]) : (pm[:, i] .+= X[:, j])
         end
     end
-    ref = reference == 0 ? zeros(N) : truth[:, 1, reference]
-    x = reduce(hcat, (i == reference ? zeros(N) : truth[:, 1, i] .- ref .+ pm[:, i] .+ noise(models[i]) for i in 1:k))
+    meas = [truth[:, 1, i] .+ pm[:, i] .+ noise(models[i]) for i in 1:k]
+    ref = reference == 0 ? zeros(N) : meas[reference]
+    x = reduce(hcat, (i == reference ? zeros(N) : meas[i] .- ref for i in 1:k))
     names = ["clock $i" for i in 1:k]
     return ClockComparisons(x, tau0; names, reference=reference == 0 ? "ideal reference" : names[reference]), truth
 end
