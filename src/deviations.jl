@@ -593,7 +593,7 @@ end
 
 Thêo1 / ThêoBR deviation at even `m ∈ [2, N-1]` (effective `τ = 0.75 * m * τ₀`) on gap-free data.
 
-- `ci=true`: compute EDF and χ² confidence bounds.
+- `ci=true`: compute EDF and χ² confidence bounds (`NaN` for bias-removed ThêoBR on `:WPM`/`:FPM`, where one scalar ratio leaves an `m`-dependent bias).
 - `correct_bias=true`: `true` (SP1065 ThêoBR), `:published` (Howe T/10), `:stable32`, or `false` (raw Thêo1).
 - `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
 - `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
@@ -684,7 +684,7 @@ end
 
 ThêoH hybrid deviation on gap-free data: ADEV for `m*τ₀ <= 0.2*T`, ThêoBR above.
 
-- `ci=true`: compute EDF and χ² confidence bounds.
+- `ci=true`: compute EDF and χ² confidence bounds (`NaN` on the ThêoBR segment when `:WPM`/`:FPM`).
 - `noise=:auto`: noise type (`:auto`, `:WPM`..`:RWFM`, vector per `m`, or `PowerLawFit`).
 - `confidence=DEFAULT_CONFIDENCE`: two-sided confidence level in `(0, 1)`.
 """

@@ -7,6 +7,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `theo1` (with bias removal), the ThêoBR segment of `theoh`, and `calculate_edf(:theobr, ...)` return `NaN` EDF and confidence limits on white and flicker PM rather than the raw Thêo1 EDF, because a single scalar bias ratio leaves an `m`-dependent bias on PM noise and omits bias-ratio scatter.
 - `identify_noise` detrends the whole record once in the `B1`/`R(n)` fallback so quadratic drift no longer inflates `B1` toward `:RWFM`.
 - `timescale(...; algorithm=:greenhall)` computes its free-running mean weights over active clocks only, keeping weights nonnegative and matched to the active subset during dropouts.
 - `identify_noise` bridges gaps via the same linear gap record used by `adev`/`mdev` instead of silently returning `:WFM` on records containing `NaN`.

@@ -70,6 +70,7 @@ _mtot_bias(row::Int, m::Int) = m < 16 ? _MTOT_B_SMALL[row][m - 1] : 1 + _MTOT_NB
 Equivalent degrees of freedom `ν` at each `(m, tau)` for `method` (`:adev`, `:mdev`, `:hdev`,
 `:mhdev`, `:totdev`, `:mtotdev`, `:htotdev`, `:mhtotdev`, `:theo1`, `:theobr`, `:pdev`).
 Takes equal-length `devs`, `noises`, `m_values`, `taus`, phase count `N`, and span `T` in s.
+Returns `NaN` where no sound EDF exists (divergent noises, or `:theobr` on white/flicker PM).
 """
 function calculate_edf(method::Symbol, devs::Vector{Float64}, noises::Vector{Symbol},
                        m_values::Vector{Int}, taus::Vector{Float64}, N::Int, T::Float64)
@@ -284,8 +285,8 @@ function _theo1_edf_sp1065(alpha::Int, r::Float64, Nf::Float64) # SP1065 §5.2.1
 end
 
 function _theobr_edf(alpha::Int, m::Int, N::Int; howe::Bool=false)
+    -2 <= alpha <= 0 || return NaN # scalar ThêoBR is biased across m on PM; no sound CI exists
     ν = _theo1_edf(alpha, m, N)
-    -2 <= alpha <= 0 || return ν
     s = howe ? _THEOBR_SCATTER.tenth : _THEOBR_SCATTER.half
     u = min(0.75 * m / N, _THEOBR_U[end])
     j = 1
