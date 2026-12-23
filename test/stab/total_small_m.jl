@@ -5,7 +5,7 @@
 # with G = F'QF from polarization. Derived independently of the kernels in
 # tools/total_pm_models.jl and tools/mhtot_models.jl.
 
-using SigmaTau: _mtotdev_core, _mdev_core, _htotdev_core, _hdev_core, _mhtotdev_core, _mhdev_core,
+using SigmaTau: _totdev_core, _mtotdev_core, _mdev_core, _htotdev_core, _hdev_core, _mhtotdev_core, _mhdev_core,
                 bias_correction, calculate_edf
 
 @testset "Total-family bias and EDF below m = 16 are the kernels' exact moments" begin
@@ -36,5 +36,8 @@ using SigmaTau: _mtotdev_core, _mdev_core, _htotdev_core, _hdev_core, _mhtotdev_
     @test calculate_edf(:mhtotdev, [1.0], [:WPM], [2], [2.0], N, N - 1.0)[1] ≈ exact_edf(_mhtotdev_core, white, 2) rtol = 0.03
     for m in (2, 3, 4)
         @test calculate_edf(:htotdev, [1.0], [:WFM], [m], [Float64(m)], N, N - 1.0)[1] ≈ exact_edf(_htotdev_core, walk, m) rtol = 0.03
+    end
+    for m in 2:7
+        @test calculate_edf(:totdev, [1.0], [:WFM], [m], [Float64(m)], N, N - 1.0)[1] ≈ exact_edf(_totdev_core, walk, m) rtol = 1e-12
     end
 end

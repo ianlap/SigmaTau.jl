@@ -38,7 +38,7 @@ coverage results appear in [Confidence intervals](../explanation/confidence.md),
 | Estimator | Noise range | Model summary | Source |
 |:----------|:------------|:--------------|:-------|
 | `:adev`, `:mdev`, `:hdev`, `:mhdev` | Convergent power laws | Full overlapping generalized-autocovariance algorithm | [Greenhall and Riley (2003), §3.6](@cite greenhall-2003-edf-stability) |
-| `:totdev` | WPM to RWFM | ``b\,T/τ - c`` on FM; package PM model for WPM and FPM; `:adev` EDF at ``m = 1`` | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [SP1065 Table 7](@cite riley-2008-sp1065); [Total estimators on PM noise](../explanation/total_pm.md) |
+| `:totdev` | WPM to RWFM | ``b\,T/τ - c`` on FM (exact rational EDF for ``2 ≤ m ≤ 7`` on WFM, below the ``8τ_0`` table floor); package PM model for WPM and FPM; `:adev` EDF at ``m = 1`` | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [SP1065 Table 7](@cite riley-2008-sp1065); [Total estimators on PM noise](../explanation/total_pm.md) |
 | `:mtotdev` | WPM to RWFM | ``(T/τ)/(b_0 + b_1 τ/T)`` from ``τ = 16τ_0`` (SP1065 Table 8 is not used); `:mdev` EDF below ``16τ_0`` | [Howe and Peppler (2001), Table 2](@cite howe-2001-total-estimators) |
 | `:htotdev` | WPM to RRFM | Same rational form on FM (with exact small-`m` correction for WFM below ``16τ_0``); package PM model for WPM and FPM; `:hdev` EDF at ``m = 1`` | [Howe et al. (2005), Eq. (7) and Table I](@cite howe-2005-tothvar); [Total estimators on PM noise](../explanation/total_pm.md) |
 | `:mhtotdev` | WPM to RRFM | Package four-term polynomial in ``τ/T`` from ``m = 2``; `:mhdev` EDF at ``m = 1`` | [MHTOTDEV bias and EDF](../explanation/mhtotdev.md) |

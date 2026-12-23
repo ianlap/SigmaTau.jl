@@ -99,6 +99,7 @@ function _calc_edf_at(method::Symbol, alpha::Int, m::Int, tau::Float64, N::Int, 
     elseif method === :totdev
         m == 1 && return _calc_edf_core(alpha, 2, 1, 1, 1, N)
         alpha >= 1 && return _totvar_pm_edf(alpha, m, N)
+        alpha == 0 && 2 <= m <= 7 && return _totvar_wfm_edf_small(m, N) # exact below Greenhall et al. (1999) τ >= 8τ₀ floor
         b, c = _coeff_totvar(alpha)
         return b * (T / tau) - c
     elseif method === :mtotdev
@@ -305,6 +306,14 @@ _theobr_edfs(noises::Vector{Symbol}, m_values::Vector{Int}, N::Int; howe::Bool=f
 function _fpm_avar_g(m::Int)
     L = log(m)
     return m / (0.789 + 0.276L + 0.204L^2)
+end
+
+function _totvar_wfm_edf_small(m::Int, N::Int) # exact tr(G)²/tr(G²) on WFM for N >= 2m+1, m = 2..7
+    N <= 2 && return NaN
+    mf, span = Float64(m), Float64(N - 1)
+    isodd(m) || return 6.0 * mf * span / (4.0 * mf * mf + 5.0)
+    den = mf * (4.0 * mf * mf + 5.0) * span - 12.0
+    return den > 0 ? 6.0 * (mf * span - 1.0)^2 / den : NaN
 end
 
 function _totvar_pm_edf(alpha::Int, m::Int, N::Int)

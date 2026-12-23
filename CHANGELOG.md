@@ -7,6 +7,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `totdev` and `calculate_edf(:totdev, ...)` use the exact closed-form white FM EDF for `2 <= m <= 7` (`6 m (N - 1) / (4 m^2 + 5)` for even `m`, `6 (m (N - 1) - 1)^2 / (m (4 m^2 + 5) (N - 1) - 12)` for odd `m`), fixing the +2.5% to +31.3% EDF overestimate from extrapolating SP1065 Table 7 below Greenhall et al. (1999)'s `τ >= 8τ₀` floor.
 - Gap-skipping stability estimators (`adev`, `mdev`, `tdev`, `hdev`, `mhdev`, `htdev`) compute EDF directly from the valid-term mask autocorrelation and Greenhall–Riley generalized autocovariance instead of a single contiguous equivalent length (`_gap_equivalent_n`), correcting multi-block EDF underestimates (`mdev` WFM) and gap-resonance overestimates (`adev` WPM).
 - `identify_noise`, gap-skipping stability estimators, and `sample_statistics` identify noise directly from valid unbridged samples on gapped records (starting from `d = 1` frequency blocks on `FrequencyData` rather than integrating bridged frequencies), eliminating the linear-bridging artifact that destroyed WPM/FPM noise identification on block and frequency gaps.
 - `theo1` (with bias removal), the ThêoBR segment of `theoh`, and `calculate_edf(:theobr, ...)` return `NaN` EDF and confidence limits on white and flicker PM rather than the raw Thêo1 EDF, because a single scalar bias ratio leaves an `m`-dependent bias on PM noise and omits bias-ratio scatter.
