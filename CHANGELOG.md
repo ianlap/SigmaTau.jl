@@ -34,6 +34,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `_preprocess` uses a scale-free constant-signal guard so outlier rejection works on records with amplitude below `eps()`.
 - `_hadamard_noise` forwards `remove_drift=false` to `identify_noise` so Hadamard estimators with `remove_drift=false` identify noise on the record as given.
 - `timescale` with `:greenhall` or `:jones_tryon` initializes starting clocks from co-measured readings centered on their mean rather than raw readings against the external reference, restoring common-mode reference invariance and preventing `P₀ = 0` weight collapse when a member clock serves as the hardware reference.
+- `timescale` with `:at1` or `:at2` computes its initial N-cornered-hat variances and `τ_min` estimates from pairwise clock differences alone instead of treating the external reference as an extra clock, restoring common-mode reference invariance.
 
 ## [0.8.0] - 2026-12-16
 

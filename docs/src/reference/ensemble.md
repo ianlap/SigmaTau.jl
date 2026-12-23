@@ -250,13 +250,9 @@ Greenhall's three clocks.
 ### Two clocks
 
 Two clocks yield only a single difference record, which cannot distinguish
-which clock is quieter. In simulation with white FM levels of 1 and 4, two
-clocks differenced against each other retained equal weights under `:at1`.
-When measured against a quieter third reference, they took initial weights
-from the start of the record (where each clock is observed individually) and
-could not separate further afterward: those weights held under
-`bias = :exact` and relaxed back toward equal within `memory` under
-`bias = :paper`.
+which clock is quieter. Because `:at1` and `:at2` initialize from clock
+differences alone, two clocks start with equal variances and retain equal
+weights regardless of the external reference.
 
 ## Time scale algorithms
 
@@ -325,11 +321,12 @@ where ``ε_i^2`` is an exponential moving average (with time constant
 The term ``K_i`` compensates for each clock contributing to the scale against
 which it is compared. ``ε_i^2`` is initialized to ``τ^2 σ_{y,i}^2(τ)``
 (§2.7 of the paper) from the clock's initial readings using an N-cornered hat
-over the clocks and reference
+over the pairwise clock differences alone
 ([Gray and Allan (1974)](@cite gray-1974-three-cornered-hat);
-[SP1065 §10.14](@cite riley-2008-sp1065)), isolating the individual noise and
-assigning a weight immediately to late-joining clocks; weighting each pair by
-the inverse variance of its sum is this package's own addition.
+[SP1065 §10.14](@cite riley-2008-sp1065)), so the external reference cancels
+while isolating individual noise and assigning a weight immediately to
+late-joining clocks; weighting each pair by the inverse variance of its sum is
+this package's own addition.
 
 The frequency estimate updates as an exponential average of frequency steps:
 

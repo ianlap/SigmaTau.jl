@@ -234,6 +234,27 @@ using Statistics
         @test r.weights[2, 1:4] ≈ wopt rtol=0.25
         e = r.x[:, 1] .- cc.x[:, 1]                         # true time less the scale
         @test abs(e[end] - e[1]) / 49999 < 3e-14
+        # Reference invariance: AT1 and AT2 depend only on clock differences,
+        # never on the external reference (ref = clock 1, noisy ref, or quadratic drift).
+        m_at = [ClockModel(; tau0=1.0, q1=1e-24 * 4.0^i, q2=1e-29 * 4.0^i) for i in 0:3]
+        cc_at, _ = simulate_ensemble(m_at, 4096; reference=0, rng=Xoshiro(77))
+        c_ext = noise_gen(PhaseData, 4096, 1.0; h=Dict(2 => 1e-19, 0 => 1e-22), rng=Xoshiro(78)).x
+        c_quad = 0.5 * 1e-10 .* collect(0.0:4095) .^ 2
+        for alg in (:at1, :at2)
+            r0 = timescale(cc_at; algorithm=alg)
+            for c_cm in (-cc_at.x[:, 1], c_ext, c_quad)
+                r1 = timescale(ClockComparisons(cc_at.x .+ c_cm, 1.0); algorithm=alg)
+                @test maximum(abs, r1.x .- r0.x) < 1e-7 * maximum(abs, r0.x)
+                @test maximum(abs, r1.y .- r0.y) < 1e-7 * maximum(abs, r0.y)
+                @test maximum(abs, r1.weights .- r0.weights) < 1e-8
+            end
+        end
+        # Two clocks have only one difference pair: equal initial weights regardless of reference.
+        cc_2 = ClockComparisons(cc_at.x[:, 1:2], 1.0)
+        r2_0 = timescale(cc_2; algorithm=:at1)
+        r2_e = timescale(ClockComparisons(cc_2.x .+ c_ext, 1.0); algorithm=:at1)
+        @test r2_0.weights[2, :] == [0.5, 0.5]
+        @test r2_e.x ≈ r2_0.x rtol=1e-10
     end
 
     @testset "offsets, gaps near the start and short records (AT1)" begin

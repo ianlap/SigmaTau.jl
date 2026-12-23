@@ -1,20 +1,17 @@
 # EWFA and NIST AT1/AT2 ensemble timescales with frequency-step detection.
 
-function _time_variances!(D::Matrix{Float64}, S::Matrix{Float64}, A::Matrix{Float64},
+function _time_variances!(S::Matrix{Float64}, A::Matrix{Float64},
                           b::Vector{Float64}, r::AbstractMatrix{Float64}, m::Int)
     N, k = size(r)
     N > 2m || return fill(NaN, k)
     M = N - 2m
-    @inbounds for i in 1:k, t in 1:M
-        D[t, i] = r[t + 2m, i] - 2.0 * r[t + m, i] + r[t, i] # 2nd difference at lag m
-    end
     fill!(S, Inf)
     fill!(A, 0.0)
     fill!(b, 0.0)
-    for i in 1:k, j in i+1:k+1 # N-cornered hat weighted LSQ over clock pairs (index k+1 = reference)
+    for i in 1:k, j in i+1:k # N-cornered hat weighted LSQ over clock pairs only (reference cancels)
         n, s = 0, 0.0
         @inbounds for t in 1:M
-            d = j <= k ? D[t, i] - D[t, j] : D[t, i]
+            d = (r[t + 2m, i] - r[t + 2m, j]) - 2.0 * (r[t + m, i] - r[t + m, j]) + (r[t, i] - r[t, j])
             if isfinite(d)
                 n += 1
                 s += d^2
@@ -31,13 +28,18 @@ function _time_variances!(D::Matrix{Float64}, S::Matrix{Float64}, A::Matrix{Floa
         b[i] += w * Sij
         b[j] += w * Sij
     end
-    use = [i for i in 1:k+1 if A[i, i] > 0]
-    v = fill(NaN, k + 1)
-    isempty(use) || (v[use] = (A[use, use] + 1e-12 * Diagonal(A[use, use])) \ b[use]) # ridge handles singular pairs
-    for i in use
-        v[i] > 0 || (v[i] = minimum(view(S, i, :)) / 2)
+    use = [i for i in 1:k if A[i, i] > 0]
+    v = fill(NaN, k)
+    if length(use) == 2
+        i, j = use[1], use[2]
+        v[i] = v[j] = S[i, j] / 2
+    elseif length(use) > 2
+        v[use] = (A[use, use] + 1e-12 * Diagonal(A[use, use])) \ b[use] # ridge handles singular pairs
+        for i in use
+            v[i] > 0 || (v[i] = minimum(view(S, i, :)) / 2)
+        end
     end
-    return v[1:k]
+    return v
 end
 
 _filter_constant(tau_min::Real, tau0::Real) = # Weiss & Weissert (1991) Eq. (10)
@@ -53,13 +55,12 @@ end
 function _estimate_tau_min(cc::ClockComparisons, c::Int)
     N, k = size(cc.x)
     best, tmin, falling = fill(Inf, k), fill(c * cc.tau0, k), falses(k)
-    D_buf = Matrix{Float64}(undef, max(N - 2c, 0), k)
-    S_buf = Matrix{Float64}(undef, k + 1, k + 1)
-    A_buf = Matrix{Float64}(undef, k + 1, k + 1)
-    b_buf = Vector{Float64}(undef, k + 1)
+    S_buf = Matrix{Float64}(undef, k, k)
+    A_buf = Matrix{Float64}(undef, k, k)
+    b_buf = Vector{Float64}(undef, k)
     m = c
     while N - 2m >= 16c
-        v = _time_variances!(D_buf, S_buf, A_buf, b_buf, cc.x, m)
+        v = _time_variances!(S_buf, A_buf, b_buf, cc.x, m)
         for i in 1:k
             s = sqrt(v[i]) / m
             falling[i] = isfinite(s) && s < best[i] && (10m <= N || falling[i])
@@ -77,15 +78,14 @@ function _initial_variance(cc::ClockComparisons, stop::Int, c::Int)
     N, k = size(cc.x)
     v = fill(NaN, k)
     starts = Int[something(findfirst(isfinite, view(cc.x, :, i)), 0) for i in 1:k]
-    D_buf = Matrix{Float64}(undef, max(min(stop, N) - 2c, 0), k)
-    S_buf = Matrix{Float64}(undef, k + 1, k + 1)
-    A_buf = Matrix{Float64}(undef, k + 1, k + 1)
-    b_buf = Vector{Float64}(undef, k + 1)
+    S_buf = Matrix{Float64}(undef, k, k)
+    A_buf = Matrix{Float64}(undef, k, k)
+    b_buf = Vector{Float64}(undef, k)
     done = falses(k)
     for i in 1:k
         (done[i] || starts[i] == 0) && continue
         a = starts[i]
-        tv = _time_variances!(D_buf, S_buf, A_buf, b_buf, view(cc.x, a:min(N, a + stop - 1), :), c)
+        tv = _time_variances!(S_buf, A_buf, b_buf, view(cc.x, a:min(N, a + stop - 1), :), c)
         for j in i:k
             if starts[j] == a
                 v[j] = tv[j]
