@@ -442,8 +442,9 @@ minus its estimated phase, carrying the white PM of that clock's readings;
 when `R = 0` everywhere, all pivots yield the exact same scale.
 
 Clocks read at the first sample initialize from lines through their first 16
-readings, meaning initial frequency errors remain in the scale as a constant
-frequency offset
+co-measured readings centered on their mean, so any common-mode signal from the
+external reference cancels; initial frequency errors remain in the scale as a
+constant frequency offset
 ([Greenhall (2007), §2](@cite greenhall-2007-measurement-noise-corrections)).
 For models with drift, the drift state starts at zero with the variance of a
 parabolic fit over those initial readings

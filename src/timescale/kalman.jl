@@ -306,6 +306,91 @@ function _reduce_covariance!(P::Matrix{Float64}, a::Vector{Float64}, u_vec::Vect
     return nothing
 end
 
+function _zero_start(m::ClockModel)
+    np, n = _npoly(m), _nstates(m)
+    P = zeros(n, n)
+    n_fm = _band_len(m.fm_band)
+    fm_v, pm_v = _fm_var(m), _pm_var(m)
+    for j in 1:n_fm
+        P[np + j, np + j] = fm_v
+    end
+    for j in np+n_fm+1:n
+        P[j, j] = pm_v
+        P[1, 1] += pm_v
+        P[1, j] = P[j, 1] = -pm_v
+    end
+    return zeros(n), P
+end
+
+function _common_start_rows(r::Matrix{Float64}, s_idx::Vector{Int}, cap::Int)
+    N = size(r, 1)
+    rows = Int[]
+    means = Float64[]
+    sizehint!(rows, cap)
+    sizehint!(means, cap)
+    inv_k = 1.0 / length(s_idx)
+    @inbounds for t in 1:N
+        s = 0.0
+        ok = true
+        for j in s_idx
+            v = r[t, j]
+            if !isfinite(v)
+                ok = false
+                break
+            end
+            s += v
+        end
+        ok || continue
+        push!(rows, t)
+        push!(means, s * inv_k)
+        length(rows) == cap && break
+    end
+    return rows, means
+end
+
+function _centered_start(r::Matrix{Float64}, s_idx::Vector{Int}, rows::Vector{Int},
+                         means::Vector{Float64}, i::Int, m::ClockModel)
+    length(s_idx) < 2 && return _zero_start(m)
+    np = _npoly(m)
+    cap = max(4np, 16)
+    if length(rows) > np
+        n_use = min(length(rows), cap)
+        d = fill(NaN, rows[n_use])
+        @inbounds for idx_r in 1:n_use
+            t = rows[idx_r]
+            d[t] = r[t, i] - means[idx_r] # cancel common-mode external reference
+        end
+        return _model_start(d, m; zero_drift=true)
+    end
+    N = size(r, 1) # fallback for heavily gapped starts: co-measured started clocks per row
+    f_rows = Int[]
+    f_vals = Float64[]
+    sizehint!(f_rows, cap)
+    sizehint!(f_vals, cap)
+    @inbounds for t in 1:N
+        ri = r[t, i]
+        isfinite(ri) || continue
+        s, cnt = 0.0, 0
+        for j in s_idx
+            v = r[t, j]
+            if isfinite(v)
+                s += v
+                cnt += 1
+            end
+        end
+        cnt >= 2 || continue
+        push!(f_rows, t)
+        push!(f_vals, ri - s / cnt)
+        length(f_rows) == cap && break
+    end
+    length(f_rows) > np || return _zero_start(m)
+    d = fill(NaN, f_rows[end])
+    @inbounds for idx_r in eachindex(f_rows)
+        d[f_rows[idx_r]] = f_vals[idx_r]
+    end
+    return _model_start(d, m; zero_drift=true)
+end
+
 function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel}, pivot::Int, algorithm::Symbol)
     N, k = size(cc.x)
     length(models) == k || throw(ArgumentError("timescale: $(length(models)) models for $k clocks"))
@@ -319,6 +404,9 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
     G, F = zeros(k, M), zeros(k, M)
     phis = Vector{Matrix{Float64}}(undef, k)
     started = isfinite.(cc.x[1, :])
+    s_idx = findall(started)
+    start_cap = max(4 * maximum(_npoly, models), 16)
+    start_rows, start_means = length(s_idx) >= 2 ? _common_start_rows(cc.x, s_idx, start_cap) : (Int[], Float64[])
     g_off = Vector{Int}(undef, k + 1)
     g_col = Int[]
     g_coef = Float64[]
@@ -328,7 +416,7 @@ function _reduced_kalman(cc::ClockComparisons, models::AbstractVector{ClockModel
         phi, q, g = state_transition(m, tau0), process_noise(m, tau0), _reading_row(m)
         phis[i] = phi
         n = size(phi, 1)
-        x0, P0 = started[i] ? _model_start(cc.x[:, i], m; zero_drift=true) : (zeros(n), zeros(n, n))
+        x0, P0 = started[i] ? _centered_start(cc.x, s_idx, start_rows, start_means, i, m) : (zeros(n), zeros(n, n))
         f_off[i] = length(f_col) + 1
         F[i, idx(i, 2)] = 1.0
         push!(f_col, idx(i, 2))

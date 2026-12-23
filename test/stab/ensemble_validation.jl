@@ -51,9 +51,10 @@ using LinearAlgebra
         Q = zeros(2k, 2k)
         X = zeros(2k)
         P = zeros(2k, 2k)
+        xbar = vec(mean(cc.x; dims=2))
         for (i, m) in enumerate(ms)
             j = [i, k+i]
-            x0, P0 = SigmaTau._kalman_start(cc.x[:, i], 1.0, 2)
+            x0, P0 = SigmaTau._kalman_start(cc.x[:, i] .- xbar, 1.0, 2)
             Φ[j, j] = SigmaTau.state_transition(m, 1.0)
             Q[j, j] = SigmaTau.process_noise(m, 1.0)
             X[j] = x0

@@ -366,6 +366,27 @@ using Statistics
         @test all(>=(0), r6.weights[2000:3000, :])
         @test mean(r6.weights[2000:3000, 1] ./ r6.weights[2000:3000, 2]) ≈
               mean(r3.weights[2000:3000, 1] ./ r3.weights[2000:3000, 2]) rtol=0.01
+        # Reference invariance: adding any common-mode signal c(t) (constant/ramp,
+        # switching reference to clock 1, or a noisy external reference) leaves
+        # :greenhall and :jones_tryon outputs, weights, and IEM unchanged.
+        mref = [ClockModel(; tau0=1.0, R=1e-20, q1=1e-24 * 4.0^i) for i in 0:2]
+        cref0, tref = simulate_ensemble(mref, 400; reference=0, rng=Xoshiro(33))
+        t_ref = collect(0.0:399)
+        c_lin = 1e-4 .+ 1e-8 .* t_ref
+        c_noisy = noise_gen(PhaseData, 400, 1.0; h=Dict(2 => 1e-19, 0 => 1e-22), rng=Xoshiro(34)).x
+        for alg in (:greenhall, :jones_tryon)
+            r_base = timescale(cref0; algorithm=alg, models=mref)
+            for c_cm in (c_lin, -cref0.x[:, 1], c_noisy)
+                r_cm = timescale(ClockComparisons(cref0.x .+ c_cm, 1.0); algorithm=alg, models=mref)
+                @test r_cm.x ≈ r_base.x rtol=1e-8
+                @test r_cm.y ≈ r_base.y rtol=1e-8
+                @test r_cm.xhat ≈ r_base.xhat rtol=1e-8
+                if alg === :greenhall
+                    @test r_cm.weights ≈ r_base.weights atol=1e-9
+                    @test implicit_mean(r_cm, tref).x ≈ implicit_mean(r_base, tref).x rtol=1e-8
+                end
+            end
+        end
     end
 
     @testset "Stein Kalman (KAS-2)" begin
