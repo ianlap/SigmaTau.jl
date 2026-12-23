@@ -39,17 +39,27 @@ function identify_noise(x::Vector{Float64}, m_values::Vector{Int}; dmin::Int=0, 
     _check_m(:identify_noise, m_values)
     b1_length in (:record, :averaged) ||
         throw(ArgumentError("b1_length must be :record or :averaged, got :$b1_length"))
-    xr = _allfinite(x) ? x : _gap_noise_record(x, false)
-    isempty(xr) && return fill(:WFM, length(m_values))
-    alphas, ok = _noise_alphas(_preprocess(xr), m_values, dmin, dmax, remove_drift, b1_length, b1)
+    isempty(x) && return fill(:WFM, length(m_values))
+    alphas, ok = _allfinite(x) ?
+        _noise_alphas(_preprocess(x), m_values, dmin, dmax, remove_drift, b1_length, b1) :
+        _gap_noise_alphas(x, false, m_values, dmin, dmax, remove_drift, b1_length, b1)
     return _fill_noise_symbols(alphas, ok, m_values)
 end
 
 identify_noise(data::PhaseData, m_values::AbstractVector{<:Integer}; kwargs...) =
     identify_noise(Vector{Float64}(data.x), collect(Int, m_values); kwargs...)
-identify_noise(data::FrequencyData, m_values::AbstractVector{<:Integer}; kwargs...) =
-    identify_noise(_allfinite(data.y) ? _freq_to_phase(data).x : _gap_noise_record(_f64(data.y), true, data.tau0),
-                   collect(Int, m_values); kwargs...)
+function identify_noise(data::FrequencyData, m_values::AbstractVector{<:Integer};
+                        dmin::Int=0, dmax::Int=2, remove_drift::Bool=true,
+                        b1_length::Symbol=:averaged, b1::Bool=true)
+    ms = collect(Int, m_values)
+    _check_m(:identify_noise, ms)
+    b1_length in (:record, :averaged) ||
+        throw(ArgumentError("b1_length must be :record or :averaged, got :$b1_length"))
+    _allfinite(data.y) && return identify_noise(_freq_to_phase(data).x, ms;
+        dmin=dmin, dmax=dmax, remove_drift=remove_drift, b1_length=b1_length, b1=b1)
+    alphas, ok = _gap_noise_alphas(_f64(data.y), true, ms, dmin, dmax, remove_drift, b1_length, b1)
+    return _fill_noise_symbols(alphas, ok, ms)
+end
 
 function _adev_at(x::Vector{Float64}, m::Int)
     N = length(x)

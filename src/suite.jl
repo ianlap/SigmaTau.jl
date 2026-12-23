@@ -287,9 +287,10 @@ function _stability_gapped(data, names::Vector{Symbol}, ms_list::Vector{Vector{I
             end
         end
         if length(group_a_lists) >= 2
-            nx = _gap_noise_x!(g)
             all_ms_a = _union_ms(group_a_lists)
-            alphas_a, ok_a = _noise_alphas(_preprocess(nx), all_ms_a, 0, 2, true, :averaged, true)
+            alphas_a, ok_a = g.bad[end] == 0 ?
+                _noise_alphas(_preprocess(g.x), all_ms_a, 0, 2, true, :averaged, true) :
+                _gap_noise_alphas(g.raw, g.edges, all_ms_a, 0, 2, true, :averaged, true)
             for j in eachindex(group_a_idx)
                 i = group_a_idx[j]
                 pre_noises[i] = _map_noise_symbols(all_ms_a, alphas_a, ok_a, group_a_lists[j])
@@ -297,10 +298,13 @@ function _stability_gapped(data, names::Vector{Symbol}, ms_list::Vector{Vector{I
             end
         end
         if length(group_h_lists) >= 2
-            nx = _gap_noise_x!(g)
             all_ms_h = _union_ms(group_h_lists)
-            x_clean_h = remove_drift ? _preprocess(_noise_detrend(nx)) : _preprocess(nx)
-            alphas_h, ok_h = _noise_alphas(x_clean_h, all_ms_h, 0, 3, true, :averaged, !remove_drift)
+            alphas_h, ok_h = if g.bad[end] == 0
+                x_clean_h = remove_drift ? _preprocess(_noise_detrend(g.x)) : _preprocess(g.x)
+                _noise_alphas(x_clean_h, all_ms_h, 0, 3, true, :averaged, !remove_drift)
+            else
+                _gap_noise_alphas(g.raw, g.edges, all_ms_h, 0, 3, remove_drift, :averaged, !remove_drift)
+            end
             for j in eachindex(group_h_idx)
                 i = group_h_idx[j]
                 pre_noises[i] = _map_noise_symbols(all_ms_h, alphas_h, ok_h, group_h_lists[j])
