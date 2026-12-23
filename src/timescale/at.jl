@@ -1,20 +1,17 @@
-# EWFA and NIST AT1/AT2 ensemble timescales with frequency-step detection.
+# EWFA and NIST AT1/AT2 causal ensemble timescales with frequency-step detection.
 
-function _time_variances!(D::Matrix{Float64}, S::Matrix{Float64}, A::Matrix{Float64},
+function _time_variances!(S::Matrix{Float64}, A::Matrix{Float64},
                           b::Vector{Float64}, r::AbstractMatrix{Float64}, m::Int)
     N, k = size(r)
     N > 2m || return fill(NaN, k)
     M = N - 2m
-    @inbounds for i in 1:k, t in 1:M
-        D[t, i] = r[t + 2m, i] - 2.0 * r[t + m, i] + r[t, i] # 2nd difference at lag m
-    end
     fill!(S, Inf)
     fill!(A, 0.0)
     fill!(b, 0.0)
-    for i in 1:k, j in i+1:k+1 # N-cornered hat weighted LSQ over clock pairs (index k+1 = reference)
+    for i in 1:k, j in i+1:k # N-cornered hat weighted LSQ over clock pairs only (reference cancels)
         n, s = 0, 0.0
         @inbounds for t in 1:M
-            d = j <= k ? D[t, i] - D[t, j] : D[t, i]
+            d = (r[t + 2m, i] - r[t + 2m, j]) - 2.0 * (r[t + m, i] - r[t + m, j]) + (r[t, i] - r[t, j])
             if isfinite(d)
                 n += 1
                 s += d^2
@@ -31,99 +28,58 @@ function _time_variances!(D::Matrix{Float64}, S::Matrix{Float64}, A::Matrix{Floa
         b[i] += w * Sij
         b[j] += w * Sij
     end
-    use = [i for i in 1:k+1 if A[i, i] > 0]
-    v = fill(NaN, k + 1)
-    isempty(use) || (v[use] = (A[use, use] + 1e-12 * Diagonal(A[use, use])) \ b[use]) # ridge handles singular pairs
-    for i in use
-        v[i] > 0 || (v[i] = minimum(view(S, i, :)) / 2)
+    use = [i for i in 1:k if A[i, i] > 0]
+    v = fill(NaN, k)
+    if length(use) == 2
+        i, j = use[1], use[2]
+        v[i] = v[j] = S[i, j] / 2
+    elseif length(use) > 2
+        v[use] = (A[use, use] + 1e-12 * Diagonal(A[use, use])) \ b[use] # ridge handles singular pairs
+        for i in use
+            v[i] > 0 || (v[i] = minimum(view(S, i, :)) / 2)
+        end
     end
-    return v[1:k]
+    return v
+end
+
+function _solve_nch!(v::Vector{Float64}, S::Matrix{Float64}, A::Matrix{Float64}, b::Vector{Float64},
+                     S_pair::Matrix{Float64}, C_pair::Matrix{Int}, oct::Int, k::Int)
+    fill!(S, Inf)
+    fill!(A, 0.0)
+    fill!(b, 0.0)
+    pidx = 0
+    @inbounds for i in 1:k, j in i+1:k # N-cornered hat from running pairwise 2nd-difference sums
+        pidx += 1
+        n = C_pair[pidx, oct]
+        s = S_pair[pidx, oct]
+        n >= 8 && s > 0 || continue
+        Sij = s / 2n
+        S[i, j] = S[j, i] = Sij
+        w = n / Sij^2
+        A[i, i] += w
+        A[j, j] += w
+        A[i, j] += w
+        A[j, i] += w
+        b[i] += w * Sij
+        b[j] += w * Sij
+    end
+    use = [i for i in 1:k if A[i, i] > 0]
+    fill!(v, NaN)
+    if length(use) == 2
+        i, j = use[1], use[2]
+        v[i] = v[j] = S[i, j] / 2
+    elseif length(use) > 2
+        v[use] = (A[use, use] + 1e-12 * Diagonal(A[use, use])) \ b[use]
+        for i in use
+            v[i] > 0 || (v[i] = minimum(view(S, i, :)) / 2)
+        end
+    end
+    return v
 end
 
 _filter_constant(tau_min::Real, tau0::Real) = # Weiss & Weissert (1991) Eq. (10)
     (-1 + sqrt(1 / 3 + 4 * (tau_min / tau0)^2 / 3)) / 2
 _at2_steady(sa2::Float64, s::Float64) = (-s + sqrt(s^2 + 4 * sa2 * s)) / 2 # AT2 steady-state freq variance
-
-function _start(r::AbstractMatrix{Float64})
-    rows = findall(n -> any(isfinite, view(r, n, :)), axes(r, 1))
-    head = rows[1:min(length(rows), max(16, length(rows) ÷ 10))]
-    return last(head), length(head) < 2 ? 1 : round(Int, _middle(Float64.(diff(head))))
-end
-
-function _estimate_tau_min(cc::ClockComparisons, c::Int)
-    N, k = size(cc.x)
-    best, tmin, falling = fill(Inf, k), fill(c * cc.tau0, k), falses(k)
-    D_buf = Matrix{Float64}(undef, max(N - 2c, 0), k)
-    S_buf = Matrix{Float64}(undef, k + 1, k + 1)
-    A_buf = Matrix{Float64}(undef, k + 1, k + 1)
-    b_buf = Vector{Float64}(undef, k + 1)
-    m = c
-    while N - 2m >= 16c
-        v = _time_variances!(D_buf, S_buf, A_buf, b_buf, cc.x, m)
-        for i in 1:k
-            s = sqrt(v[i]) / m
-            falling[i] = isfinite(s) && s < best[i] && (10m <= N || falling[i])
-            if falling[i]
-                best[i] = s
-                tmin[i] = m * cc.tau0
-            end
-        end
-        m *= 2
-    end
-    return tmin
-end
-
-function _initial_variance(cc::ClockComparisons, stop::Int, c::Int)
-    N, k = size(cc.x)
-    v = fill(NaN, k)
-    starts = Int[something(findfirst(isfinite, view(cc.x, :, i)), 0) for i in 1:k]
-    D_buf = Matrix{Float64}(undef, max(min(stop, N) - 2c, 0), k)
-    S_buf = Matrix{Float64}(undef, k + 1, k + 1)
-    A_buf = Matrix{Float64}(undef, k + 1, k + 1)
-    b_buf = Vector{Float64}(undef, k + 1)
-    done = falses(k)
-    for i in 1:k
-        (done[i] || starts[i] == 0) && continue
-        a = starts[i]
-        tv = _time_variances!(D_buf, S_buf, A_buf, b_buf, view(cc.x, a:min(N, a + stop - 1), :), c)
-        for j in i:k
-            if starts[j] == a
-                v[j] = tv[j]
-                done[j] = true
-            end
-        end
-    end
-    ok = filter(s -> isfinite(s) && s > 0, v)
-    isempty(ok) && return ones(k)
-    return Float64[isfinite(s) && s > 0 ? s : maximum(ok) for s in v]
-end
-
-function _slope(cc::ClockComparisons, i::Int, a::Int, stop::Int)
-    rows = a:min(size(cc.x, 1), a + stop - 1)
-    ok = isfinite.(cc.x[rows, i])
-    count(ok) >= 2 || return NaN
-    t = (rows[ok] .- 1) .* cc.tau0
-    tc = t .- sum(t) / length(t)
-    return sum(tc .* cc.x[rows[ok], i]) / sum(abs2, tc)
-end
-
-function _initial_frequency(cc::ClockComparisons, stop::Int, w::Vector{Float64})
-    s = Float64[isfinite(cc.x[1, i]) ? _slope(cc, i, 1, stop) : NaN for i in axes(cc.x, 2)]
-    fit = isfinite.(s)
-    mean_s = sum(w[fit] .* s[fit]) / sum(w[fit])
-    return Float64[fit[i] ? s[i] - mean_s : 0.0 for i in eachindex(s)]
-end
-
-function _joining_frequency(cc::ClockComparisons, i::Int, n::Int, stop::Int,
-                            w::AbstractVector{Float64}, y::AbstractVector{Float64})
-    s, sw = 0.0, 0.0
-    for j in eachindex(w)
-        sj = w[j] > 0 && j != i ? _slope(cc, j, n, stop) : NaN
-        isfinite(sj) && ((s, sw) = (s + w[j] * (sj - y[j]), sw + w[j]))
-    end
-    si = _slope(cc, i, n, stop)
-    return isfinite(si) && sw > 0 ? si - s / sw : 0.0
-end
 
 function _real_shift(Xo::Matrix{Float64}, X::Matrix{Float64}, r::Matrix{Float64}, p::Int, k::Int)
     jsum, jcnt = 0.0, 0
@@ -150,25 +106,27 @@ end
 
 function _at2_step(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix{Float64},
                    eps2::Vector{Float64}, sbt::Vector{Float64}, use::Vector{Bool},
-                   from::Vector{Int}, Lmax::Vector{Int}, n::Int, c::Int, tau::Float64, thr::Float64)
+                   from_u::Vector{Int}, Lmax::Vector{Int}, read_rows::Vector{Int},
+                   u_cnt::Int, n::Int, tau::Float64, thr::Float64)
     inv_sax = inv_sbx = 0.0
     for j in eachindex(use)
         use[j] || continue
         inv_sax += tau^2 / eps2[j]
         inv_sbx += 1 / sbt[j]
     end
-    best, n0_best, i_best = thr, 0, 0
+    best, u0_best, i_best = thr, 0, 0
     for i in eachindex(use)
         use[i] || continue
         sa2 = eps2[i] / tau^2
-        for s in 2:min(Lmax[i] - 1, (n - from[i]) ÷ c)
-            n0 = n - s * c # step-detector z-score over lag s*tau
+        for s in 2:min(Lmax[i] - 1, u_cnt - from_u[i])
+            u0 = u_cnt - s # step-detector z-score over s read intervals
+            n0 = read_rows[u0]
             var = Pf_hist[n0, i] + (sa2 + 1 / inv_sax) / s + (sbt[i] + 1 / inv_sbx) * (s + 1) * (2s + 1) / (6s)
             z = abs((X[n, i] - X[n0, i]) / (s * tau) - y_hist[n0, i]) / sqrt(var)
-            z > best && ((best, n0_best, i_best) = (z, n0, i))
+            z > best && ((best, u0_best, i_best) = (z, u0, i))
         end
     end
-    return n0_best, i_best
+    return u0_best, i_best
 end
 
 function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{Nothing,Vector{Float64}},
@@ -178,41 +136,81 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
     at2 = algorithm === :at2
     at1 = algorithm === :at1 || at2
     tau0, r = cc.tau0, cc.x
-    stop, c = _start(r)
-    tmin = tau_min === nothing ? (at1 ? _estimate_tau_min(cc, c) : fill(tau0, k)) : tau_min
+    est_tmin = at1 && tau_min === nothing
+    tmin = tau_min === nothing ? fill(tau0, k) : copy(tau_min)
     length(tmin) == k || throw(ArgumentError("timescale: $(length(tmin)) tau_min values for $k clocks"))
-    mf = at1 ? Float64[_filter_constant(t, c * tau0) for t in tmin] : zeros(k)
-    N_tau = max(1.0, min(memory, N * tau0 / 4) / (c * tau0))
-    X, Y, W, E = zeros(N, k), zeros(N, k), zeros(N, k), fill(NaN, N, k)
-    eps2 = at1 ? _initial_variance(cc, stop, c) : ones(k)
+    turned = est_tmin ? falses(k) : trues(k) # true once RWFM upturn seen (or tau_min given explicitly)
+    mf = at1 ? Float64[_filter_constant(t, tau0) for t in tmin] : zeros(k)
+    sbt = zeros(k)
+    Pf = zeros(k)
+    at2_inited = falses(k)
+
+    X, Y, W, E = fill(NaN, N, k), fill(NaN, N, k), zeros(N, k), fill(NaN, N, k)
     ok = isfinite.(r[1, :])
-    X[1, :] = r[1, :] .- sum(r[1, ok]) / count(ok)
+    n_ok = count(ok)
+    m0 = sum(r[1, ok]) / n_ok
+    @inbounds for i in 1:k
+        if ok[i]
+            X[1, i] = r[1, i] - m0
+            Y[1, i] = 0.0
+            W[1, i] = 1.0 / n_ok
+        end
+    end
     seen = Vector{Bool}(ok)
+    stage = Int[ok[i] ? 1 : 0 for i in 1:k] # 0=unseen, 1=phase aligned, 2=frequency initialized
+    is_late = falses(k)
+    join_row = Int[ok[i] ? 1 : 0 for i in 1:k]
+    late_obs = zeros(Int, k)
+    eps2 = ones(k)
+    y = zeros(k)
+    n_eps = zeros(Int, k)
+    n_y = zeros(Int, k)
+    have_var = !at1
+    warm_init = 32
+    warm_late = 18
+
+    max_oct = at1 ? max(1, floor(Int, log2(max(N, 2)))) : 1
+    npairs = k * (k - 1) ÷ 2
+    S_pair = zeros(npairs, max_oct)
+    C_pair = zeros(Int, npairs, max_oct)
+    S_mat = Matrix{Float64}(undef, k, k)
+    A_mat = Matrix{Float64}(undef, k, k)
+    b_vec = Vector{Float64}(undef, k)
+    v_buf = Vector{Float64}(undef, k)
+    best_s = fill(Inf, k)
+    falling = falses(k)
+
+    read_rows = Int[1]
+    sizehint!(read_rows, N)
+    c_step = 0 # causal minimum spacing between consecutive active read epochs
     prev = 1
-    w = ok ./ eps2
-    y = _initial_frequency(cc, stop, at1 ? _cap_weights!(w ./ sum(w), max(wmax, 1 / count(ok))) : w)
-    sbt = eps2 ./ (c * tau0)^2 ./ (mf .* (mf .+ 1)) # σ_β² τ per clock
-    Pf = Float64[_at2_steady(eps2[i] / (c * tau0)^2, sbt[i]) for i in 1:k]
-    W[1, :] = ok ./ count(ok)
-    Lmax = mode === :none ? Int[] : [lmax === nothing ? max(4, round(Int, t / (c * tau0))) : lmax for t in tmin]
+
+    Lmax = mode === :none ? Int[] : [lmax === nothing ? max(4, round(Int, t / tau0)) : lmax for t in tmin]
     eps2_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
     y_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
     Pf_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
+    tmin_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
+    sbt_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
+    neps_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
+    ny_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
     prev_hist = mode === :none ? Int[] : ones(Int, N)
-    blocked, replay, joined = zeros(Int, k), 0, ones(Int, k)
+    blocked, replay, joined_u = zeros(Int, k), 0, ones(Int, k)
+    blocked_u = zeros(Int, k)
     is_real = mode === :real
-    Xo, Yo, Wo, Eo = is_real ? (zeros(N, k), zeros(N, k), zeros(N, k), fill(NaN, N, k)) : (X, Y, W, E)
+    Xo, Yo, Wo, Eo = is_real ? (fill(NaN, N, k), fill(NaN, N, k), zeros(N, k), fill(NaN, N, k)) : (X, Y, W, E)
     issued, pending, shift = 0, false, 0.0
+
     xhat = Vector{Float64}(undef, k)
     read = Vector{Bool}(undef, k)
     use = Vector{Bool}(undef, k)
     had = Vector{Bool}(undef, k)
-    d = Vector{Float64}(undef, k)
+    d_out = Vector{Float64}(undef, k)
     keep = Vector{Bool}(undef, k)
     d_use = Vector{Float64}(undef, k)
     wu = Vector{Float64}(undef, k)
     capped_buf = Vector{Bool}(undef, k)
-    from_buf = Vector{Int}(undef, k)
+    from_u = Vector{Int}(undef, k)
+
     n = 2
     while n <= N
         if is_real && n - 1 > issued
@@ -228,6 +226,10 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 eps2_hist[n - 1, i] = eps2[i]
                 y_hist[n - 1, i] = y[i]
                 Pf_hist[n - 1, i] = Pf[i]
+                tmin_hist[n - 1, i] = tmin[i]
+                sbt_hist[n - 1, i] = sbt[i]
+                neps_hist[n - 1, i] = n_eps[i]
+                ny_hist[n - 1, i] = n_y[i]
             end
             prev_hist[n - 1] = prev
         end
@@ -244,31 +246,39 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             hi = ri && isfinite(xi)
             had[i] = hi
             any_had |= hi
-            ui = ri && seen[i] && n > blocked[i]
+            ui = ri && seen[i] && !is_late[i] && n > blocked[i]
             use[i] = ui
             n_use += ui
         end
         if n_use == 0
             @inbounds for i in 1:k
-                ui = had[i] && n > blocked[i]
+                ui = had[i] && !is_late[i] && n > blocked[i]
                 use[i] = ui
                 n_use += ui
             end
         end
-        if at1 && isfinite(outlier) && n > 2 && n_use > 0
+        if at1 && have_var && isfinite(outlier) && n > 2 && n_use > 0
             nu_cnt = 0
             @inbounds for i in 1:k
                 di = xhat[i] - r[n, i]
-                d[i] = di
+                d_out[i] = di
                 if use[i]
                     nu_cnt += 1
                     d_use[nu_cnt] = di
                 end
             end
             med = _middle!(view(d_use, 1:nu_cnt))
+            nu_cnt = 0
+            @inbounds for i in 1:k
+                if use[i]
+                    nu_cnt += 1
+                    d_use[nu_cnt] = eps2[i]
+                end
+            end
+            med_var = _middle!(view(d_use, 1:nu_cnt)) # variance of the median reference itself
             n_keep = 0
             @inbounds for i in 1:k
-                ki = use[i] && (abs(d[i] - med) <= outlier * sqrt(eps2[i]))
+                ki = use[i] && (abs(d_out[i] - med) <= outlier * sqrt(eps2[i] + med_var))
                 keep[i] = ki
                 n_keep += ki
             end
@@ -277,10 +287,12 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 n_use = n_keep
             end
         end
-        if n_use == 0 # all clocks dropped out: free-run state prediction
+        if n_use == 0 # all clocks dropped out or unstarted: free-run state prediction
             @inbounds for i in 1:k
                 X[n, i] = xhat[i]
                 Y[n, i] = y[i]
+                W[n, i] = 0.0
+                E[n, i] = NaN
             end
             if any_had
                 copyto!(seen, had)
@@ -289,14 +301,82 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             n += 1
             continue
         end
+
+        step_n = n - prev
+        c_step = c_step == 0 ? step_n : min(c_step, step_n)
+        dt_nom = c_step * tau0
+        dt = step_n * tau0
+        push!(read_rows, n)
+        u_cnt = length(read_rows)
+        if at1 && n > replay
+            max_o = est_tmin ? max_oct : 1
+            for oct in 1:max_o
+                m = 1 << (oct - 1)
+                u_cnt > 2m || break
+                n0, n1, n2 = read_rows[u_cnt], read_rows[u_cnt - m], read_rows[u_cnt - 2m]
+                (n0 - n1 == n1 - n2) || continue
+                pidx = 0
+                @inbounds for i in 1:k, j in i+1:k
+                    pidx += 1
+                    (n0 > blocked[i] && n0 > blocked[j]) || continue
+                    d = (r[n0, i] - r[n0, j]) - 2.0 * (r[n1, i] - r[n1, j]) + (r[n2, i] - r[n2, j])
+                    if isfinite(d)
+                        S_pair[pidx, oct] += d * d
+                        C_pair[pidx, oct] += 1
+                    end
+                end
+            end
+            if est_tmin && u_cnt >= 18 &&
+               (u_cnt == 18 || u_cnt == 32 ||
+                (u_cnt <= 256 ? u_cnt % 16 == 0 : (u_cnt <= 1024 ? u_cnt % 64 == 0 : u_cnt % 256 == 0)))
+                fill!(best_s, Inf)
+                fill!(tmin, dt_nom)
+                fill!(falling, false)
+                fill!(turned, false)
+                for oct in 1:max_oct
+                    m = 1 << (oct - 1)
+                    u_cnt - 2m >= 16 || break
+                    _solve_nch!(v_buf, S_mat, A_mat, b_vec, S_pair, C_pair, oct, k)
+                    for i in 1:k
+                        s = sqrt(v_buf[i]) / m
+                        if isfinite(s)
+                            if s < best_s[i] && (10m <= u_cnt || falling[i])
+                                falling[i] = true
+                                best_s[i] = s
+                                tmin[i] = m * dt_nom
+                            elseif isfinite(best_s[i]) && 10m <= u_cnt && s > best_s[i]
+                                falling[i] = false
+                                turned[i] = true # observed ADEV upturn into RWFM
+                            else
+                                falling[i] = false
+                            end
+                        else
+                            falling[i] = false
+                        end
+                    end
+                end
+                for i in 1:k
+                    mf[i] = _filter_constant(tmin[i], dt_nom)
+                    at2 && at2_inited[i] && (sbt[i] = (eps2[i] / dt_nom^2) / (mf[i] * (mf[i] + 1)))
+                    mode !== :none && lmax === nothing && (Lmax[i] = max(4, round(Int, tmin[i] / dt_nom)))
+                end
+            end
+        end
+        if at1 && !est_tmin && u_cnt == 2
+            for i in 1:k
+                mf[i] = _filter_constant(tmin[i], dt_nom)
+                mode !== :none && lmax === nothing && (Lmax[i] = max(4, round(Int, tmin[i] / dt_nom)))
+            end
+        end
+
         wsum = 0.0
         inv_eps_sum = 0.0
         @inbounds for i in 1:k
             if use[i]
-                wi = at1 ? 1.0 / eps2[i] : 1.0
+                wi = (at1 && have_var) ? 1.0 / eps2[i] : 1.0
                 wu[i] = wi
                 wsum += wi
-                at1 && (inv_eps_sum += 1.0 / eps2[i])
+                (at1 && have_var) && (inv_eps_sum += 1.0 / eps2[i])
             else
                 wu[i] = 0.0
             end
@@ -304,41 +384,109 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
         @inbounds for i in 1:k
             wu[i] /= wsum
         end
-        eps_x2 = at1 ? 1.0 / inv_eps_sum : 0.0 # harmonic ensemble prediction variance
+        eps_x2 = (at1 && have_var) ? 1.0 / inv_eps_sum : 0.0 # harmonic ensemble prediction variance
         _cap_weights!(wu, max(wmax, 1 / n_use), capped_buf)
         u = 0.0
         @inbounds for i in 1:k
             use[i] && (u += wu[i] * (xhat[i] - r[n, i])) # weighted ensemble offset z - r_ref
         end
+
+        N_tau_step = memory / dt # never shorten memory silently
         @inbounds for i in 1:k
-            if read[i] && !seen[i] && !use[i]
+            if read[i] && stage[i] == 0 # brand-new late clock, 1st reading
                 X[n, i] = r[n, i] + u
-                joined[i] = n
-                isfinite(xhat[i]) || (y[i] = _joining_frequency(cc, i, n, stop, wu, view(Y, n - 1, :)))
+                stage[i] = 1
+                is_late[i] = true
+                join_row[i] = n
+                joined_u[i] = u_cnt
+                late_obs[i] = 1
+                E[n, i] = NaN
+            elseif read[i] && !seen[i] && !use[i] # returning after a gap
+                X[n, i] = r[n, i] + u
+                joined_u[i] = u_cnt
+                E[n, i] = NaN
             elseif read[i]
                 X[n, i] = r[n, i] + u
-                E[n, i] = X[n, i] - xhat[i]
-                est = use[i] || n <= blocked[i]
-                if at1 && est && n_use > 1 # sole active clock's error against itself is zero
-                    ehat2 = bias === :paper ? (abs(E[n, i]) + (use[i] ? 2eps_x2 / sqrt(2π * eps2[i]) : 0.0))^2 :
-                            E[n, i]^2 / (1 - min(wu[i], 0.9)) # folded-normal vs (1 - w_i) unbiasing
-                    eps2[i] = (ehat2 + N_tau * eps2[i]) / (1 + N_tau)
-                end
-                if est
-                    m = n - prev
-                    yhat = (X[n, i] - X[prev, i]) / (m * tau0)
-                    if at2
-                        sa2 = eps2[i] / (c * m * tau0^2) # 1-step Kalman gain for RWFM + white phase
-                        Phat = Pf[i] + sbt[i] * m / c
-                        y[i] = (sa2 * y[i] + Phat * yhat) / (sa2 + Phat)
-                        Pf[i] = sa2 * Phat / (sa2 + Phat)
-                    else
-                        mi = at1 ? max(0.0, _filter_constant(tmin[i], m * tau0)) : 0.0 # Weiss & Weissert (1991) Eq. (10): 0 past sqrt(2)*tau_min
-                        y[i] = (mi * y[i] + yhat) / (mi + 1)
+                if stage[i] == 1 # 2nd reading: initialize causal frequency relative to scale
+                    y[i] = (X[n, i] - X[join_row[i], i]) / ((n - join_row[i]) * tau0)
+                    n_y[i] = 1
+                    stage[i] = 2
+                    is_late[i] && (late_obs[i] += 1)
+                    E[n, i] = NaN
+                elseif is_late[i] # late clock characterization at zero weight
+                    late_obs[i] += 1
+                    E[n, i] = X[n, i] - xhat[i]
+                    y[i] = (X[n, i] - X[join_row[i], i]) / ((n - join_row[i]) * tau0)
+                    if late_obs[i] >= warm_late
+                        is_late[i] = false
+                        n_y[i] = late_obs[i] - 1
+                        if at1
+                            v_l = _time_variances!(S_mat, A_mat, b_vec, view(r, join_row[i]:n, :), c_step)
+                            if isfinite(v_l[i]) && v_l[i] > 0
+                                eps2[i] = v_l[i]
+                            else
+                                eps2[i] = max(E[n, i]^2, eps_x2, floatmin())
+                            end
+                            n_eps[i] = 10
+                            if at2
+                                mf[i] = _filter_constant(tmin[i], dt_nom)
+                                sbt[i] = (eps2[i] / dt_nom^2) / (mf[i] * (mf[i] + 1))
+                                Pf[i] = eps2[i] / dt_nom^2
+                                at2_inited[i] = true
+                            end
+                        end
+                    end
+                else
+                    E[n, i] = X[n, i] - xhat[i]
+                    est = use[i] || n <= blocked[i]
+                    if at1 && have_var && est && n_use > 1 # sole active clock's error against itself is zero
+                        ehat2 = bias === :paper ? (abs(E[n, i]) + (use[i] ? 2eps_x2 / sqrt(2π * eps2[i]) : 0.0))^2 :
+                                E[n, i]^2 / (1 - min(wu[i], 0.999))
+                        n_eps[i] += 1
+                        n_eff = min(Float64(n_eps[i] - 1)^0.75, N_tau_step) # sub-linear causal warm-up to memory
+                        eps2[i] = max((ehat2 + n_eff * eps2[i]) / (1.0 + n_eff), floatmin())
+                    end
+                    if est
+                        yhat = (X[n, i] - X[prev, i]) / dt
+                        n_y[i] += 1
+                        if at2 && at2_inited[i]
+                            sa2 = eps2[i] / (dt_nom * dt) # 1-step Kalman gain for RWFM + white phase
+                            Phat = Pf[i] + sbt[i] * (dt / dt_nom)
+                            y[i] = (sa2 * y[i] + Phat * yhat) / (sa2 + Phat)
+                            Pf[i] = sa2 * Phat / (sa2 + Phat)
+                        elseif at1
+                            # Pure WFM before any RWFM upturn averages all steps seen so far;
+                            # once tau_min is known/detected, clamp at Weiss & Weissert Eq. (10).
+                            m_eff = turned[i] ? min(Float64(n_y[i] - 1), max(0.0, _filter_constant(tmin[i], dt))) :
+                                    Float64(n_y[i] - 1)
+                            y[i] = (m_eff * y[i] + yhat) / (m_eff + 1.0)
+                        else
+                            y[i] = yhat
+                        end
                     end
                 end
             else
                 X[n, i] = xhat[i]
+                E[n, i] = NaN
+            end
+        end
+        if at1 && !have_var && u_cnt >= warm_init # seed causal NCH variances once initial pairs accumulate
+            _solve_nch!(v_buf, S_mat, A_mat, b_vec, S_pair, C_pair, 1, k)
+            ok_v = filter(s -> isfinite(s) && s > 0, v_buf)
+            if !isempty(ok_v)
+                max_ok = maximum(ok_v)
+                for i in 1:k
+                    good = isfinite(v_buf[i]) && v_buf[i] > 0
+                    eps2[i] = good ? v_buf[i] : max_ok
+                    n_eps[i] = good ? 10 : 1
+                    if at2
+                        mf[i] = _filter_constant(tmin[i], dt_nom)
+                        sbt[i] = (eps2[i] / dt_nom^2) / (mf[i] * (mf[i] + 1))
+                        Pf[i] = eps2[i] / dt_nom^2
+                        at2_inited[i] = true
+                    end
+                end
+                have_var = true
             end
         end
         copyto!(seen, read)
@@ -347,26 +495,33 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             Y[n, i] = y[i]
             W[n, i] = wu[i]
         end
-        if mode !== :none && n > replay
+        if mode !== :none && have_var && n > replay
             @inbounds for i in 1:k
-                from_buf[i] = max(blocked[i] + 1, joined[i])
+                from_u[i] = max(blocked_u[i] + 1, joined_u[i], warm_init)
             end
-            n0, i0 = _at2_step(X, y_hist, Pf_hist, eps2, sbt, use,
-                               from_buf, Lmax, n, c, c * tau0, step_threshold)
+            u0, i0 = _at2_step(X, y_hist, Pf_hist, eps2, sbt, use,
+                               from_u, Lmax, read_rows, u_cnt, n, dt_nom, step_threshold)
             if i0 > 0 # detected step: rewind and rerun without clock i0
+                n0 = read_rows[u0]
                 blocked[i0] = n0 + max(1, round(Int, tmin[i0] / tau0))
+                blocked_u[i0] = u0 + max(1, round(Int, tmin[i0] / dt_nom))
                 replay = n
                 pending = is_real
                 @inbounds for i in 1:k
                     eps2[i] = eps2_hist[n0, i]
                     y[i] = y_hist[n0, i]
                     Pf[i] = Pf_hist[n0, i]
+                    tmin[i] = tmin_hist[n0, i]
+                    sbt[i] = sbt_hist[n0, i]
+                    n_eps[i] = neps_hist[n0, i]
+                    n_y[i] = ny_hist[n0, i]
                 end
-                Pf[i0] = eps2[i0] / (c * tau0)^2
+                Pf[i0] = eps2[i0] / dt_nom^2
                 prev = prev_hist[n0]
+                resize!(read_rows, u0)
                 @inbounds for i in 1:k
                     seen[i] = isfinite(r[prev, i])
-                    joined[i] = min(joined[i], n0)
+                    joined_u[i] = min(joined_u[i], u0)
                 end
                 n = n0 + 1
                 continue

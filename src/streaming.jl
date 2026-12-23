@@ -26,6 +26,8 @@ mutable struct StreamingStability
     const inner::Vector{Float64}
     "Total samples pushed so far."
     count::Int
+    "First sample in s, subtracted from buffered values to prevent constant-offset cancellation."
+    x0::Float64
 
     function StreamingStability(dev::Symbol, tau0::Real, m_values::AbstractVector{<:Integer})
         haskey(_STREAMING_LAG, dev) || throw(ArgumentError(
@@ -38,11 +40,45 @@ mutable struct StreamingStability
         ms = Vector{Int}(m_values)
         cap = _STREAMING_LAG[dev] * maximum(ms) + 1
         return new(dev, Float64(tau0), ms, zeros(Float64, cap), cap,
-                   zeros(Float64, length(ms)), zeros(Float64, length(ms)), 0)
+                   zeros(Float64, length(ms)), zeros(Float64, length(ms)), 0, 0.0)
     end
 end
 
 @inline _ring_get(buf::Vector{Float64}, cap::Int, idx::Int) = @inbounds buf[mod1(idx, cap)]
+
+@inline function _ring_diff2(buf::Vector{Float64}, cap::Int, t::Int, m::Int)
+    a = _ring_get(buf, cap, t)
+    b = _ring_get(buf, cap, t - m)
+    c = _ring_get(buf, cap, t - 2m)
+    return (a - b) - (b - c)
+end
+
+@inline function _ring_diff3(buf::Vector{Float64}, cap::Int, t::Int, m::Int)
+    a = _ring_get(buf, cap, t)
+    b = _ring_get(buf, cap, t - m)
+    c = _ring_get(buf, cap, t - 2m)
+    d = _ring_get(buf, cap, t - 3m)
+    ab = a - b
+    bc = b - c
+    cd = c - d
+    return (ab - bc) - (bc - cd)
+end
+
+@inline function _ring_diff4(buf::Vector{Float64}, cap::Int, t::Int, m::Int)
+    a = _ring_get(buf, cap, t)
+    b = _ring_get(buf, cap, t - m)
+    c = _ring_get(buf, cap, t - 2m)
+    d = _ring_get(buf, cap, t - 3m)
+    e = _ring_get(buf, cap, t - 4m)
+    ab = a - b
+    bc = b - c
+    cd = c - d
+    de = d - e
+    d2a = ab - bc
+    d2b = bc - cd
+    d2c = cd - de
+    return (d2a - d2b) - (d2b - d2c)
+end
 
 """
     push!(acc::StreamingStability, x_next::Real) -> StreamingStability
@@ -52,42 +88,40 @@ Push one finite phase sample `x_next` in s into `acc` and update every averaging
 function Base.push!(acc::StreamingStability, x_next::Real)
     isfinite(x_next) || throw(ArgumentError("StreamingStability: samples must be finite, got $x_next"))
     t = acc.count + 1
+    x = Float64(x_next)
+    t == 1 && (acc.x0 = x)
     buf, cap = acc.buf, acc.cap
-    @inbounds buf[mod1(t, cap)] = Float64(x_next)
+    @inbounds buf[mod1(t, cap)] = x - acc.x0
     acc.count = t
     ms, sumsq, dev = acc.m_values, acc.sumsq, acc.dev
     if dev === :adev
         for (k, m) in enumerate(ms)
             t >= 2m + 1 || continue
-            d = _ring_get(buf, cap, t) - 2.0 * _ring_get(buf, cap, t - m) + _ring_get(buf, cap, t - 2m)
+            d = _ring_diff2(buf, cap, t, m)
             @inbounds sumsq[k] += d * d
         end
     elseif dev === :hdev
         for (k, m) in enumerate(ms)
             t >= 3m + 1 || continue
-            d = _ring_get(buf, cap, t) - 3.0 * _ring_get(buf, cap, t - m) +
-                3.0 * _ring_get(buf, cap, t - 2m) - _ring_get(buf, cap, t - 3m)
+            d = _ring_diff3(buf, cap, t, m)
             @inbounds sumsq[k] += d * d
         end
     elseif dev === :mdev
         inner = acc.inner
         for (k, m) in enumerate(ms)
             if t > 3m
-                if (t - 3m) % cap == 0 # periodic exact rebuild prevents roundoff drift
+                if t % m == 0 # rebuild every m samples (exact for m=1, amortized O(1) per sample)
                     s = 0.0
                     @inbounds for j in 0:m-1
-                        s += _ring_get(buf, cap, t - j) - 2.0 * _ring_get(buf, cap, t - j - m) +
-                             _ring_get(buf, cap, t - j - 2m)
+                        s += _ring_diff2(buf, cap, t - j, m)
                     end
                     @inbounds inner[k] = s
                 else
-                    @inbounds inner[k] += _ring_get(buf, cap, t) - 3.0 * _ring_get(buf, cap, t - m) +
-                                          3.0 * _ring_get(buf, cap, t - 2m) - _ring_get(buf, cap, t - 3m)
+                    @inbounds inner[k] += _ring_diff3(buf, cap, t, m)
                 end
                 @inbounds sumsq[k] += inner[k]^2
             elseif t >= 2m + 1
-                @inbounds inner[k] += _ring_get(buf, cap, t) - 2.0 * _ring_get(buf, cap, t - m) +
-                                      _ring_get(buf, cap, t - 2m)
+                @inbounds inner[k] += _ring_diff2(buf, cap, t, m)
                 t == 3m && (@inbounds sumsq[k] += inner[k]^2)
             end
         end
@@ -95,22 +129,18 @@ function Base.push!(acc::StreamingStability, x_next::Real)
         inner = acc.inner
         for (k, m) in enumerate(ms)
             if t > 4m
-                if (t - 4m) % cap == 0 # periodic exact rebuild prevents roundoff drift
+                if t % m == 0 # rebuild every m samples (exact for m=1, amortized O(1) per sample)
                     s = 0.0
                     @inbounds for j in 0:m-1
-                        s += _ring_get(buf, cap, t - j) - 3.0 * _ring_get(buf, cap, t - j - m) +
-                             3.0 * _ring_get(buf, cap, t - j - 2m) - _ring_get(buf, cap, t - j - 3m)
+                        s += _ring_diff3(buf, cap, t - j, m)
                     end
                     @inbounds inner[k] = s
                 else
-                    @inbounds inner[k] += _ring_get(buf, cap, t) - 4.0 * _ring_get(buf, cap, t - m) +
-                                          6.0 * _ring_get(buf, cap, t - 2m) - 4.0 * _ring_get(buf, cap, t - 3m) +
-                                          _ring_get(buf, cap, t - 4m)
+                    @inbounds inner[k] += _ring_diff4(buf, cap, t, m)
                 end
                 @inbounds sumsq[k] += inner[k]^2
             elseif t >= 3m + 1
-                @inbounds inner[k] += _ring_get(buf, cap, t) - 3.0 * _ring_get(buf, cap, t - m) +
-                                      3.0 * _ring_get(buf, cap, t - 2m) - _ring_get(buf, cap, t - 3m)
+                @inbounds inner[k] += _ring_diff3(buf, cap, t, m)
                 t == 4m && (@inbounds sumsq[k] += inner[k]^2)
             end
         end

@@ -76,7 +76,10 @@ function simulate_ensemble(models::AbstractVector{ClockModel}, N::Int; reference
     tau0 = models[1].tau0
     all(m -> m.tau0 == tau0, models) || throw(ArgumentError("simulate_ensemble: the models must share one τ₀"))
     truth, pm = zeros(N, 3, k), zeros(N, k)
-    noise(m) = sqrt(_reading_var(m)) .* (rng === nothing ? randn(N) : randn(rng, N))
+    function noise(m)
+        rv = _reading_var(m)
+        return rv == 0 ? zeros(N) : sqrt(rv) .* (rng === nothing ? randn(N) : randn(rng, N))
+    end
     for (i, m) in enumerate(models)
         _, X = simulate_clock(m, N; rng)
         np = _npoly(m)
@@ -86,10 +89,17 @@ function simulate_ensemble(models::AbstractVector{ClockModel}, N::Int; reference
             j <= nf ? (truth[:, 2, i] .+= X[:, j]) : (pm[:, i] .+= X[:, j])
         end
     end
-    ref = reference == 0 ? zeros(N) : truth[:, 1, reference]
-    x = reduce(hcat, (i == reference ? zeros(N) : truth[:, 1, i] .- ref .+ pm[:, i] .+ noise(models[i]) for i in 1:k))
+    meas = [truth[:, 1, i] .+ pm[:, i] .+ noise(models[i]) for i in 1:k]
+    ref = reference == 0 ? zeros(N) : meas[reference]
+    x = reduce(hcat, (i == reference ? zeros(N) : meas[i] .- ref for i in 1:k))
     names = ["clock $i" for i in 1:k]
     return ClockComparisons(x, tau0; names, reference=reference == 0 ? "ideal reference" : names[reference]), truth
+end
+
+function _sample_step(v::AbstractVector{Float64})
+    rows = findall(isfinite, v)
+    head = rows[1:min(length(rows), max(16, length(rows) ÷ 10))]
+    return length(head) < 2 ? 1 : round(Int, _middle(Float64.(diff(head))))
 end
 
 """
@@ -110,7 +120,7 @@ function clock_models(cc::ClockComparisons; alphas=[2, 1, 0, -2], flicker::Bool=
     end
     flicker && (alphas = union(alphas, [1, -1]))
     N = size(cc.x, 1)
-    steps = unique([_start(view(cc.x, :, i:i))[2] for i in 1:k if any(isfinite, view(cc.x, :, i))])
+    steps = unique([_sample_step(view(cc.x, :, i)) for i in 1:k if any(isfinite, view(cc.x, :, i))])
     ms = sort!(unique!(reduce(vcat, [c .* _default_m_values(cld(N, c), :adev) for c in steps if N > 3c]; init=Int[])))
     curves = groslambert(pair, ms; weighted=true)
     for (name, r) in zip(cc.names, curves)

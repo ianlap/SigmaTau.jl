@@ -49,6 +49,28 @@ using Statistics
         k3 = kalman_filter(p3, m3)
         @test size(k3.x, 2) == 3
         @test rms(k3.x[2000:end, 3] .- X3[2000:end, 3]) < sqrt(mean(k3.P[3, 3, 2000:end]))
+        # _model_start applies widen uniformly to the polynomial covariance block when zero_drift=true.
+        z0 = 1e-9 .* randn(Xoshiro(1), 50)
+        x1, P1 = SigmaTau._model_start(z0, m3; widen=1.0, zero_drift=true)
+        x100, P100 = SigmaTau._model_start(z0, m3; widen=100.0, zero_drift=true)
+        @test x100 == x1 && x1[3] == 0.0
+        @test P100 ≈ 100.0 .* P1 rtol=1e-14
+        # Direct least-squares check on the first 16 samples (tau0 = 10 s).
+        t16 = (0:15) .* 10.0
+        A2 = [ones(16) t16]
+        A3 = [ones(16) t16 0.5 .* t16 .^ 2]
+        c2 = A2 \ z0[1:16]
+        c3 = A3 \ z0[1:16]
+        s2_2 = sum(abs2, z0[1:16] .- A2 * c2) / 14
+        s2_3 = sum(abs2, z0[1:16] .- A3 * c3) / 13
+        @test P100[1:2, 1:2] ≈ 1000.0 * s2_2 .* inv(A2' * A2) rtol=1e-13
+        @test P100[3, 3] ≈ 1000.0 * s2_3 * inv(A3' * A3)[3, 3] rtol=1e-13
+        # Phase and time unit scaling of _model_start with zero_drift=true and widen=100.
+        m3_s = ClockModel(; tau0=20.0, R=1e-14, q1=1e-16, q2=1e-22, q3=1e-34)
+        xs, Ps = SigmaTau._model_start(z0 .* 1e3, m3_s; widen=100.0, zero_drift=true)
+        D = [1e3, 1e3 / 2.0, 1e3 / 4.0]
+        @test xs ≈ D .* x100 rtol=1e-13
+        @test Ps ≈ (D .* D') .* P100 rtol=1e-13
     end
 
     @testset "prediction error and tuning" begin

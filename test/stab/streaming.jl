@@ -117,6 +117,28 @@ using SigmaTau
         # Compare to drift-free batch mhdev (since _mhdev_core's _prefix_sums_detrended
         # only removes a linear trend, leaving ~0.65% cancellation error on 1e-9*t^2).
         @test snapshot(acc).dev[1] ≈ mhdev(PhaseData(w, 1.0), [1]; ci=false).dev[1] rtol=1e-6
+
+        # Multi-m grid: small m must still rebuild on its own period, not maximum(ms).
+        ms_wide = [1, 2, 4, 8, 16, 64, 256, 1024, 4096]
+        acc_wide = append!(StreamingStability(:mhdev, 1.0, ms_wide), x_drift)
+        @test snapshot(acc_wide).dev[1] ≈ mhdev(PhaseData(w, 1.0), [1]; ci=false).dev[1] rtol=1e-6
+
+        # Large constant phase offset (100 s) and linear ramp (1e-4 s/s) over a wide m grid:
+        # exact offset subtraction and per-m rebuilds keep m=1 accurate to machine precision.
+        w_fm = cumsum(1e-12 .* randn(MersenneTwister(43), N_drift))
+        x_off = 100.0 .+ w_fm
+        x_ramp = 1e-4 .* t .+ w_fm
+        for (dev, bfn) in ((:mdev, mdev), (:mhdev, mhdev))
+            s_off = snapshot(append!(StreamingStability(dev, 1.0, ms_wide), x_off)).dev
+            ref_off = bfn(PhaseData(x_off .- x_off[1], 1.0), ms_wide; ci=false).dev
+            @test s_off ≈ ref_off rtol=1e-11
+            s_ramp = snapshot(append!(StreamingStability(dev, 1.0, ms_wide), x_ramp)).dev
+            ref_w = bfn(PhaseData(w_fm, 1.0), ms_wide; ci=false).dev
+            @test s_ramp ≈ ref_w rtol=1e-5
+            # Power-of-two unit scaling is exact.
+            s_scaled = snapshot(append!(StreamingStability(dev, 1.0, ms_wide), x_off .* 2.0^20)).dev
+            @test s_scaled ./ 2.0^20 ≈ s_off rtol=1e-14
+        end
     end
 
     @testset "constructor validation" begin
