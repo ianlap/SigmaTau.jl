@@ -91,7 +91,7 @@ removes the bias is an estimate as well
 | `adev`, `hdev` with `overlapping=false` | the same algorithm for terms one averaging time apart | the same, §3.1 |
 | `totdev` | ``b\,T/τ - c`` on the FM noises; a model of this package on PM noise | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [Total estimators on PM noise](@ref) |
 | `mtotdev`, `ttotdev` | ``(T/τ)/(b_0 + b_1 τ/T)`` from ``τ = 16τ_0``, the EDF of `mdev` below | [Howe and Peppler (2001), Table 2](@cite howe-2001-total-estimators) |
-| `htotdev` | the same form on the FM noises; a model of this package on PM noise | [Howe et al. (2005), Table I](@cite howe-2005-tothvar); [Total estimators on PM noise](@ref) |
+| `htotdev` | the same form on the FM noises (corrected below ``16τ_0`` on white FM); a model of this package on PM noise | [Howe et al. (2005), Table I](@cite howe-2005-tothvar); [Total estimators on PM noise](@ref) |
 | `mhtotdev` | a model of this package | [MHTOTDEV bias and EDF](@ref) |
 | `theo1`, `theoh` | empirical formulas, not taken below 1 and, with the bias removed, reduced on FM noise for the scatter of the bias ratio (a model of this package, below); `theoh` takes the EDF of `adev` below its crossover | [SP1065 §5.2.15, Table 3](@cite riley-2008-sp1065) |
 | `pdev` | approximation for white PM to random-walk FM | [Vernotte et al. (2021)](@cite vernotte-2021-pvar-noninteger) |

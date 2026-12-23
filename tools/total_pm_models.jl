@@ -196,3 +196,10 @@ for alpha in 0:-1:-4
     println("  (", join((@sprintf("%.4f", b) for b in sum(B) ./ length(B)), ", "), "),",
             iseven(alpha) ? "" : @sprintf("   ±%.1f %%", 50 * maximum(abs.(B[1] ./ B[2] .- 1))))
 end
+
+wfm_ratios = map((256, 1024)) do N
+    Fw = cumsum_n(factor(:white, N), 1)
+    [edf(htot_G(Fw, m)) / (((N - 1) / m) / (0.559 + 1.004 * m / (N - 1))) for m in 2:15]
+end
+println("\nTOTHVAR white FM, exact EDF over Howe (2005) at m = 2 … 15:")
+println("  (", join((@sprintf("%.3f", v) for v in sum(wfm_ratios) ./ 2), ", "), ")")

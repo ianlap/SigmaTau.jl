@@ -55,6 +55,10 @@ const _MHTOT_WPM_EDF_SMALL = (
     0.654, 0.746, 0.878, 0.889, 0.941, 0.941, 0.968,
     0.966, 0.982, 0.980, 0.991, 0.989, 0.997, 0.995,
 )
+const _HTOT_WFM_EDF_SMALL = ( # exact / Howe(2005) WFM EDF at m = 2..15
+    0.688, 0.778, 0.916, 0.916, 0.970, 0.961, 0.989,
+    0.980, 0.997, 0.988, 0.999, 0.992, 1.000, 0.993,
+)
 
 _alpha_from_noise(noise::Symbol) = get(_NOISE_ALPHA, noise, 0)
 _gr_table(t, alpha, d) = t[3 - alpha][d]
@@ -104,7 +108,8 @@ function _calc_edf_at(method::Symbol, alpha::Int, m::Int, tau::Float64, N::Int, 
         m == 1 && return _calc_edf_core(alpha, 3, 1, 1, 1, N)
         alpha >= 1 && return _htot_pm_edf(alpha, m, N)
         b0, b1 = _coeff_htot(alpha)
-        return (T / tau) / (b0 + b1 * (tau / T))
+        v = (T / tau) / (b0 + b1 * (tau / T))
+        return alpha == 0 && m < 16 ? v * _HTOT_WFM_EDF_SMALL[m - 1] : v
     elseif method === :mhtotdev
         m == 1 && return _calc_edf_core(alpha, 3, 1, 1, 1, N)
         b, c, d, e = _coeff_mhtot(alpha)
