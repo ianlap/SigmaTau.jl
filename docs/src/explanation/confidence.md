@@ -191,7 +191,7 @@ and from a fifth of the record onward it is 0.4 to 0.6 of Thêo1's EDF
 
 The model is this package's own. By default it is within 25 % of the EDF
 measured on simulated white and flicker FM, mostly below it, and down to
-half of it on random-walk FM beyond ``0.3\,T``, so it errs toward a wide
+about 0.6 of it on random-walk FM beyond ``0.4\,T``, so it errs toward a wide
 interval. With `correct_bias = :published` it is up to 35 % below at short
 averaging times and, on flicker FM from a fifth of the record, 10 to 45 %
 above, where the EDF is under 7 and the interval still held the true value
@@ -200,10 +200,15 @@ this EDF; with `correct_bias = :published` it was 63 to 82 % with the
 automatic label, and at the two ThêoBR points of an octave [`theoh`](@ref)
 run 68 to 85 %. The deviations are those of the published ThêoBR.
 
-On random-walk FM the published EDF formula of Thêo1 falls below 1 beyond
-``0.42\,T`` and below zero beyond ``0.63\,T``. No quadratic statistic has
-an EDF below 1, and [Howe (2006), Eq. (8)](@cite howe-2006-theoh) takes
-the EDF as at least 1, so the value used is never smaller. On PM noise,
+On random-walk FM [SP1065 Table 3](@cite riley-2008-sp1065) (repeated in
+Table 9) prints ``+ 11.4\,τ^2`` in the numerator of the Thêo1 EDF formula,
+omitting the square on ``2.9`` when scaling the Allan variance formula
+``(N-1)^2 - 3m(N-1) + 4m^2`` by ``N \to 4.4N`` and ``m \to 2.9τ``. That
+typo sends the published expression below 1 beyond ``0.42\,T`` and negative
+beyond ``0.63\,T``. SigmaTau uses ``4(2.9τ)^2 = 33.64\,τ^2``, which stays
+above 1 across all valid averaging times and matches the exact quadratic-form
+EDF within a few percent beyond ``0.2\,T``, while keeping the floor at 1
+([Howe (2006), Eq. (8)](@cite howe-2006-theoh)). On PM noise,
 and at short averaging times on a record whose noise type changes further
 out, ThêoBR is biased, which no interval repairs
 ([Bias correction](bias.md)).

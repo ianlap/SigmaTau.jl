@@ -217,8 +217,27 @@ using SigmaTau: _theo1_core, _theobr_ratio, _theoh_theo_m, _theoh_is_adev,
         @test 19 < _theobr_edf(0, 12, 4096) < 2 / 0.30^2 < _theobr_edf(0, 12, 4096; howe=true) < _theo1_edf(0, 12, 4096)
         # PM keeps the EDF of Thêo1.
         @test _theobr_edf(2, 64, 1024) == _theo1_edf(2, 64, 1024)
-        # SP1065's random-walk FM formula is negative at this τ; the EDF stays at 1.
-        @test _theo1_edf(-2, 900, 1024) == 1.0
+        # Random-walk FM EDF matches exact kernel moments beyond 0.4 T (where
+        # SP1065 Table 3/9 prints 11.4r² instead of 4(2.9r)² = 33.64r² and goes negative).
+        @test SigmaTau._theo1_edf_sp1065(-2, 0.75 * 900, 1024.0) > 1.0
+        let Nq = 64
+            e = [Float64.((1:Nq) .== i) for i in 1:Nq]
+            F = cumsum.(cumsum.(e)) # RWFM phase factor (two integrations of white noise)
+            for m in (36, 44, 54)
+                s = [_theo1_core(F[i], [m], 1.0)[1]^2 for i in 1:Nq]
+                G = Matrix{Float64}(undef, Nq, Nq)
+                for i in 1:Nq
+                    G[i, i] = s[i]
+                    for j in i+1:Nq
+                        v = (_theo1_core(F[i] .+ F[j], [m], 1.0)[1]^2 - s[i] - s[j]) / 2
+                        G[i, j] = v
+                        G[j, i] = v
+                    end
+                end
+                exact_edf = sum(s)^2 / sum(abs2, G)
+                @test _theo1_edf(-2, m, Nq) ≈ exact_edf rtol = 0.05
+            end
+        end
 
         # Each bias mode takes the EDF of its own ratio, and ThêoH that of ThêoBR.
         N = 256

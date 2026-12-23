@@ -274,7 +274,7 @@ function _theo1_edf_sp1065(alpha::Int, r::Float64, Nf::Float64) # SP1065 §5.2.1
     alpha ==  0 && return ((4.1 * Nf + 0.8) / r - (3.1 * Nf + 6.5) / Nf) * (r^1.5 / (r^1.5 + 5.2))
     alpha == -1 && return ((2.0 * Nf^2 - 1.3 * Nf * r - 3.5 * r) / (Nf * r)) * (r^3 / (r^3 + 2.3))
     alpha == -2 && return ((4.4 * Nf - 2.0) / (2.9 * r)) *
-                          (((4.4 * Nf - 1.0)^2 - 8.6 * r * (4.4 * Nf - 1.0) + 11.4 * r^2) / (4.4 * Nf - 3.0)^2)
+                          (((4.4 * Nf - 1.0)^2 - 8.6 * r * (4.4 * Nf - 1.0) + 33.64 * r^2) / (4.4 * Nf - 3.0)^2) # 4(2.9r)^2; SP1065 prints 11.4r^2
     return NaN
 end
 

@@ -42,7 +42,7 @@ coverage results appear in [Confidence intervals](../explanation/confidence.md),
 | `:mtotdev` | WPM to RWFM | ``(T/τ)/(b_0 + b_1 τ/T)`` from ``τ = 16τ_0`` (SP1065 Table 8 is not used); `:mdev` EDF below ``16τ_0`` | [Howe and Peppler (2001), Table 2](@cite howe-2001-total-estimators) |
 | `:htotdev` | WPM to RRFM | Same rational form from ``m = 2`` on FM; package PM model for WPM and FPM; `:hdev` EDF at ``m = 1`` | [Howe et al. (2005), Eq. (7) and Table I](@cite howe-2005-tothvar); [Total estimators on PM noise](../explanation/total_pm.md) |
 | `:mhtotdev` | WPM to RRFM | Package four-term polynomial in ``τ/T`` from ``m = 2``; `:mhdev` EDF at ``m = 1`` | [MHTOTDEV bias and EDF](../explanation/mhtotdev.md) |
-| `:theo1` | WPM to RWFM | Empirical formulas, clamped to at least 1 | [SP1065 §5.2.15, Table 3](@cite riley-2008-sp1065) |
+| `:theo1` | WPM to RWFM | Empirical formulas (RWFM quadratic term corrected from SP1065's `11.4` to `33.64`), clamped to at least 1 | [SP1065 §5.2.15, Table 3](@cite riley-2008-sp1065) |
 | `:theobr` | WPM to RWFM | `:theo1` EDF reduced on WFM, FFM, and RWFM for bias-ratio scatter; `:theo1` EDF on PM | [`theo1`](@ref); [Confidence intervals](../explanation/confidence.md) |
 | `:pdev` | WPM to RWFM | Non-integer-stride PDEV approximation; `:adev` EDF at ``m = 1`` | [Vernotte et al. (2021), Eqs. (16), (18), and (22) to (24)](@cite vernotte-2021-pvar-noninteger) |
 
