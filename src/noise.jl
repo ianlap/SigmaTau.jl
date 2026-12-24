@@ -361,7 +361,7 @@ function _b1_theory(N::Int, mu::Int) # SP1065 §5.7 Eq. (48)
     return (N * (1 - N^mu)) / (2 * (N - 1) * (1 - 2^mu))
 end
 
-function _b1_hadamard_theory(r::Float64, mu::Int) # exact E[var_ov(y_det)] / E[hvar_ov] for r = (N-1)/m >= 5
+function _b1_hadamard_theory(r::Float64, mu::Int) # fit to E[var_ov(y_det)] / E[hvar_ov] for r = (N-1)/m >= 5, within 5 %
     mu ==  1 && return 0.4220 * r - 1.5447 + 1.4323 / r
     mu ==  0 && return 0.9438 * log(r) - 0.8030 - 0.0493 / r
     mu == -1 && return 1.0 - 1.6943 / r - 1.6451 / r^2
