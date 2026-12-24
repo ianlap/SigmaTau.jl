@@ -418,7 +418,7 @@ def timescale(
     algorithm: str = "at1",
     tau_min: float | Sequence[float] | None = None,
     memory: float | None = None,
-    bias: str = "paper",
+    bias: str = "exact",
     wmax: float = 1.0,
     outlier: float | None = None,
     models: Sequence[ClockModel] | None = None,
