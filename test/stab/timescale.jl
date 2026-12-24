@@ -221,6 +221,15 @@ using Statistics
             @test kept == 0
             @test others == 0
         end
+        # A step found at the reading that ends a late clock's warm-up rewinds into the warm-up:
+        # the clock still gets no weight before its 18th reading.
+        for sd in 1:20
+            xl = cumsum(1e-12 .* randn(Xoshiro(8500 + sd), 260, 5); dims=1)
+            xl[1:179, 5] .= NaN
+            xl[197:end, 1] .+= 40e-12 .* (1:64)
+            rl = timescale(ClockComparisons(xl, 1.0); algorithm=:at2, tau_min=32.0, steps=:best)
+            @test iszero(rl.weights[197, 1]) && iszero(rl.weights[1:197, 5]) && rl.weights[198, 5] > 0
+        end
         # With only 2 active clocks, step attribution is unidentifiable: the detector
         # must not let reference noise or clock order break a tie.
         let N_tie = 400
@@ -259,6 +268,9 @@ using Statistics
         @test r.weights[40000, 2] == 0                      # a 1 ns jump is left out
         @test abs(timescale_phase(r).x[40000] - timescale_phase(clean).x[40000]) < 1e-11
         @test timescale(ClockComparisons(x, 1.0)).weights[40000, 2] > 0   # not by default
+        # After a gap common to all clocks the errors have grown with it, and so has the limit.
+        x[41000:41098, :] .= NaN
+        @test all(>(0), timescale(ClockComparisons(x, 1.0); outlier=4).weights[41099, :])
     end
 
     @testset "a clock back from a gap joins anew" begin
@@ -464,6 +476,19 @@ using Statistics
             end
             @test sqrt(mean(abs2, shift)) < 3e-12
         end
+        # Only a clock with a frequency (two readings) can carry the scale, and with too few readings for
+        # pair variances the weights come from the clocks' own prediction errors, not from a common value.
+        noisy_w = Float64[]
+        for sd in 1:20
+            xh = cumsum(1e-12 .* randn(Xoshiro(8400 + sd), 80, 5) .* [1.0 1.0 1.0 10.0 1.0]; dims=1)
+            xh[41:end, 1:2] .= NaN
+            xh[1:34, 3:4] .= NaN
+            xh[1:39, 5] .= NaN
+            rh = timescale(ClockComparisons(xh, 1.0); tau_min=1e9)
+            @test rh.weights[41, 5] == 0 && sum(rh.weights[41, 3:4]) ≈ 1
+            push!(noisy_w, rh.weights[41, 4])
+        end
+        @test median(noisy_w) < 0.1                         # 0.5 from a common value
         m5 = fill(ClockModel(; tau0=1.0, q1=1e-24), 5)
         for alg in (:ewfa, :at1, :at2)
             ratios = Float64[]
@@ -925,7 +950,10 @@ using Statistics
         # Online causal tau_min tracks the true RWFM crossover from reading 1 up to N/10 over 20 seeds.
         let ms_rw = [ClockModel(; tau0=1.0, q1=1e-24 * k, q2=3 * 1e-24 * k / 16.0^2) for k in (1, 4, 9, 16)],
             ms_r = [1, 16, 64, 400]
-            for (alg, lim) in ((:at1, 1.25), (:at2, 1.15))
+            cc_rw, _ = simulate_ensemble(ms_rw, 4096; reference=0, rng=Xoshiro(12))
+            @test adev(timescale_phase(timescale(cc_rw; algorithm=:at1)), [1, 16]; ci=false).dev ≈
+                  adev(timescale_phase(timescale(cc_rw; algorithm=:at1, tau_min=16.0)), [1, 16]; ci=false).dev rtol=0.06
+            for (alg, lim) in ((:at1, [1.06, 1.06, 1.20, 1.20]), (:at2, [1.06, 1.06, 1.10, 1.10]))
                 on_a = [Float64[] for _ in ms_r]
                 or_a = [Float64[] for _ in ms_r]
                 for sd in 1:20
@@ -938,7 +966,7 @@ using Statistics
                     end
                 end
                 ratios = [sqrt(mean(abs2, on_a[i]) / mean(abs2, or_a[i])) for i in eachindex(ms_r)]
-                @test all(<(lim), ratios)
+                @test all(ratios .< lim)
             end
         end
         # Significance-gated pairwise Gamma fit avoids false upturns on unequal pure WFM
