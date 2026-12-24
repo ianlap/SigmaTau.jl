@@ -612,7 +612,7 @@ samples, `tau_min` estimated online, threshold 5):
 Steps several times larger than the clock's white FM are caught almost
 immediately, whereas steps comparable to the white FM require tens to
 hundreds of samples and may go undetected. On the same ensemble without injected steps, a
-threshold of 4 produced 6 false alarms across 24 records (raising the scale's
+threshold of 4 produced 5 false alarms across 24 records (raising the scale's
 Allan deviation at ``τ_0`` by up to 2 %), whereas
 thresholds of 5 and 6 produced none; the paper uses 4.
 
