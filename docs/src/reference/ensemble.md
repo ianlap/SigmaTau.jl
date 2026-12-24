@@ -391,7 +391,11 @@ mean, and the frequency random walk across the window for both the clock and
 the scale, where ``σ_{αx}^2 = (\sum_i σ_{α,i}^{-2})^{-1}`` and
 ``σ_{βx}^2`` is defined analogously (Eqs. (21)–(22)). The largest standardized
 difference exceeding `step_threshold` marks a step at the start of its
-window, provided at least three clocks are active (with two clocks, both
+window. The step is attributed to the clock whose frequency change departs
+most, in units of its standard deviation, from the inverse-variance mean of
+the changes of the other clocks, with the variances at the start of the window
+because later ones contain the error of the step itself. Steps are looked for
+provided at least three clocks are active (with two clocks, both
 exhibit the same opposite frequency change and attribution is unidentifiable)
 and the window does not precede the clock's latest join,
 its post-step return, or the reading at which the starting variances were
@@ -407,11 +411,12 @@ step onward (suited to post-processing), whereas `:real` preserves previously
 issued scale values and alters only subsequent epochs (suited to real-time
 operation).
 
-This detector departs from the paper in four respects: it uses the variance
+This detector departs from the paper in five respects: it uses the variance
 expression above instead of Eq. (20); its windows end at the current sample
 with minimum length two intervals (whereas Eq. (19) ends one measurement
-earlier); its default threshold is 5 standard deviations rather than 4; and
-it explicitly defines the resets for ``P`` and ``ε_i^2``, which the paper
+earlier); it blames the clock that departs most from the others, not the one
+with the largest inequality; its default threshold is 5 standard deviations
+rather than 4; and it explicitly defines the resets for ``P`` and ``ε_i^2``, which the paper
 omits. [Frequency-step detection](@ref) reports detection rates and false
 alarms in simulation.
 

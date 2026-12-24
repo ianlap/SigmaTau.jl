@@ -484,6 +484,37 @@ function _at2_step(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix{
     return u0_best, i_best
 end
 
+# Clock to blame for a step found over the window from epoch n0: the one that departs most from the inverse-variance
+# mean of the others, with the variances at n0 because those after a step already carry its error.
+function _at2_blame(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix{Float64},
+                    eps2_hist::Matrix{Float64}, sbt_hist::Matrix{Float64}, use::Vector{Bool},
+                    from_u::Vector{Int}, u0::Int, n0::Int, n::Int, c_step::Int, tau::Float64, i_found::Int)
+    s = (n - n0) / c_step
+    k = length(use)
+    dev, prec = zeros(k), zeros(k)
+    n_known = 0
+    for i in 1:k
+        use[i] && from_u[i] <= u0 || continue
+        n_known += 1
+        dev[i] = (X[n, i] - X[n0, i]) / (s * tau) - y_hist[n0, i]
+        prec[i] = 1 / (Pf_hist[n0, i] + eps2_hist[n0, i] / (tau^2 * s) + sbt_hist[n0, i] * (s + 1) * (2s + 1) / (6s))
+    end
+    n_known < 3 && return i_found # two clocks depart from each other by the same amount
+    best, i_best = 0.0, i_found
+    for i in 1:k
+        prec[i] > 0 || continue
+        p_rest = d_rest = 0.0
+        for j in 1:k
+            j == i && continue
+            p_rest += prec[j]
+            d_rest += prec[j] * dev[j]
+        end
+        z = abs(dev[i] - d_rest / p_rest) / sqrt(1 / prec[i] + 1 / p_rest)
+        z > best && ((best, i_best) = (z, i))
+    end
+    return i_best
+end
+
 function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{Nothing,Vector{Float64}},
                        memory::Float64, bias::Symbol, wmax::Float64, outlier::Float64,
                        mode::Symbol, step_threshold::Float64, lmax::Union{Nothing,Int}, step_inflate::Float64)
@@ -974,6 +1005,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                                from_u, Lmax, read_rows, u_cnt, n, c_step, dt_nom, step_threshold)
             if i0 > 0 # detected step: rewind and rerun without clock i0
                 n0 = read_rows[u0]
+                i0 = _at2_blame(X, y_hist, Pf_hist, eps2_hist, sbt_hist, use, from_u, u0, n0, n, c_step, dt_nom, i0)
                 blocked[i0] = n0 + max(1, round(Int, tmin[i0] / tau0))
                 blocked_u[i0] = u0 + max(1, round(Int, tmin[i0] / dt_nom))
                 replay = n

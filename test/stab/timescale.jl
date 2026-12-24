@@ -202,6 +202,25 @@ using Statistics
             end
             @test excluded == 0
         end
+        # The clock that departs from the others is blamed, not the one whose variance its error inflates:
+        # a step of the best clock leaves the scale, also when it falls inside a common gap.
+        for (s_bl, rate, G) in (([1.0, 2.0, 3.0], 12e-12, 0), ([1.0, 1.0, 2.0, 3.0], 12e-12, 9),
+                                ([1.0, 1.0, 2.0, 3.0], 36e-12, 9))
+            w_bl = (1 ./ s_bl .^ 2) ./ sum(1 ./ s_bl .^ 2)
+            kept, others = 0, 0
+            for sd in 1:40
+                xb = cumsum(1e-12 .* randn(Xoshiro(8000 + sd), 400, length(s_bl)) .* s_bl'; dims=1)
+                opt = xb * w_bl
+                xb[201:end, 1] .+= rate .* (1:200)
+                xb[201:200+G, :] .= NaN
+                rb = timescale(ClockComparisons(xb, 1.0); algorithm=:at2, tau_min=32.0, steps=:best)
+                dev = -timescale_phase(rb).x .- opt
+                kept += abs(dev[400] - dev[260]) / 140 > 0.2 * rate
+                others += any(iszero, rb.weights[201+G:end, 2:end])
+            end
+            @test kept == 0
+            @test others == 0
+        end
         # With only 2 active clocks, step attribution is unidentifiable: the detector
         # must not let reference noise or clock order break a tie.
         let N_tie = 400
