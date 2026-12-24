@@ -243,6 +243,20 @@ using Statistics
         @test early == 20
         @test joined == 20
         @test false_e <= 1
+        # A common gap longer than the exclusion does not use it up: a large step inside it leaves the scale.
+        for (n_st, G, tm) in ((200, 20, nothing), (200, 60, 32.0), (120, 9, nothing))
+            kept = 0
+            for sd in 1:20
+                xg = cumsum(1e-12 .* randn(Xoshiro(9950 + sd), n_st + G + 80, 4) .* [1.0 1.0 2.0 3.0]; dims=1)
+                opt = xg * ([1, 1, 1 / 4, 1 / 9] ./ (85 / 36))
+                xg[n_st+1:end, 1] .+= 36e-12 .* (1:G+80)
+                xg[n_st+1:n_st+G, :] .= NaN
+                rg = timescale(ClockComparisons(xg, 1.0); algorithm=:at2, tau_min=tm, steps=:best)
+                dev = -timescale_phase(rg).x .- opt
+                kept += abs(dev[n_st+G+60] - dev[n_st+G+20]) / 40 > 0.2 * 36e-12
+            end
+            @test kept == 0
+        end
         # A step found shortly before or at the reading that ends a late clock's warm-up rewinds into the
         # warm-up: the clock still gets no weight before its 18th reading.
         for n_st in (195, 197), sd in 1:10

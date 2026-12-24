@@ -1063,7 +1063,8 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             if i0 > 0 # detected step: rewind and rerun without clock i0
                 n0 = read_rows[u0]
                 i0 = _at2_blame(X, y_hist, Pf_hist, eps2_hist, sbt_hist, use, from_u, u0, n0, n, c_step, dt_nom, i0)
-                blocked[i0] = n0 + max(1, round(Int, tmin[i0] / tau0))
+                unread = max(0, n - n0 - (u_cnt - u0) * round(Int, dt_read / tau0)) # a gap does not count
+                blocked[i0] = n0 + max(1, round(Int, tmin[i0] / tau0)) + unread
                 blocked_u[i0] = u0 + max(1, round(Int, tmin[i0] / dt_read))
                 replay = n
                 pending = is_real

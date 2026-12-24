@@ -286,7 +286,7 @@ Clocks sampled together every tenth step therefore produce the scale of
 those epochs alone, using constants evaluated at that spacing; a clock
 sampled less often than the others re-joins at each of its readings and never
 accumulates weight. In `:ewfa`, `:at1` and `:at2`, a joining clock with at
-least two readings carries the scale when no other clock is read. For 18
+least two consecutive readings carries the scale when no other clock is read. For 18
 readings this is provisional: an earlier clock that is read again takes the
 scale back.
 
@@ -337,7 +337,11 @@ the past readings alone using an N-cornered hat over pairwise clock differences
 ([Gray and Allan (1974)](@cite gray-1974-three-cornered-hat);
 [SP1065 §10.14](@cite riley-2008-sp1065)), so the external reference cancels
 while isolating individual noise; weighting each pair by the inverse variance
-of its sum is this package's own addition.
+of its sum is this package's own addition. The hat needs eight second
+differences, each over two equal successive intervals. Readings on Monday,
+Wednesday and Friday give one a week; readings on Monday and Thursday, or in
+close pairs, never give one, and then the weights stay equal and no step is
+looked for.
 
 The frequency estimate updates as an exponential average of frequency steps
 (warming up as the cumulative mean frequency until ``m_i`` steps accumulate):
@@ -416,7 +420,8 @@ seeded.
 When a step is detected, the scale reruns from the step epoch with that
 clock's weight set to zero and its ``P`` raised to ``σ_α^2``, suppressing
 further step tests until the rerun catches up to the current sample. The
-clock remains unweighted for ``τ_{\min,i}`` while continuing to update its
+clock remains unweighted for ``τ_{\min,i}``, not counting a gap in the readings
+before the detection, while continuing to update its
 frequency and ``ε_i^2`` against the scale, and ``ε_i^2`` is multiplied by
 `step_inflate` upon its return. `:best` overwrites the scale history from the
 step onward (suited to post-processing), whereas `:real` preserves previously
@@ -667,8 +672,8 @@ this package's own):
 - In `:ewfa`, `:at1`, and `:at2`, it is monitored at zero weight over its first
   18 readings to estimate its relative frequency and (for `:at1`/`:at2`)
   pairwise-difference variance against the active clocks; if all earlier clocks
-  stop before that warm-up ends, late clocks with at least two prior readings
-  are promoted immediately to carry the scale.
+  stop before that warm-up ends, late clocks with at least two consecutive prior
+  readings are promoted immediately to carry the scale.
 - In `:greenhall` and `:jones_tryon`, it attaches causally to the
   ``a``-weighted average of active clocks co-measured with it, anchoring phase
   on its first reading and relative frequency on its second reading.
