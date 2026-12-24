@@ -142,13 +142,17 @@ of one noise type (1024 points, 2000 records per noise type).
 
 **It is one number.** On PM noise, the bias varies with ``m`` throughout
 ([Howe (2006), Table 3](@cite howe-2006-theoh)): the definition gives an
-expected white PM value of ``H_{m/2}`` times the Allan variance at the
+expected white PM value of ``H_{m/2} + 1/m`` times the Allan variance at the
 same ``τ`` (where ``H_n`` is the ``n``th harmonic number), ranging from
-2.45 at ``m = 12`` to 5.9 at ``m = 400``. Because one ratio cannot follow
-this variation, on these 1024-point records the corrected variance is 0.48
-of the Allan variance at ``9τ_0`` on white PM and 0.55 on flicker PM,
-accurate near a fifth of the record, and 1.2 times the Allan variance at
-``T/2`` on both. Do not use Thêo1 where PM noise dominates.
+2.53 at ``m = 12`` to 6.41 at ``m = 680``, and on flicker PM the bias
+likewise grows with ``\ln m`` and depends on the measurement bandwidth.
+Because one ratio cannot follow this variation, on these 1024-point records
+the corrected variance is 0.48 of the Allan variance at ``9τ_0`` on white PM
+and 0.55 on flicker PM, accurate near a fifth of the record, and 1.2 times
+the Allan variance at ``T/2`` on both. Accordingly, ThêoBR and the ThêoBR
+segment of [`theoh`](@ref) return `NaN` for EDF and confidence intervals
+where the noise is white or flicker PM; do not use Thêo1 where PM noise
+dominates.
 
 **It is an estimate.** The last terms of the mean are ratios near half the
 record, where the Allan variance rests on a few differences, yet each term

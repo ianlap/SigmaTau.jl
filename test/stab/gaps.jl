@@ -130,4 +130,133 @@ end
         @test r.neff == [4, 0, 0]
         @test isnan(r.dev[2]) && isnan(r.dev[3])
     end
+
+    @testset "unbridged noise identification on gapped phase and frequency records" begin
+        # 10% random gaps in WPM FrequencyData: linear bridging adds random phase steps
+        # and collapses WPM identification to ~0% (:WFM); unbridged frequency lag-1 ACF
+        # identifies WPM accurately across m = 1, 4, 8.
+        wpm_freq_hits = 0
+        fpm_freq_hits = 0
+        for s in 1:30
+            rng_s = Xoshiro(7100 + s)
+            yw = diff(noise_gen(PhaseData, 1024, 1.0; h=Dict(:WPM => 1.0), rng=rng_s).x)
+            for i in eachindex(yw)
+                rand(rng_s) < 0.10 && (yw[i] = NaN)
+            end
+            wpm_freq_hits += count(==(:WPM), identify_noise(FrequencyData(yw, 1.0), [1, 4, 8]))
+            rng_f = Xoshiro(7200 + s)
+            yf = diff(noise_gen(PhaseData, 1024, 1.0; h=Dict(:FPM => 1.0), rng=rng_f).x)
+            for i in eachindex(yf)
+                rand(rng_f) < 0.10 && (yf[i] = NaN)
+            end
+            fpm_freq_hits += count(==(:FPM), identify_noise(FrequencyData(yf, 1.0), [1, 4]))
+        end
+        @test wpm_freq_hits >= 80   # out of 90 (before fix: ~0/90)
+        @test fpm_freq_hits >= 55   # out of 60 (before fix: ~33/60)
+
+        # Three 10% block gaps in WPM PhaseData: bridging straight segments collapses
+        # WPM identification at m = 64, 128 to <15%; unbridged ID stays >90%.
+        wpm_blk_hits = 0
+        for s in 1:30
+            xw = copy(noise_gen(PhaseData, 1024, 1.0; h=Dict(:WPM => 1.0), rng=Xoshiro(7300 + s)).x)
+            xw[201:302] .= NaN; xw[461:562] .= NaN; xw[721:822] .= NaN
+            wpm_blk_hits += count(==(:WPM), adev(PhaseData(xw, 1.0), [64, 128]).noise_type)
+        end
+        @test wpm_blk_hits >= 54    # out of 60 (before fix: ~5/60)
+
+        # sample_statistics on gapped WPM FrequencyData identifies :WPM, not :WFM.
+        rng_ss = Xoshiro(7401)
+        y_ss = diff(noise_gen(PhaseData, 1024, 1.0; h=Dict(:WPM => 1.0), rng=rng_ss).x)
+        for i in eachindex(y_ss)
+            rand(rng_ss) < 0.10 && (y_ss[i] = NaN)
+        end
+        @test sample_statistics(FrequencyData(y_ss, 1.0)).noise === :WPM
+
+        # stability() suite agrees with individual gapped estimators on noise_type.
+        s_g = stability(pg; devs=(:adev, :mdev, :hdev, :mhdev), m=ms)
+        @test s_g[:adev].noise_type == adev(pg, ms).noise_type
+        @test s_g[:hdev].noise_type == hdev(pg, ms).noise_type
+
+        # Edge cases: all-NaN, scale invariance, and Hadamard FWFM/RRFM with gaps + drift.
+        @test identify_noise(fill(NaN, 32), [1, 4]) == [:WFM, :WFM]
+        @test identify_noise(xg .* 1e6, ms) == identify_noise(xg, ms)
+        x_rr = copy(noise_gen(PhaseData, 2048, 1.0; h=Dict(:RRFM => 1.0), rng=Xoshiro(7501)).x)
+        x_rr .+= 1e-3 .* (1:2048) .^ 2
+        x_rr[500:700] .= NaN
+        @test hdev(PhaseData(x_rr, 1.0), [1, 4, 16]).noise_type == [:RRFM, :RRFM, :RRFM]
+    end
+
+    @testset "exact gap-mask EDF for multi-block and random gaps" begin
+        # Exact quadratic-form EDF tr(QΣ)² / tr((QΣ)²) for Greenhall-Riley covariance Σ.
+        function exact_gr_edf(est, dat, alpha, m)
+            g = SigmaTau._gap_record(dat)
+            Nloc = length(g.x)
+            d = (est === :adev || est === :mdev) ? 2 : 3
+            # Greenhall-Riley discrete-time covariance at lag k: proportional to _compute_sx(k, 1, alpha)
+            S = [SigmaTau._compute_sx(Float64(abs(i - j)), 1.0, alpha) for i in 1:Nloc, j in 1:Nloc]
+            # Verify sign on one difference stencil (sign cancels in tr(A)^2 / tr(A^2), kept positive for clarity)
+            Q = zeros(Nloc, Nloc)
+            span = est === :adev ? 2m : est === :hdev ? 3m : est === :mdev ? 3m - 1 : 4m - 1
+            for i in 1:(Nloc - span)
+                ok = if g.edges
+                    g.bad[i + span] == g.bad[i]
+                elseif est === :mdev || est === :mhdev
+                    g.bad[i + span + 1] == g.bad[i]
+                elseif est === :adev
+                    g.bad[i + 1] == g.bad[i] && g.bad[i + m + 1] == g.bad[i + m] && g.bad[i + 2m + 1] == g.bad[i + 2m]
+                else
+                    g.bad[i + 1] == g.bad[i] && g.bad[i + m + 1] == g.bad[i + m] &&
+                    g.bad[i + 2m + 1] == g.bad[i + 2m] && g.bad[i + 3m + 1] == g.bad[i + 3m]
+                end
+                ok || continue
+                v = zeros(Nloc)
+                if est === :adev
+                    v[i] = 1; v[i + m] = -2; v[i + 2m] = 1
+                elseif est === :hdev
+                    v[i] = -1; v[i + m] = 3; v[i + 2m] = -3; v[i + 3m] = 1
+                elseif est === :mdev
+                    for j in 0:m-1; v[i + j] += 1; v[i + j + m] -= 2; v[i + j + 2m] += 1; end
+                else
+                    for j in 0:m-1; v[i + j] -= 1; v[i + j + m] += 3; v[i + j + 2m] -= 3; v[i + j + 3m] += 1; end
+                end
+                Q .+= v * v'
+            end
+            A = Q * S
+            trA = sum(A[i, i] for i in 1:Nloc)
+            return trA^2 / sum(A .* A')
+        end
+
+        # Three-block outage (N = 128): _gap_equivalent_n erred by -50% to +61%.
+        x128 = randn(Xoshiro(8101), 128)
+        x128[25:38] .= NaN; x128[58:71] .= NaN; x128[91:104] .= NaN
+        p128 = PhaseData(x128, 1.0)
+        y128 = randn(Xoshiro(8102), 127)
+        y128[25:38] .= NaN; y128[58:71] .= NaN; y128[91:104] .= NaN
+        f128 = FrequencyData(y128, 1.0)
+
+        for (est, fn, alphas, ms_chk) in (
+                (:adev,  adev,  ((:WPM, 2), (:FPM, 1), (:WFM, 0), (:FFM, -1), (:RWFM, -2)), (8, 16)),
+                (:mdev,  mdev,  ((:WPM, 2), (:FPM, 1), (:WFM, 0), (:FFM, -1), (:RWFM, -2)), (4, 8)),
+                (:hdev,  hdev,  ((:WPM, 2), (:FPM, 1), (:WFM, 0), (:RWFM, -2), (:FWFM, -3), (:RRFM, -4)), (8, 16)),
+                (:mhdev, mhdev, ((:WPM, 2), (:WFM, 0), (:RWFM, -2), (:FWFM, -3), (:RRFM, -4)), (4,)))
+            for dat in (p128, f128), (nz, a) in alphas, m in ms_chk
+                r = fn(dat, [m]; noise=nz)
+                isfinite(r.dev[1]) || continue
+                ref = exact_gr_edf(est, dat, a, m)
+                @test isapprox(r.edf[1], ref; rtol=0.015)
+            end
+        end
+
+        # Specific N = 1024 blocks3 regressions from the interval audit:
+        # mdev WFM m = 64 (~2.0 vs old 1.1) and adev WPM m = 64, 128 (~191, ~90 vs old 129, 121).
+        x1024 = noise_gen(PhaseData, 1024, 1.0; h=Dict(:WFM => 1.0), rng=Xoshiro(8201)).x
+        x1024[201:302] .= NaN; x1024[461:562] .= NaN; x1024[721:822] .= NaN
+        p1024 = PhaseData(x1024, 1.0)
+        @test isapprox(mdev(p1024, [64]; noise=:WFM).edf[1], 2.02; rtol=0.05)
+        @test isapprox(adev(p1024, [64]; noise=:WPM).edf[1], 191.2; rtol=0.02)
+        @test isapprox(adev(p1024, [128]; noise=:WPM).edf[1], 90.4; rtol=0.02)
+        # Asymptotic branch of _sx_fpm_unmod matches the exact integer difference at k = 65
+        exact65 = 2.0 * SigmaTau._g1_int(65) - SigmaTau._g1_int(64) - SigmaTau._g1_int(66) + 2.0 * log(64.0)
+        @test isapprox(SigmaTau._sx_fpm_unmod(65, 64), exact65; atol=1e-11)
+    end
 end
