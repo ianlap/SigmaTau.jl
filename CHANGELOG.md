@@ -9,6 +9,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 - `timescale` with `:ewfa`, `:at1`, or `:at2` now promotes late-joining clocks with at least two prior readings to carry the scale when all earlier clocks stop before the late-clock warm-up finishes, preventing weights from staying zero for the rest of the record.
 - `timescale` with `:at1` or `:at2` (`bias=:exact`) now computes `1 - w_i` as the sum of the other clocks' weights without the `0.999` cap, eliminating the absorbing takeover corner when a dominant clock exceeds weight `0.999` and later degrades.
+- `timescale` N-cornered hat initial variance solves (`_solve_nch!`, `_time_variances!`) now cap each clock's variance at `min_j S_ij`, preventing a noisy third clock from pushing one of two quiet clocks far above their shared pairwise variance.
 
 - `identify_noise` detrends the whole record once in the `B1`/`R(n)` fallback so quadratic drift no longer inflates `B1` toward `:RWFM`.
 - `timescale(...; algorithm=:greenhall)` computes its free-running mean weights over active clocks only, keeping weights nonnegative and matched to the active subset during dropouts.

@@ -36,7 +36,8 @@ function _time_variances!(S::Matrix{Float64}, A::Matrix{Float64},
     elseif length(use) > 2
         v[use] = (A[use, use] + 1e-12 * Diagonal(A[use, use])) \ b[use] # ridge handles singular pairs
         for i in use
-            v[i] > 0 || (v[i] = minimum(view(S, i, :)) / 2)
+            smin = minimum(view(S, i, :))
+            v[i] = v[i] > 0 ? min(v[i], smin) : smin / 2 # S_ij = q_i + q_j => 0 < q_i <= min_j S_ij
         end
     end
     return v
@@ -71,7 +72,8 @@ function _solve_nch!(v::Vector{Float64}, S::Matrix{Float64}, A::Matrix{Float64},
     elseif length(use) > 2
         v[use] = (A[use, use] + 1e-12 * Diagonal(A[use, use])) \ b[use]
         for i in use
-            v[i] > 0 || (v[i] = minimum(view(S, i, :)) / 2)
+            smin = minimum(view(S, i, :))
+            v[i] = v[i] > 0 ? min(v[i], smin) : smin / 2 # S_ij = q_i + q_j => 0 < q_i <= min_j S_ij
         end
     end
     return v

@@ -308,6 +308,35 @@ using Statistics
         r2_e = timescale(ClockComparisons(cc_2.x .+ c_ext, 1.0); algorithm=:at1)
         @test r2_0.weights[2, :] == [0.5, 0.5]
         @test r2_e.x ≈ r2_0.x rtol=1e-10
+        # Starting NCH variances satisfy 0 < v_i <= min_j S_ij (since S_ij = q_i + q_j),
+        # keeping two good clocks balanced even alongside a 100x noisier clock.
+        let tau0_s = 86400.0, s_3 = [1.0, 1.0, 100.0] .* 1e-12
+            S_m, A_m, b_m = Matrix{Float64}(undef, 3, 3), Matrix{Float64}(undef, 3, 3), Vector{Float64}(undef, 3)
+            wo_3 = (1 ./ s_3 .^ 2) ./ sum(1 ./ s_3 .^ 2)
+            bounded = 0
+            late_ratios = Float64[]
+            for sd in 1:30
+                rng = Xoshiro(6100 + sd)
+                x3 = zeros(1000, 3)
+                for j in 1:3
+                    a = s_3[j] * sqrt(tau0_s)
+                    p = 0.0
+                    for n in 2:1000
+                        p += a * randn(rng)
+                        x3[n, j] = p
+                    end
+                end
+                v3 = SigmaTau._time_variances!(S_m, A_m, b_m, x3[1:32, :] .- x3[1:32, 1], 1)
+                bounded += all(i -> 0 < v3[i] <= minimum(view(S_m, i, :)) * (1 + 1e-12), 1:3)
+                r3 = timescale(ClockComparisons(x3 .- x3[:, 1], tau0_s); tau_min=1e9)
+                z3 = x3[:, 1] .- timescale_phase(r3).x
+                o3 = x3 * wo_3
+                push!(late_ratios, adev(PhaseData(z3[250:end], tau0_s), [1]; ci=false).dev[1] /
+                                   adev(PhaseData(o3[250:end], tau0_s), [1]; ci=false).dev[1])
+            end
+            @test bounded == 30
+            @test median(late_ratios) < 1.12
+        end
     end
 
     @testset "offsets, gaps near the start and short records (AT1)" begin
