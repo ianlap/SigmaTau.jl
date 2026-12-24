@@ -7,7 +7,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- `identify_noise` detrends the whole record once in the `B1`/`R(n)` fallback so quadratic drift no longer inflates `B1` toward `:RWFM`.
+- `identify_noise` uses a drift-invariant overlapping Hadamard-normalized `B1` ratio with exact detrended expectations when `remove_drift=true`, restoring random-walk FM identification while keeping quadratic drift from mislabeling white FM as `:RWFM`.
 - `timescale(...; algorithm=:greenhall)` computes its free-running mean weights over active clocks only, keeping weights nonnegative and matched to the active subset during dropouts.
 - `identify_noise` bridges gaps via the same linear gap record used by `adev`/`mdev` instead of silently returning `:WFM` on records containing `NaN`.
 - `timescale` rejects `tau_min` below `tau0` with an `ArgumentError`, and clamps the AT1 frequency filter constant at zero after long gaps instead of overshooting the span estimate.

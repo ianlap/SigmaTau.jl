@@ -177,12 +177,18 @@ previous section. Passing `identify_noise(...; b1=false)` disables the
 ``B_1`` ratio altogether, returning the FM type found at ``⌊N/30⌋``
 whenever fewer than 30 points remain.
 
-While the lag-1 test removes a quadratic from each decimated series, the
-standard variance in the ``B_1`` ratio uses the record as given. A linear
-frequency drift that dominates the Allan deviation at the longest averaging
-times is therefore labeled random-walk FM by the Allan family. Because the
-deviation itself also rises with drift, remove the drift first with
-[`detrend`](@ref) if those points matter.
+With `remove_drift=true` (the default) and `b1_length=:averaged`, the
+``B_1`` fallback removes the least-squares quadratic from the phase record
+and compares the sample variance of all overlapping ``m``-averaged frequency
+values against the overlapping Hadamard variance ``\mathrm{HVAR}(τ)``, using
+the exact quadratic-form expectations of that drift-invariant ratio rather
+than the undetrended SP1065 limits. This recovers random-walk FM
+identification (which quadratic detrending lowers by 2.5× against the
+undetrended Allan-variance ``B_1`` limits) while keeping the label invariant
+to linear frequency drift. Passing `remove_drift=false` evaluates the
+undetrended SP1065 ``B_1`` ratio directly. Note that deterministic drift
+still enters the Allan deviation itself; remove it with [`detrend`](@ref)
+when estimating noise stability.
 
 ## The Hadamard family
 

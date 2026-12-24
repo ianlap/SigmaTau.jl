@@ -163,6 +163,20 @@ import SigmaTau as S
         t_drift = collect(0.0:199.0)
         wfm_drift = 1e-12 .* cumsum(randn(drift_rng, 200)) .+ 0.5e-10 .* t_drift .^ 2
         @test :RWFM ∉ identify_noise(wfm_drift, [8, 16, 32]; remove_drift=true)
+        # Default remove_drift=true must still identify pure RWFM in the B1 regime
+        # while staying invariant to linear frequency drift (quadratic phase).
+        rw_hits = 0
+        rw_rng = Xoshiro(20261223)
+        for _ in 1:80
+            xrw = noise_gen(PhaseData, 1024, 1.0; h=Dict(-2 => 1.0), rng=rw_rng).x
+            rw_hits += count(==(:RWFM), identify_noise(xrw, ms))
+        end
+        @test rw_hits / (80 * length(ms)) > 0.50
+        # Exact drift invariance of the detrended B1 fallback.
+        t_inv = collect(0.0:1023.0)
+        x_wfm = noise_gen(PhaseData, 1024, 1.0; h=Dict(0 => 1.0), rng=Xoshiro(77)).x
+        @test identify_noise(x_wfm .+ 1e-3 .* t_inv .^ 2, ms; remove_drift=true) ==
+              identify_noise(x_wfm, ms; remove_drift=true)
     end
 
     @testset "PM below 30 averaged points" begin
