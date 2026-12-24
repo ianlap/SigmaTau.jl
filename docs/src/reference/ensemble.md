@@ -432,12 +432,28 @@ then starts at the step itself.
 Attribution has limits where in effect only two clocks are left. A third clock
 that joins only after the step cannot tell which of the others stepped, and if a
 clock is away so long that the others have taken up the step in their ``y_i``,
-the returning clock may be blamed instead. With three clocks, a second step in the
-same direction soon after a large one may be attributed to the healthy clock if
-``τ_{\min}`` is shorter than 10 readings, if any clock missed one of the 10 readings
-before it, if it falls early into a long exclusion, or if the first step was above
-about 100 times the noise of a reading. With three clocks, single readings missed by any
+the returning clock may be blamed instead. With three clocks, single readings missed by any
 of them also shorten the windows, so small steps are found later or not at all.
+
+A later step of another clock may also be blamed on a healthy one. With three clocks
+and a second step in the same direction soon after a large one, this happens
+
+- if any ``τ_{\min}`` is shorter than 10 readings, or a clock missed one of the 10
+  readings before the second step (the changes are then counted from ``y_i``);
+- in part of the cases if the first step was above about 100 times the noise of a reading.
+
+If the second step follows within about 10 readings of the first, the healthy clock
+may be blamed whatever the direction.
+
+The stretch before the window replaces ``y_i`` for the rest of the record once a step
+has been found, also after the lag is gone. Where it is much shorter than a clock's
+``τ_{\min}`` it is the noisier of the two, and a wrong clock is blamed more often than
+with ``y_i``:
+
+- for small steps, near the noise of a single reading, if one clock has a
+  ``τ_{\min}`` of 10 to 12 readings and the others one of hundreds;
+- for clocks of unequal noise with a ``τ_{\min}`` of 100 readings or more, if a clock
+  missed a reading, or a long common gap ended, 10 to 50 readings before the step.
 
 When a step is detected, the scale reruns from the step epoch with that
 clock's weight set to zero and its ``P`` raised to ``σ_α^2``, suppressing
