@@ -1159,6 +1159,146 @@ using Statistics
         end
     end
 
+    @testset "starting values from init_sigma" begin
+        @test_throws "init_sigma is for :at1 and :at2" timescale(cc; algorithm=:ewfa, init_sigma=ones(4))
+        @test_throws "init_sigma values for" timescale(cc; init_sigma=[1e-12, 2e-12])
+        @test_throws "positive or NaN" timescale(cc; init_sigma=[1e-12, -1e-12, 1e-12, 1e-12])
+
+        r_def = timescale(cc; algorithm=:at1)
+        r_exp = timescale(cc; algorithm=:at1, init_sigma=nothing)
+        @test isequal(r_def.x, r_exp.x) && isequal(r_def.weights, r_exp.weights)
+
+        tau0_m = 86400.0
+        q1_m = vcat([1.0, 1.0], fill(10_000.0, 6)) .* 1e-26 # 100:1 in sigma
+        s_m = sqrt.(q1_m ./ tau0_m)
+        rng_m = Xoshiro(9_400_002)
+        xm = hcat([cumsum(sqrt(q1_m[i] * tau0_m) .* randn(rng_m, 60)) for i in 1:8]...)
+        ccm = ClockComparisons(xm, tau0_m)
+        rm_def = timescale(ccm; algorithm=:at1)
+        rm_ini = timescale(ccm; algorithm=:at1, init_sigma=s_m)
+        @test rm_ini.weights[2, 1] > 0.45
+        @test rm_def.weights[2, 1] ≈ 1 / 8
+        # Missing one clock's init_sigma (NaN) starts at the median known variance until NCH seeds it
+        s_miss = copy(s_m); s_miss[8] = NaN
+        rm_miss = timescale(ccm; algorithm=:at1, init_sigma=s_miss)
+        @test rm_miss.weights[2, 8] < 0.001
+        @test rm_miss.weights[2, 1] > 0.45
+        @test isfinite(rm_miss.weights[end, 8]) && rm_miss.weights[end, 8] > 0.0
+        # Dropouts, late clock, AT2 steps=:best/:real, prefix causality, power-of-two scaling
+        xd = copy(xm); xd[15, 2] = NaN; xd[30, 5] = NaN; xd[1:10, 7] .= NaN
+        ccd = ClockComparisons(xd, tau0_m)
+        rd_full = timescale(ccd; algorithm=:at2, init_sigma=s_m, steps=:real)
+        rd_pre = timescale(ClockComparisons(xd[1:25, :], tau0_m); algorithm=:at2, init_sigma=s_m, steps=:real)
+        @test isequal(rd_pre.x, rd_full.x[1:25, :]) && isequal(rd_pre.weights, rd_full.weights[1:25, :])
+        @test all(isfinite, rd_full.weights[2:end, 1])
+        rd_best = timescale(ccd; algorithm=:at2, init_sigma=s_m, steps=:best)
+        @test all(isfinite, rd_best.weights[2:end, 1])
+        sc = ldexp(1.0, 10)
+        ra = timescale(ccm; algorithm=:at1, init_sigma=s_m)
+        rb = timescale(ClockComparisons(xm .* sc, tau0_m); algorithm=:at1, init_sigma=s_m .* sc)
+        @test isequal(rb.x, ra.x .* sc) && isequal(rb.weights, ra.weights)
+    end
+
+    @testset "frequency initialized on first return after a gap (A1)" begin
+        tau0_a = 86400.0
+        q1_a = vcat([1.0, 1.0], fill(10_000.0, 6)) .* 1e-26
+        s_a = sqrt.(q1_a ./ tau0_a)
+        opt_w = (1.0 ./ q1_a) ./ sum(1.0 ./ q1_a)
+        rng_a = Xoshiro(9_500_001)
+        xa = hcat([cumsum(sqrt(q1_a[i] * tau0_a) .* randn(rng_a, 60)) for i in 1:8]...)
+        xa .+= (0:59) .* tau0_a .* [1e-12, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]'
+        opt_d = adev(PhaseData(xa * opt_w, tau0_a), [1]; ci=false).dev[1]
+
+        # Absent at reading 2 (and absent for readings 2..5)
+        for gap_rows in (2:2, 2:5)
+            xg = copy(xa)
+            xg[gap_rows, 1] .= NaN
+            ccg = ClockComparisons(xg, tau0_a)
+            ret = last(gap_rows) + 1
+            for alg in (:ewfa, :at1, :at2)
+                rd = timescale(ccg; algorithm=alg)
+                @test rd.y[ret, 1] ≈ 1e-12 atol=2e-14
+                if alg !== :ewfa
+                    ri = timescale(ccg; algorithm=alg, init_sigma=s_a)
+                    @test ri.y[ret, 1] ≈ 1e-12 atol=2e-14
+                    @test adev(timescale_phase(ri), [1]; ci=false).dev[1] / opt_d < 1.5
+                end
+            end
+            # Default call (no init_sigma) must also avoid the jump on entry
+            p_def = timescale_phase(timescale(ccg; algorithm=:at1)).x
+            @test abs(p_def[ret + 1] - p_def[ret]) < 5e-9
+            # steps=:real with replay preserves initialized frequency
+            rr = timescale(ccg; algorithm=:at2, init_sigma=s_a, steps=:real)
+            @test rr.y[ret, 1] ≈ 1e-12 atol=2e-14
+            @test adev(timescale_phase(rr), [1]; ci=false).dev[1] / opt_d < 1.5
+        end
+        # Late clock with a gap between its 1st and 2nd reading initializes y at its 2nd reading
+        xl = copy(xa)
+        xl[1:4, 8] .= NaN
+        xl[6, 8] = NaN
+        xl[:, 8] .+= (0:59) .* tau0_a .* 1e-12
+        rl = timescale(ClockComparisons(xl, tau0_a); algorithm=:at1)
+        @test rl.y[7, 8] ≈ 1e-12 atol=5e-13
+    end
+
+    @testset "init_sigma scales by reading interval, not shortest gap (A2)" begin
+        D = 86400.0
+        q = fill(1e-26, 8)
+        s1 = sqrt.(q ./ D)
+        # Hourly grid with daily readings, one extra reading 1 h after day 10, late clock 8 joining day 6
+        rng = Xoshiro(84_001)
+        x0 = hcat([cumsum(sqrt(q[i] * 3600.0) .* randn(rng, 24 * 60)) for i in 1:8]...)
+        x = fill(NaN, size(x0))
+        x[1:24:end, :] .= x0[1:24:end, :]
+        x[1:24*5, 8] .= NaN
+        x[24*10+2, :] .= x0[24*10+2, :]
+        r = timescale(ClockComparisons(x, 3600.0); algorithm=:at1, init_sigma=s1)
+        w8 = r.weights[findfirst(>(0), r.weights[:, 8]), 8]
+        @test 0.08 < w8 < 0.18
+        # Long first interval (L = 7 d) then daily: clock 8 without init_sigma starts near 1/8, not ~0.4
+        rng2 = Xoshiro(85_001)
+        x2 = hcat([cumsum(sqrt(q[i] * D) .* randn(rng2, 90)) for i in 1:8]...)
+        x2[2:7, :] .= NaN
+        si = copy(s1); si[8] = NaN
+        r2 = timescale(ClockComparisons(x2, D); algorithm=:at1, init_sigma=si)
+        w8_l = r2.weights[findfirst(n -> r2.weights[n, 8] > 0 && n > 1, 1:90), 8]
+        @test w8_l < 0.28
+        # L = 7 d with 3x starting values still detects a 20-sigma step on clock 2
+        rng3 = Xoshiro(86_001)
+        x3 = hcat([cumsum(sqrt(q[i] * D) .* randn(rng3, 120)) for i in 1:8]...)
+        x3[2:7, :] .= NaN
+        x3[31:end, 2] .+= 20 * s1[1] * D .* (1:90)
+        r3 = timescale(ClockComparisons(x3, D); algorithm=:at2, steps=:best, tau_min=10D, init_sigma=s1 .* 3.0)
+        @test any(r3.weights[31:end, 2] .== 0.0)
+    end
+
+    @testset "partial init_sigma and late arrival with init_sigma (A3)" begin
+        tau0_m = 86400.0
+        q1_m = vcat([1.0, 1.0], fill(10_000.0, 6)) .* 1e-26
+        s_m = sqrt.(q1_m ./ tau0_m)
+        opt_w = (1.0 ./ q1_m) ./ sum(1.0 ./ q1_m)
+        rng_m = Xoshiro(82_001)
+        xm = hcat([cumsum(sqrt(q1_m[i] * tau0_m) .* randn(rng_m, 60)) for i in 1:8]...)
+        ccm = ClockComparisons(xm, tau0_m)
+        opt_d = adev(PhaseData(xm * opt_w, tau0_m), [1]; ci=false).dev[1]
+        base_d = adev(timescale_phase(timescale(ccm; algorithm=:at1)), [1]; ci=false).dev[1]
+        # Values for two caesiums only keep equal weights until reading 12 (never worse than none)
+        s_cs2 = fill(NaN, 8); s_cs2[3:4] .= s_m[3:4]
+        r_cs2 = timescale(ccm; algorithm=:at1, init_sigma=s_cs2)
+        @test sum(r_cs2.weights[5, 1:2]) ≈ 0.25 atol=1e-12
+        @test adev(timescale_phase(r_cs2), [1]; ci=false).dev[1] / base_d < 1.05
+        # Single-clock value also keeps equal weights until reading 12
+        s_one = fill(NaN, 8); s_one[1] = s_m[1]
+        r_one = timescale(ccm; algorithm=:at1, init_sigma=s_one)
+        @test r_one.weights[2, 1] ≈ 1 / 8 atol=1e-12
+        @test r_one.weights[11, 1] ≈ 1 / 8 atol=1e-12
+        # Both masers absent at day 1 join after their 2nd reading (day 3) instead of day 19
+        xb = copy(xm); xb[1, 1:2] .= NaN
+        rb = timescale(ClockComparisons(xb, tau0_m); algorithm=:at1, init_sigma=s_m)
+        @test rb.weights[4, 1] > 0.45
+        @test adev(timescale_phase(rb), [1]; ci=false).dev[1] / opt_d < 10.0
+    end
+
     @test_throws ArgumentError timescale(cc; algorithm=:at3)
     # Keywords that do not apply, or are out of range, are refused.
     @test_throws "steps needs algorithm :at2" timescale(cc; algorithm=:greenhall, models=ms, steps=:best)

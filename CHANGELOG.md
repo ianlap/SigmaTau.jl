@@ -5,12 +5,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `timescale` for `:at1` and `:at2` accepts `init_sigma` (starting ADEV or HDEV values per clock at the reading interval, setting `ε_i^2 = τ^2 σ_y^2(τ)` scaled to the reading interval even after a closer pair or a long first gap; if at most one starting clock is `NaN`, it starts at the median known variance until N-cornered hat seeding replaces it at reading 12, and if two or more are `NaN`, equal weights run until reading 12; late clocks with a value join after their second reading). Default calls are bit-for-bit unchanged.
+
 ### Changed
 
 - The EDF of `mtotdev`, `ttotdev`, `htotdev`, `mhtotdev` and `theo1` is the exact sum over the lag between windows (the method of Greenhall and Riley 2003), or a fit to it, instead of the published fits to simulation. The fits are within 1 % up to `m` of about 1000; beyond that, flicker PM with very few windows drifts by a few percent. With many averaged points, intervals of `mtotdev` and `ttotdev` below `m = 16` are up to 16 % narrower and the others change by up to 12 %; near the longest averaging time the EDF can change by more, most for `theo1` on flicker PM. Deviations and noise types do not change. On FM noise the bias-corrected `theo1` and the long averaging times of `theoh` build on this EDF, with their model refitted on flicker and random-walk FM, so their intervals change too (on random-walk FM from `0.4 T` the EDF was 27 to 39 % too low; the 68.3 % interval there now holds the true value in 74 to 78 % of records instead of 81 to 84 % with the noise type stated, and in 66 to 71 % instead of 68 to 75 % in a default call), as do the amplitudes of `noise_id_nnls(deviation=:mhtotdev)`, slightly.
 
 ### Fixed
 
+- `timescale` with `:ewfa`, `:at1`, or `:at2` now initializes a clock's causal frequency on its second reading even when it returns after a gap (previously `stage == 1` skipped frequency initialization on the return branch, so the clock entered the scale on the next reading with frequency `0` and jumped the scale by `weight × frequency offset × interval`). Records where no clock misses the reading right after its first reading are bit-for-bit unchanged.
 - The EDF of `pdev` on white PM is exact at every `m`, the sum over the lag between windows (Vernotte et al. 2021, Eq. 19), instead of the published approximation. On 256 points or more that one was 33 % too high at `m = 2`, 14 % at `m = 3`, 8 % at `m = 4`, and less than 2 % from `m = 8` up to `0.28 N`, beyond which it was up to 24 % too low. So the intervals of white PM widen below `0.28 N`, noticeably at `m = 2` to 7, and narrow beyond it. Deviations, noise types, and the EDF of the other noise types do not change; a default call changes where it finds white PM.
 - `identify_noise` uses a drift-invariant overlapping Hadamard-normalized `B1` ratio with exact detrended expectations when `remove_drift=true`, restoring random-walk FM identification while keeping quadratic drift from mislabeling white FM as `:RWFM`.
 - `identify_noise` uses the same drift-invariant `B1` ratio on records with gaps as on complete ones, so random-walk FM is identified at few averages there too.
