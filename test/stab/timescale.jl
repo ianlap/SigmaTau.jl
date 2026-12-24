@@ -1199,6 +1199,48 @@ using Statistics
         @test isequal(rb.x, ra.x .* sc) && isequal(rb.weights, ra.weights)
     end
 
+    @testset "frequency initialized on first return after a gap (A1)" begin
+        tau0_a = 86400.0
+        q1_a = vcat([1.0, 1.0], fill(10_000.0, 6)) .* 1e-26
+        s_a = sqrt.(q1_a ./ tau0_a)
+        opt_w = (1.0 ./ q1_a) ./ sum(1.0 ./ q1_a)
+        rng_a = Xoshiro(9_500_001)
+        xa = hcat([cumsum(sqrt(q1_a[i] * tau0_a) .* randn(rng_a, 60)) for i in 1:8]...)
+        xa .+= (0:59) .* tau0_a .* [1e-12, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]'
+        opt_d = adev(PhaseData(xa * opt_w, tau0_a), [1]; ci=false).dev[1]
+
+        # Absent at reading 2 (and absent for readings 2..5)
+        for gap_rows in (2:2, 2:5)
+            xg = copy(xa)
+            xg[gap_rows, 1] .= NaN
+            ccg = ClockComparisons(xg, tau0_a)
+            ret = last(gap_rows) + 1
+            for alg in (:ewfa, :at1, :at2)
+                rd = timescale(ccg; algorithm=alg)
+                @test rd.y[ret, 1] ≈ 1e-12 atol=2e-14
+                if alg !== :ewfa
+                    ri = timescale(ccg; algorithm=alg, init_sigma=s_a)
+                    @test ri.y[ret, 1] ≈ 1e-12 atol=2e-14
+                    @test adev(timescale_phase(ri), [1]; ci=false).dev[1] / opt_d < 1.5
+                end
+            end
+            # Default call (no init_sigma) must also avoid the jump on entry
+            p_def = timescale_phase(timescale(ccg; algorithm=:at1)).x
+            @test abs(p_def[ret + 1] - p_def[ret]) < 5e-9
+            # steps=:real with replay preserves initialized frequency
+            rr = timescale(ccg; algorithm=:at2, init_sigma=s_a, steps=:real)
+            @test rr.y[ret, 1] ≈ 1e-12 atol=2e-14
+            @test adev(timescale_phase(rr), [1]; ci=false).dev[1] / opt_d < 1.5
+        end
+        # Late clock with a gap between its 1st and 2nd reading initializes y at its 2nd reading
+        xl = copy(xa)
+        xl[1:4, 8] .= NaN
+        xl[6, 8] = NaN
+        xl[:, 8] .+= (0:59) .* tau0_a .* 1e-12
+        rl = timescale(ClockComparisons(xl, tau0_a); algorithm=:at1)
+        @test rl.y[7, 8] ≈ 1e-12 atol=5e-13
+    end
+
     @test_throws ArgumentError timescale(cc; algorithm=:at3)
     # Keywords that do not apply, or are out of range, are refused.
     @test_throws "steps needs algorithm :at2" timescale(cc; algorithm=:greenhall, models=ms, steps=:best)

@@ -1042,6 +1042,13 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 E[n, i] = NaN
             elseif read[i] && !seen[i] && !use[i] # returning after a gap
                 X[n, i] = r[n, i] + u
+                if stage[i] == 1 # 2nd reading after missing the previous one: set frequency before entering scale
+                    y[i] = (X[n, i] - X[join_row[i], i]) / ((n - join_row[i]) * tau0)
+                    n_y[i] = 1
+                    ny_eff[i] = 1.0
+                    stage[i] = 2
+                    is_late[i] && (late_obs[i] += 1)
+                end
                 joined_u[i] = u_cnt
                 E[n, i] = NaN
             elseif read[i]

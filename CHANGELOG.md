@@ -15,6 +15,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `timescale` with `:ewfa`, `:at1`, or `:at2` now initializes a clock's causal frequency on its second reading even when it returns after a gap (previously `stage == 1` skipped frequency initialization on the return branch, so the clock entered the scale on the next reading with frequency `0` and jumped the scale by `weight × frequency offset × interval`). Records where no clock misses the reading right after its first reading are bit-for-bit unchanged.
 - The EDF of `pdev` on white PM is exact at every `m`, the sum over the lag between windows (Vernotte et al. 2021, Eq. 19), instead of the published approximation. On 256 points or more that one was 33 % too high at `m = 2`, 14 % at `m = 3`, 8 % at `m = 4`, and less than 2 % from `m = 8` up to `0.28 N`, beyond which it was up to 24 % too low. So the intervals of white PM widen below `0.28 N`, noticeably at `m = 2` to 7, and narrow beyond it. Deviations, noise types, and the EDF of the other noise types do not change; a default call changes where it finds white PM.
 - `identify_noise` uses a drift-invariant overlapping Hadamard-normalized `B1` ratio with exact detrended expectations when `remove_drift=true`, restoring random-walk FM identification while keeping quadratic drift from mislabeling white FM as `:RWFM`.
 - `identify_noise` uses the same drift-invariant `B1` ratio on records with gaps as on complete ones, so random-walk FM is identified at few averages there too.
