@@ -429,6 +429,21 @@ using Statistics
             rho = timescale(ClockComparisons(xho, 1.0); algorithm=alg)
             @test all(==(1.0), rho.weights[31:60, 2]) && all(isfinite, timescale_phase(rho).x)
         end
+        # A hand-over is provisional: three good clocks that miss a few readings take the scale back from
+        # a new clock 100 times noisier, and the scale returns to the course it had without the miss.
+        for alg in (:ewfa, :at1, :at2), (n_new, n_miss) in ((2, 1), (5, 1), (12, 2), (17, 2), (15, 12))
+            alg === :ewfa && n_new > 12 && continue          # its warm-up ends within the readings compared
+            shift = Float64[]
+            for sd in 1:10
+                xp = cumsum(1e-12 .* randn(Xoshiro(8200 + sd), 300, 4) .* [1.0 1.0 1.0 100.0]; dims=1)
+                xp[1:119-n_new, 4] .= NaN
+                xm = copy(xp)
+                xm[120:119+n_miss, 1:3] .= NaN
+                zp, zm = (timescale_phase(timescale(ClockComparisons(q, 1.0); algorithm=alg)).x for q in (xp, xm))
+                push!(shift, zm[121+n_miss] - zp[121+n_miss])
+            end
+            @test sqrt(mean(abs2, shift)) < 3e-12
+        end
         m5 = fill(ClockModel(; tau0=1.0, q1=1e-24), 5)
         for alg in (:ewfa, :at1, :at2)
             ratios = Float64[]

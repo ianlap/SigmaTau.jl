@@ -567,6 +567,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
     seen = Vector{Bool}(ok)
     stage = Int[ok[i] ? 1 : 0 for i in 1:k] # 0=unseen, 1=phase aligned, 2=frequency initialized
     is_late = falses(k)
+    provisional = falses(k) # carries the scale since a hand-over less than warm_late readings ago
     join_row = Int[ok[i] ? 1 : 0 for i in 1:k]
     late_obs = zeros(Int, k)
     eps2 = ones(k)
@@ -624,6 +625,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
     nyeff_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
     stage_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
     late_hist = mode === :none ? falses(0, 0) : falses(N, k)
+    prov_hist = mode === :none ? falses(0, 0) : falses(N, k)
     lobs_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
     jrow_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
     at2i_hist = mode === :none ? falses(0, 0) : falses(N, k)
@@ -670,6 +672,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 nyeff_hist[n - 1, i] = ny_eff[i]
                 stage_hist[n - 1, i] = stage[i]
                 late_hist[n - 1, i] = is_late[i]
+                prov_hist[n - 1, i] = provisional[i]
                 lobs_hist[n - 1, i] = late_obs[i]
                 jrow_hist[n - 1, i] = join_row[i]
                 at2i_hist[n - 1, i] = at2_inited[i]
@@ -695,6 +698,26 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             ui = ri && seen[i] && !is_late[i] && n > blocked[i]
             use[i] = ui
             n_use += ui
+        end
+        if any(provisional)
+            carried, back = false, false
+            @inbounds for i in 1:k
+                provisional[i] && continue
+                carried |= use[i]
+                back |= had[i] && !is_late[i] && n > blocked[i]
+            end
+            @inbounds for i in 1:k
+                provisional[i] || continue
+                if back && !carried # an earlier clock is read again and takes the scale back
+                    provisional[i] = false
+                    is_late[i] = true
+                    late_obs[i] = n_y[i] + 1
+                    n_use -= use[i]
+                    use[i] = false
+                elseif length(read_rows) + 1 - joined_u[i] >= warm_late # read epochs since the hand-over
+                    provisional[i] = false
+                end
+            end
         end
         if n_use == 0
             @inbounds for i in 1:k
@@ -770,6 +793,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             @inbounds for i in 1:k
                 if use[i]
                     is_late[i] = false
+                    provisional[i] = true
                     n_y[i] = late_obs[i] - 1
                     ny_eff[i] = Float64(n_y[i])
                     joined_u[i] = length(read_rows) + 1
@@ -1053,6 +1077,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     ny_eff[i] = nyeff_hist[n0, i]
                     stage[i] = stage_hist[n0, i]
                     is_late[i] = late_hist[n0, i]
+                    provisional[i] = prov_hist[n0, i]
                     late_obs[i] = lobs_hist[n0, i]
                     join_row[i] = jrow_hist[n0, i]
                     at2_inited[i] = at2i_hist[n0, i]

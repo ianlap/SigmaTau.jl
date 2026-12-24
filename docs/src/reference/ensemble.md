@@ -285,7 +285,10 @@ readings ([Weiss and Weissert (1991), §2.8](@cite weiss-weissert-1991-at2)).
 Clocks sampled together every tenth step therefore produce the scale of
 those epochs alone, using constants evaluated at that spacing; a clock
 sampled less often than the others re-joins at each of its readings and never
-accumulates weight.
+accumulates weight. In `:ewfa`, `:at1` and `:at2`, a joining clock with at
+least two readings carries the scale when no other clock is read. For 18
+readings this is provisional: an earlier clock that is read again takes the
+scale back.
 
 All six algorithms are strictly causal by default: no output at epoch ``n``
 depends on readings after ``n``, and appending readings at the end of a record
