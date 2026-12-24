@@ -42,7 +42,7 @@ fits did not use
 ([EDF of the total estimators and Thêo1](https://ianlap.github.io/SigmaTau.jl/dev/explanation/confidence/)).
 
 ```bash
-julia -t 4 --project=. tools/window_edf.jl         # a few minutes, 4 GB
+julia --project=. tools/window_edf.jl              # about a minute
 julia --project=. tools/window_edf.jl mtotdev      # one estimator
 ```
 
