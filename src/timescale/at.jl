@@ -340,9 +340,10 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 end
             end
             med_var = _middle!(view(d_use, 1:nu_cnt)) # variance of the median reference itself
+            gap_out = c_step == 0 ? 1.0 : max(1.0, (n - prev) / c_step)
             n_keep = 0
             @inbounds for i in 1:k
-                ki = use[i] && (abs(d_out[i] - med) <= outlier * sqrt(eps2[i] + med_var))
+                ki = use[i] && (abs(d_out[i] - med) <= outlier * sqrt(gap_out * (eps2[i] + med_var)))
                 keep[i] = ki
                 n_keep += ki
             end
@@ -456,7 +457,8 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             use[i] && (u += wu[i] * (xhat[i] - r[n, i])) # weighted ensemble offset z - r_ref
         end
 
-        N_tau_step = memory / dt # never shorten memory silently
+        N_tau_step = memory / dt_nom # nominal-step memory (one post-gap reading carries one dof)
+        gap_ratio = dt / dt_nom # white-FM variance scales linearly with elapsed steps across a common gap
         @inbounds for i in 1:k
             if read[i] && stage[i] == 0 # brand-new late clock, 1st reading
                 X[n, i] = r[n, i] + u
@@ -490,7 +492,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                             if isfinite(v_l[i]) && v_l[i] > 0
                                 eps2[i] = v_l[i]
                             else
-                                eps2[i] = max(E[n, i]^2, eps_x2, floatmin())
+                                eps2[i] = max(E[n, i]^2 / gap_ratio, eps_x2, floatmin())
                             end
                             n_eps[i] = 10
                             if at2
@@ -506,7 +508,8 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     est = use[i] || n <= blocked[i]
                     if at1 && have_var && est && n_use > 1 # sole active clock's error against itself is zero
                         if bias === :paper
-                            ehat2 = (abs(E[n, i]) + (use[i] ? 2eps_x2 / sqrt(2π * eps2[i]) : 0.0))^2
+                            e_norm = abs(E[n, i]) / sqrt(gap_ratio)
+                            ehat2 = (e_norm + (use[i] ? 2eps_x2 / sqrt(2π * eps2[i]) : 0.0))^2
                             n_eps[i] += 1
                             n_eff = min(Float64(n_eps[i] - 1)^0.75, N_tau_step) # sub-linear causal warm-up to memory
                             eps2[i] = max((ehat2 + n_eff * eps2[i]) / (1.0 + n_eff), floatmin())
@@ -516,7 +519,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                                 j != i && (other_w += wu[j])
                             end
                             if other_w > 0.0
-                                ehat2 = E[n, i]^2 / other_w
+                                ehat2 = (E[n, i]^2 / gap_ratio) / other_w
                                 n_eps[i] += 1
                                 n_eff = min(Float64(n_eps[i] - 1)^0.75, N_tau_step)
                                 eps2[i] = max((ehat2 + n_eff * eps2[i]) / (1.0 + n_eff), floatmin())

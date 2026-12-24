@@ -12,6 +12,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `timescale` N-cornered hat initial variance solves (`_solve_nch!`, `_time_variances!`) now cap each clock's variance at `min_j S_ij`, preventing a noisy third clock from pushing one of two quiet clocks far above their shared pairwise variance.
 - `timescale` with `:at2` floors the effective `tau_min` at the nominal reading interval `dt_nom` when forming the Kalman RWFM variance `sbt`, preventing negative variances and `DomainError` when `tau_min` is below `dt_nom / sqrt(2)` on sparsely sampled grids.
 - `timescale` with `:at1` or `:at2` now seeds initial clock variances after 12 read epochs instead of 32 (paired with removing the `0.999` guard and capping initial variances at `min_j S_ij`), cutting start-up deviation loss on mixed ensembles.
+- `timescale` with `:at1` or `:at2` divides squared prediction errors by the number of elapsed nominal steps (`dt / dt_nom`) and uses nominal-step memory after a gap common to all clocks, keeping clock weights accurate after long common outages.
 
 - `identify_noise` detrends the whole record once in the `B1`/`R(n)` fallback so quadratic drift no longer inflates `B1` toward `:RWFM`.
 - `timescale(...; algorithm=:greenhall)` computes its free-running mean weights over active clocks only, keeping weights nonnegative and matched to the active subset during dropouts.

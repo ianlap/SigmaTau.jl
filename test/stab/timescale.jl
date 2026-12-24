@@ -207,6 +207,30 @@ using Statistics
             end
             @test stuck == 0
         end
+        # After a gap common to all clocks, E^2 is divided by the number of elapsed steps
+        # (dt / dt_nom) and weighted against nominal-step memory so weights stay accurate.
+        let sg = [1.0, 2, 3, 4] .* 1e-12, wog = (1 ./ sg .^ 2) ./ sum(1 ./ sg .^ 2)
+            for (t0, Ng, G, lim) in ((86400.0, 1000, 30, 0.18), (1.0, 4000, 1000, 0.08))
+                h = Ng ÷ 2
+                errs = Float64[]
+                for sd in 1:30
+                    rng = Xoshiro(6400 + sd)
+                    xg = zeros(Ng, 4)
+                    for j in 1:4
+                        a = sg[j] * sqrt(t0)
+                        p = 0.0
+                        for n in 2:Ng
+                            p += a * randn(rng)
+                            xg[n, j] = p
+                        end
+                    end
+                    xg[h+1:h+G, :] .= NaN
+                    rg = timescale(ClockComparisons(xg, t0); tau_min=1e9)
+                    push!(errs, sqrt(sum(abs2, rg.weights[h + G + 2, :] .- wog) / sum(abs2, wog)))
+                end
+                @test median(errs) < lim
+            end
+        end
     end
 
     @testset "a clock that joins late starts from its own readings" begin
