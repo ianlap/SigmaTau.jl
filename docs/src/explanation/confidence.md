@@ -167,8 +167,8 @@ instantaneous FM records (40 000 records per noise and length, ``N = 32`` to
 4096), the instantaneous EDFs give nominal 68.3 % and 95 % interval coverage
 (rms error 0.26 and 0.13 percentage points at ``N = 1024`` and 4096 where EDF ≥
 20). The validation suite keeps the averaged-phase model as a test-only helper
-to verify all 611 published `allantools` and Stable32 reference values at their
-original tolerances.
+and checks the FM reference values of `allantools` and Stable32 against it at
+the original tolerances.
 
 ## EDF of the total estimators and Thêo1
 
