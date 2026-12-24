@@ -11,6 +11,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The EDF of `pdev` on white PM is exact at every `m`, the sum over the lag between windows (Vernotte et al. 2021, Eq. 19), instead of the published approximation. On 256 points or more that one was 33 % too high at `m = 2`, 14 % at `m = 3`, 8 % at `m = 4`, and less than 2 % from `m = 8` up to `0.28 N`, beyond which it was up to 24 % too low. So the intervals of white PM widen below `0.28 N`, noticeably at `m = 2` to 7, and narrow beyond it. Deviations, noise types, and the EDF of the other noise types do not change; a default call changes where it finds white PM.
 - `identify_noise` uses a drift-invariant overlapping Hadamard-normalized `B1` ratio with exact detrended expectations when `remove_drift=true`, restoring random-walk FM identification while keeping quadratic drift from mislabeling white FM as `:RWFM`.
 - `identify_noise` uses the same drift-invariant `B1` ratio on records with gaps as on complete ones, so random-walk FM is identified at few averages there too.
 - `totdev` and `calculate_edf(:totdev, ...)` use the exact closed-form white FM EDF for `2 <= m <= 7` (`6 m (N - 1) / (4 m^2 + 5)` for even `m`, `6 (m (N - 1) - 1)^2 / (m (4 m^2 + 5) (N - 1) - 12)` for odd `m`), fixing the +2.5% to +31.3% EDF overestimate from extrapolating SP1065 Table 7 below Greenhall et al. (1999)'s `τ >= 8τ₀` floor.

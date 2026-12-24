@@ -92,7 +92,7 @@ removes the bias is an estimate as well
 | `totdev` | ``b\,T/τ - c`` on the FM noises (exact rational EDF below ``8τ_0`` on white FM); a model of this package on PM noise | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [Total estimators on PM noise](@ref) |
 | `mtotdev`, `ttotdev`, `htotdev`, `mhtotdev` | sum over the lag between windows | [EDF of the total estimators and Thêo1](@ref) |
 | `theo1`, `theoh` | the same sum and, with the bias removed, reduced on FM noise for the scatter of the bias ratio (a model of this package, below) and `NaN` (no interval) on PM noise; `theoh` takes the EDF of `adev` below its crossover | the same |
-| `pdev` | approximation for white PM to random-walk FM | [Vernotte et al. (2021)](@cite vernotte-2021-pvar-noninteger) |
+| `pdev` | exact sum over the lag between windows on white PM; published approximation for flicker PM to random-walk FM | [Vernotte et al. (2021)](@cite vernotte-2021-pvar-noninteger), Eq. (19) and Eqs. (16) and (18) |
 | `mtie`, `tierms` | none: no interval | |
 
 At ``m = 1`` the total deviations equal their parent term for term, or a
@@ -185,7 +185,7 @@ variance of all the records.
 | Estimators | Noise type stated | Automatic label |
 |:---|:---|:---|
 | `adev`, `mdev`, `hdev`, `mhdev` | 65 to 77 % | 65 to 76 % on FM noise, 65 to 77 % on PM noise; 96 % on flicker PM at 4 averaged points |
-| `pdev` | 65 to 74 %; 61 % on white PM at ``m = 2`` | 65 to 74 %; 61 % on white PM at ``m = 2`` |
+| `pdev` | 65 to 79 % | 65 to 79 % |
 | `totdev` | 65 to 82 % | 62 to 82 % |
 | `mtotdev` | 65 to 77 % | 65 to 75 % |
 | `htotdev` | 65 to 81 %; 59 % on flicker PM at ``m = 2`` | 62 to 81 %; 60 % on flicker PM at ``m = 2`` |
@@ -196,8 +196,8 @@ The first row is for records of 8192 points at 4 to 128 averaged points,
 2000 records per noise type. The others are for 1024 points, from
 ``m = 1`` (``m = 2`` for the modified, Hadamard, and modified Hadamard
 totals) to the longest averaging time of each estimator, and for `theo1`
-from ``9τ_0`` to half the record, with 2000 records per noise type for
-`pdev`, 4000 for `totdev`, and 8000 for the last four rows. Every noise type
+from ``9τ_0`` to half the record, with 4000 records per noise type for
+`totdev` and 8000 for `pdev` and the last four rows. Every noise type
 the estimator converges for is included, and the sampling error is 0.5 to 1.1
 points. A record with no interval counts as a miss: 5 % of white FM records
 at ``9τ_0`` are labeled PM, for which `theo1` gives none. At the longest averaging time
@@ -214,6 +214,15 @@ few windows the estimate is a sum of squares of unequal weight, which a
 single ``ν`` does not describe. Even with the exact EDF, and no bias to
 correct, the 68.3 % interval holds the true value in up to 83 % of records
 near the longest averaging times and the 95 % interval in up to 97.5 %.
+
+The EDF of `pdev` on flicker PM to random-walk FM is an approximation that
+is least accurate at the shortest averaging times. The exact EDF of flicker
+noise depends on how the noise is sampled; for that of
+[`noise_gen`](@ref), which is also the model of the paper, and 256 points,
+the approximation at ``m = 2`` is 5 % too high on flicker PM and 3 %, 13 %,
+and 23 % too low on white, flicker, and random-walk FM. At ``m = 4`` it is
+1 to 5 % too low on all four, and between ``0.3\,T`` and ``0.45\,T`` it is
+anywhere from 11 % too low to 16 % too high.
 
 The automatic label costs most where both the bias factor and the EDF depend
 on it, and where the label is least certain, namely flicker FM. With 16

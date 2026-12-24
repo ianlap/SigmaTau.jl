@@ -210,7 +210,6 @@ function _coeff_totvar(alpha::Int) # SP1065 Table 7
 end
 
 function _pvar_A(alpha::Int) # Vernotte et al. (2021) Eq. (18)
-    alpha ==  2 && return 23.0
     alpha ==  1 && return 27.0
     alpha ==  0 && return 27.0
     alpha == -1 && return 28.0
@@ -221,6 +220,7 @@ end
 function _pvar_edf(alpha::Int, m::Int, N::Int)
     m <= 0 && return NaN
     m == 1 && return _calc_edf_core(alpha, 2, 1, 1, 1, N)
+    alpha == 2 && return _pvar_wpm_edf(m, N)
     A = _pvar_A(alpha)
     isnan(A) && return NaN
     function edf16(mm)
@@ -239,6 +239,30 @@ function _pvar_edf(alpha::Int, m::Int, N::Int)
     a = (nu1 - 1.0) / (log(m1) - log(m2))
     return max(a * log(m) + (1.0 - a * log(m2)), 1.0)
 end
+
+"""
+Exact EDF of PVAR on white PM for `m >= 2`, from the variance of Vernotte et al. (2021), Eq. (19), over the `N - 2m`
+windows of `_pdev_core`. A window is one squared sum with weights `w`, `-w` on `2m` samples, `w_k = (m-1)/2 - k`, so the
+covariance of two windows follows from `Σ_k w_k w_(k+j) = n (n^2 - 1 - 3j^2) / 12` over the `n = m - j` common weights.
+"""
+function _pvar_wpm_edf(m::Int, N::Int)
+    M = N - 2m
+    M < 1 && return NaN
+    mf, Mf = Float64(m), Float64(M)
+    near, far = 0.0, 0.0 # sums over lags below m, and from m to 2m - 1, in units of the variance of one window
+    scale = 1 / (2 * _pvar_wpm_overlap(mf, 0.0))
+    @simd for j in 1:min(M, m)-1
+        r = scale * (2 * _pvar_wpm_overlap(mf, Float64(j)) - _pvar_wpm_overlap(mf, mf - j))
+        near += (Mf - j) * r * r
+    end
+    @simd for j in m:min(M, 2m)-1
+        r = scale * _pvar_wpm_overlap(mf, j - mf)
+        far += (Mf - j) * r * r
+    end
+    return Mf^2 / (Mf + 2 * (near + far))
+end
+
+@inline _pvar_wpm_overlap(m::Float64, j::Float64) = (m - j) * ((m - j)^2 - 1 - 3j^2) # 12 Σ_k w_k w_(k+j)
 
 _theo1_edf(alpha::Int, m::Int, N::Int) = _window_edf(:theo1, alpha, m, N - m)
 

@@ -44,7 +44,7 @@ coverage results appear in [Confidence intervals](../explanation/confidence.md),
 | `:mhtotdev` | WPM to RRFM | The same, from ``m = 2``; `:mhdev` EDF at ``m = 1`` | [EDF of the total estimators and Thêo1](@ref) |
 | `:theo1` | WPM to RWFM | The same, for even ``m`` (SP1065 Table 3 is not used) | [EDF of the total estimators and Thêo1](@ref) |
 | `:theobr` | WFM to RWFM | `:theo1` EDF reduced on WFM, FFM, and RWFM for bias-ratio scatter; `NaN` (no interval) on WPM and FPM | [`theo1`](@ref); [Confidence intervals](../explanation/confidence.md) |
-| `:pdev` | WPM to RWFM | Non-integer-stride PDEV approximation; `:adev` EDF at ``m = 1`` | [Vernotte et al. (2021), Eqs. (16), (18), and (22) to (24)](@cite vernotte-2021-pvar-noninteger) |
+| `:pdev` | WPM to RWFM | Exact sum over the lag between windows on WPM; published approximation on FPM to RWFM; `:adev` EDF at ``m = 1`` | [Vernotte et al. (2021), Eq. (19) on WPM; Eqs. (16), (18), and (22) to (24)](@cite vernotte-2021-pvar-noninteger) |
 
 ### Total-estimator bias factors
 
