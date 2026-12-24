@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `timescale` with `:ewfa`, `:at1`, or `:at2` now promotes late-joining clocks with at least two prior readings to carry the scale when all earlier clocks stop before the late-clock warm-up finishes, preventing weights from staying zero for the rest of the record.
+
 - `identify_noise` detrends the whole record once in the `B1`/`R(n)` fallback so quadratic drift no longer inflates `B1` toward `:RWFM`.
 - `timescale(...; algorithm=:greenhall)` computes its free-running mean weights over active clocks only, keeping weights nonnegative and matched to the active subset during dropouts.
 - `identify_noise` bridges gaps via the same linear gap record used by `adev`/`mdev` instead of silently returning `:WFM` on records containing `NaN`.

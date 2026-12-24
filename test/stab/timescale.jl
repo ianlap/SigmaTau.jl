@@ -223,6 +223,33 @@ using Statistics
             @test isequal(r.x[6:end, :], s.x) && isequal(r.weights[6:end, :], s.weights)
         end
         @test_throws "no clock has a reading" timescale(ClockComparisons(fill(NaN, 10, 4), 1.0))
+        # Hand-over: late clocks with >= 2 prior readings carry the scale when old clocks stop.
+        ho2 = copy(cc.x[1:60, 1:2])
+        ho2[31:60, 1] .= NaN
+        ho2[1:13, 2] .= NaN
+        ho2_min = copy(cc.x[1:60, 1:2])
+        ho2_min[31:60, 1] .= NaN
+        ho2_min[1:28, 2] .= NaN
+        for alg in (:ewfa, :at1, :at2), xho in (ho2, ho2_min)
+            rho = timescale(ClockComparisons(xho, 1.0); algorithm=alg)
+            @test all(==(1.0), rho.weights[31:60, 2]) && all(isfinite, timescale_phase(rho).x)
+        end
+        m5 = fill(ClockModel(; tau0=1.0, q1=1e-24), 5)
+        for alg in (:ewfa, :at1, :at2)
+            ratios = Float64[]
+            for sd in 1:20
+                c5, _ = simulate_ensemble(m5, 400; reference=0, rng=Xoshiro(3000 + sd))
+                x5 = copy(c5.x)
+                x5[61:400, 1:2] .= NaN
+                x5[1:50, 3:5] .= NaN
+                r5 = timescale(ClockComparisons(x5, 1.0); algorithm=alg)
+                @test all(isapprox.(vec(sum(r5.weights[61:400, 3:5]; dims=2)), 1.0; atol=1e-12))
+                @test all(>(0), r5.weights[end, 3:5])
+                z5 = timescale_phase(r5).x
+                push!(ratios, adev(PhaseData(z5[100:400], 1.0), [1]; ci=false).dev[1] / (1e-12 / sqrt(3)))
+            end
+            @test median(ratios) < 1.08
+        end
     end
 
     @testset "the start tells quiet clocks from noisy ones" begin

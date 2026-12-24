@@ -640,7 +640,9 @@ this package's own):
 
 - In `:ewfa`, `:at1`, and `:at2`, it is monitored at zero weight over its first
   18 readings to estimate its relative frequency and (for `:at1`/`:at2`)
-  pairwise-difference variance against the active clocks.
+  pairwise-difference variance against the active clocks; if all earlier clocks
+  stop before that warm-up ends, late clocks with at least two prior readings
+  are promoted immediately to carry the scale.
 - In `:greenhall` and `:jones_tryon`, it attaches causally to the
   ``a``-weighted average of active clocks co-measured with it, anchoring phase
   on its first reading and relative frequency on its second reading.

@@ -257,6 +257,68 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 n_use += ui
             end
         end
+        if n_use == 0 # hand-over: promote late clocks with >= 2 prior readings when no other clock can carry the scale
+            @inbounds for i in 1:k
+                ui = had[i] && is_late[i] && late_obs[i] >= 2 && n > blocked[i]
+                use[i] = ui
+                n_use += ui
+            end
+            if n_use > 0
+                step_h = c_step == 0 ? (n - prev) : min(c_step, n - prev)
+                dt_h = step_h * tau0
+                j0 = n
+                @inbounds for i in 1:k
+                    use[i] && join_row[i] < j0 && (j0 = join_row[i])
+                end
+                if at1 && have_var
+                    v_h = _time_variances!(S_mat, A_mat, b_vec, view(r, j0:n, :), max(1, step_h))
+                    med_eps = 1.0
+                    ne_cnt = 0
+                    @inbounds for j in 1:k
+                        if n_eps[j] > 0 && isfinite(eps2[j]) && eps2[j] > 0
+                            ne_cnt += 1
+                            d_use[ne_cnt] = eps2[j]
+                        end
+                    end
+                    ne_cnt > 0 && (med_eps = _middle!(view(d_use, 1:ne_cnt)))
+                    @inbounds for i in 1:k
+                        use[i] || continue
+                        if isfinite(v_h[i]) && v_h[i] > 0
+                            eps2[i] = v_h[i]
+                            n_eps[i] = min(10, max(1, late_obs[i] - 2))
+                        else
+                            se2, ce = 0.0, 0
+                            for m in (join_row[i] + 2):(n - 1)
+                                em = E[m, i]
+                                if isfinite(em)
+                                    se2 += em * em
+                                    ce += 1
+                                end
+                            end
+                            if ce > 0
+                                eps2[i] = max(se2 / ce, floatmin())
+                                n_eps[i] = min(10, ce)
+                            else
+                                eps2[i] = med_eps
+                                n_eps[i] = 0
+                            end
+                        end
+                        if at2
+                            mf[i] = _filter_constant(tmin[i], dt_h)
+                            sbt[i] = (eps2[i] / dt_h^2) / (mf[i] * (mf[i] + 1))
+                            Pf[i] = eps2[i] / dt_h^2
+                            at2_inited[i] = true
+                        end
+                    end
+                end
+                @inbounds for i in 1:k
+                    if use[i]
+                        is_late[i] = false
+                        n_y[i] = late_obs[i] - 1
+                    end
+                end
+            end
+        end
         if at1 && have_var && isfinite(outlier) && n > 2 && n_use > 0
             nu_cnt = 0
             @inbounds for i in 1:k
