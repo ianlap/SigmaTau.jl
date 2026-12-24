@@ -85,8 +85,12 @@ Equivalent degrees of freedom `ν` at each `(m, tau)` for `method` (`:adev`, `:m
 `:mhdev`, `:totdev`, `:mtotdev`, `:htotdev`, `:mhtotdev`, `:theo1`, `:theobr`, `:pdev`).
 Takes equal-length `devs`, `noises`, `m_values`, `taus`, phase count `N`, and span `T` in s.
 For `:adev`, `:mdev`, `:hdev`, `:mhdev` (all `m`) and `:pdev` (`m = 1..8`), FM noises use continuous
-phase noise read at an instant; PM noises keep Greenhall & Riley (2003) (and Vernotte et al. 2021 for
-`:pdev`). Total estimators at `m = 1` match their parent (`:adev` or `:hdev`); above `m = 1`, total
+phase noise read at an instant (verified for 68.3 % and 95 % interval coverage in simulation); PM
+noises keep Greenhall & Riley (2003) (and Vernotte et al. 2021 for `:pdev`). Compared with
+allantools and Stable32, which use Greenhall & Riley's ``τ₀``-averaged phase model, FM EDFs differ
+most at `m = 1` (about −15 % on white FM to +17 % on random-walk FM for `:adev`) and agree within
+0.5 % by `m = 16` (`:mdev`, `:mhdev`, and `α ≤ -1`) or `m = 256` (white FM `:adev`, `:hdev`).
+Total estimators at `m = 1` match their parent (`:adev` or `:hdev`); above `m = 1`, total
 estimators and Thêo1 use the lag sum between windows or fits to it (within 1 % up to `m ≈ 1000`).
 Returns `NaN` where no sound EDF exists (divergent noises, or `:theobr` on white/flicker PM).
 """

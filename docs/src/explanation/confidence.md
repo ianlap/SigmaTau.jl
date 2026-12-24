@@ -156,6 +156,20 @@ most ``τ_0/4``, where the instantaneous model again applies. PM noises (white
 and flicker PM) depend on the measurement bandwidth and keep the Greenhall–Riley
 model unchanged.
 
+**Comparing with `allantools` and Stable32.** Both programs implement the
+``τ_0``-averaged phase model of [Greenhall and Riley (2003), §3.6](@cite greenhall-2003-edf-stability),
+so their FM EDFs differ from SigmaTau's instantaneous-reading EDFs at small
+``m`` (at ``m = 1``: −14.8 % on white FM and +16.5 % on random-walk FM for
+`adev`, −15.6 % on white FM and −11.4 % on flicker FM for `hdev`; and at large
+``m``: within 0.5 % by ``m = 16`` for `mdev`/`mhdev` and ``α ≤ −1``, and by
+``m = 256`` for white FM `adev`/`hdev`). In Monte Carlo simulation on
+instantaneous FM records (40 000 records per noise and length, ``N = 32`` to
+4096), the instantaneous EDFs give nominal 68.3 % and 95 % interval coverage
+(rms error 0.26 and 0.13 percentage points at ``N = 1024`` and 4096 where EDF ≥
+20). The validation suite keeps the averaged-phase model as a test-only helper
+to verify all 611 published `allantools` and Stable32 reference values at their
+original tolerances.
+
 ## EDF of the total estimators and Thêo1
 
 The modified total, Hadamard total, and modified Hadamard total variances
