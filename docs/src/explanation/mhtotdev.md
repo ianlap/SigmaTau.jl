@@ -8,8 +8,8 @@ from each subsequence and a quadratic from the whole record, without
 giving a bias factor or EDF.
 
 Since no published table covers the estimator defined here, its bias
-factor and EDF model are derived on this page directly from the
-definition. The computation is in
+factor and EDF are derived on this page directly from the
+definition. The computation of the bias is in
 [`tools/mhtot_models.jl`](https://github.com/ianlap/SigmaTau.jl/blob/main/tools/mhtot_models.jl),
 uses no random numbers, and runs in about five minutes.
 
@@ -96,35 +96,28 @@ variance term for term, on any record.
 
 ## EDF
 
-The exact EDF depends on the record length and the averaging factor
-through ``s = τ/T`` alone, within 1 % for records of 512, 1024, and 2048
-points. The model is
+The estimate is the mean of one quadratic form over ``M = N - 4m + 1``
+windows, so its EDF is a sum over the lag between windows
+([EDF of the total estimators and Thêo1](@ref)). With ``p = M/m`` it is, for
+long windows,
 
 ```math
-ν = \frac{b}{s} - c + d\,s + e\,s^3, \qquad s = \frac{τ}{T}, \quad T = (N-1)τ_0 ,
+ν = \frac{p}{a_0 - a_1/p}, \qquad p ≥ 4 ,
 ```
 
-fitted by least squares on the relative residual over ``16 ≤ m ≤ N/4``,
-the three record lengths together:
+| Noise | ``a_0`` | ``a_1`` |
+|:---|---:|---:|
+| White PM | 0.6412 | 0.6614 |
+| Flicker PM | 0.9647 | 0.9330 |
+| White FM | 1.0792 | 0.9869 |
+| Flicker FM | 1.1295 | 0.9754 |
+| Random-walk FM | 1.1629 | 0.9453 |
+| Flicker-walk FM | 1.2136 | 0.8925 |
+| Random-run FM | 1.5295 | 0.8625 |
 
-| Noise | ``b`` | ``c`` | ``d`` | ``e`` | Largest residual |
-|:---|---:|---:|---:|---:|---:|
-| White PM | 1.5949 | 6.535 | 20.18 | −52.1 | 4.5 % |
-| Flicker PM | 1.0656 | 4.223 | 10.19 | 7.8 | 2.6 % |
-| White FM | 0.9420 | 3.506 | 6.50 | 23.3 | 2.0 % |
-| Flicker FM | 0.8938 | 3.124 | 3.94 | 31.2 | 2.5 % |
-| Random-walk FM | 0.8596 | 2.676 | 0.43 | 48.8 | 2.8 % |
-| Flicker-walk FM | 0.8129 | 2.115 | −4.27 | 83.8 | 2.9 % |
-| Random-run FM | 0.6508 | 1.991 | −2.63 | 78.3 | 1.0 % |
-
-The first two terms match the form of the total variance EDF
-([Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar)), but
-they are not sufficient here. The exact EDF turns upward in the last octave
-because the reflection provides the largest benefit when few windows
-remain, so two terms fitted below ``T/16`` underestimate the exact EDF at
-``τ = T/4`` by a factor of two to three.
-
-The terms in ``s`` and ``s^3`` capture this rise.
+Below ``p = 4``, where all windows overlap, the EDF falls more slowly
+than this form, toward the value for a single window. A polynomial in
+``(M - 1/M)/4m`` describes this part.
 
 At ``τ = T/4``, the longest averaging time, only one window remains, so the
 modified Hadamard variance has one degree of freedom. The modified Hadamard
@@ -132,17 +125,7 @@ total variance has 4.0 on white PM, 2.7 on flicker PM, 2.2 on white FM, 1.9
 on flicker FM, 1.6 on random-walk FM, 1.4 on flicker-walk FM, and 1.2 on
 random-run FM.
 
-!!! note "Below m = 16"
-    The model is fitted from ``m = 16`` and used from ``m = 2``. On the FM
-    noises, it stays within 6 % of the exact EDF from ``m = 3`` and is 4 to
-    13 % low at ``m = 2``, which widens the interval. On flicker PM, it is
-    2 to 10 % high at ``m = 2`` and ``m = 3`` depending on the flicker
-    model, and within 4 % from ``m = 4``.
-
-    On white PM, the fitted form would be high by 53 % at ``m = 2``, 34 %
-    at ``m = 3``, 14 % at ``m = 4``, and 3 % at ``m = 8``. It is therefore
-    multiplied by the exact ratio at each ``m`` from 2 to 15, bringing it
-    within 1.4 %. At ``m = 1``, the EDF is that of [`mhdev`](@ref).
+At ``m = 1``, the EDF is that of [`mhdev`](@ref).
 
 ## Degrees of freedom gained
 
@@ -169,6 +152,6 @@ is its insensitivity to drift within each window.
 In simulation (1024 points, 2000 records per noise type) with the noise
 type stated, the corrected variance averages within 2 % of the modified
 Hadamard variance up to ``τ = T/8`` and within 4 % at ``T/4``, on all
-seven noise types, and the 68.3 % interval holds the true value in 65 to
-77 % of records ([Bias correction](bias.md),
+seven noise types, and the 68.3 % interval holds the true value in 66 to
+75 % of records ([Bias correction](bias.md),
 [Confidence intervals](confidence.md)).

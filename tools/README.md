@@ -7,8 +7,8 @@ The tests do not run them.
 
 `mhtot_models.jl` computes the exact bias and equivalent degrees of freedom
 of MHTOTDEV on Gaussian power-law noise and fits the EDF model. It is the
-source of `_MHTOT_B`, `_MHTOT_B_SMALL`, `_coeff_mhtot` and
-`_MHTOT_WPM_EDF_SMALL` in `src/edf.jl`. No published table covers this
+source of `_MHTOT_B` and `_MHTOT_B_SMALL` in `src/edf.jl`; the EDF fit it
+prints is no longer used (see `window_edf.jl` below). No published table covers this
 estimator, and
 [MHTOTDEV bias and EDF](https://ianlap.github.io/SigmaTau.jl/dev/explanation/mhtotdev/)
 describes the method.
@@ -20,7 +20,7 @@ julia -t auto tools/mhtot_models.jl       # about three minutes on four cores
 `total_pm_models.jl` does the same for TOTDEV and HTOTDEV on white and
 flicker PM, which the published tables do not cover, and for the bias of
 MTOTDEV and HTOTDEV below m = 16. It is the source of the PM rows of
-`_total_bias`, of `_totvar_pm_edf` and `_htot_pm_edf`, and of
+`_total_bias`, of `_totvar_pm_edf`, and of
 `_MTOT_B_SMALL` in `src/edf.jl`
 ([Total estimators on PM noise](https://ianlap.github.io/SigmaTau.jl/dev/explanation/total_pm/)).
 
@@ -32,6 +32,19 @@ Both scripts build the quadratic form of each statistic from its
 definition, apart from the kernels of the package, and use no random
 numbers. `test/stab/mhtotdev_models.jl` and `test/stab/total_pm_models.jl`
 hold the kernels to the numbers they print.
+
+`window_edf.jl` computes the EDF of MTOTDEV, HTOTDEV, MHTOTDEV and Thêo1 from
+the lag between windows, without a matrix of the size of the record, and
+fits it for windows too long to sum in a call. It is the source of the
+constants in `src/windowedf.jl`, and it prints the largest error of each fit
+and of the package function at averaging factors and record lengths that the
+fits did not use
+([EDF of the total estimators and Thêo1](https://ianlap.github.io/SigmaTau.jl/dev/explanation/confidence/)).
+
+```bash
+julia -t 4 --project=. tools/window_edf.jl         # a few minutes, 4 GB
+julia --project=. tools/window_edf.jl mtotdev      # one estimator
+```
 
 ## Simulated EDF model
 

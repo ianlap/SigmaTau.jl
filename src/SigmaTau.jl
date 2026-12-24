@@ -27,6 +27,7 @@ include("io/outliers.jl")
 
 include("kernels.jl")
 include("noise.jl")
+include("windowedf.jl")
 include("edf.jl")
 include("grids.jl")
 include("spectral.jl")

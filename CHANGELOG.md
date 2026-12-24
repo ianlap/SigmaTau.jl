@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The EDF of `mtotdev`, `ttotdev`, `htotdev`, `mhtotdev` and `theo1` is the exact sum over the lag between windows (the method of Greenhall and Riley 2003), or a fit to it within 1 %, instead of the published fits to simulation. With many averaged points, intervals of `mtotdev` and `ttotdev` below `m = 16` are up to 16 % narrower and the others change by up to 12 %; near the longest averaging time the EDF can change by more, most for `theo1` on flicker PM. Deviations and noise types do not change.
+
 ### Fixed
 
 - `identify_noise` detrends the whole record once in the `B1`/`R(n)` fallback so quadratic drift no longer inflates `B1` toward `:RWFM`.

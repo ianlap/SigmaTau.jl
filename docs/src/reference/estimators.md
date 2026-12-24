@@ -156,8 +156,8 @@ Allantools reports the same deviations at ``mτ_0``.
   `correct_bias=false` matches a Stable32 run made for white FM. This
   package has no option for the tabulated bias of the other noise types.
 - `ci`, `noise`, `confidence`: as in [`adev`](@ref). Uncorrected Thêo1
-  takes the EDF of the empirical formulas of
-  [SP1065 Table 3](@cite riley-2008-sp1065). With the correction, the EDF on
+  takes the EDF of
+  [the sum over the lag between windows](@ref "EDF of the total estimators and Thêo1"). With the correction, the EDF on
   white, flicker, and random-walk FM also carries the scatter of the ratio
   (see the note below).
 

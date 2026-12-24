@@ -51,14 +51,6 @@ const _MHTOT_B_SMALL = ( # exact E[mhtot]/E[mhvar] at m=2..15, α=2..-4
     (0.8025, 0.8063, 0.8057, 0.8046, 0.8039, 0.8033, 0.8028, 0.8024, 0.8021, 0.8019, 0.8017, 0.8015, 0.8014, 0.8013),
     (0.8145, 0.8239, 0.8243, 0.8237, 0.8232, 0.8227, 0.8223, 0.8220, 0.8218, 0.8216, 0.8214, 0.8213, 0.8211, 0.8210),
 )
-const _MHTOT_WPM_EDF_SMALL = (
-    0.654, 0.746, 0.878, 0.889, 0.941, 0.941, 0.968,
-    0.966, 0.982, 0.980, 0.991, 0.989, 0.997, 0.995,
-)
-const _HTOT_WFM_EDF_SMALL = ( # exact / Howe(2005) WFM EDF at m = 2..15
-    0.688, 0.778, 0.916, 0.916, 0.970, 0.961, 0.989,
-    0.980, 0.997, 0.988, 0.999, 0.992, 1.000, 0.993,
-)
 
 _alpha_from_noise(noise::Symbol) = get(_NOISE_ALPHA, noise, 0)
 _gr_table(t, alpha, d) = t[3 - alpha][d]
@@ -70,6 +62,7 @@ _mtot_bias(row::Int, m::Int) = m < 16 ? _MTOT_B_SMALL[row][m - 1] : 1 + _MTOT_NB
 Equivalent degrees of freedom `ν` at each `(m, tau)` for `method` (`:adev`, `:mdev`, `:hdev`,
 `:mhdev`, `:totdev`, `:mtotdev`, `:htotdev`, `:mhtotdev`, `:theo1`, `:theobr`, `:pdev`).
 Takes equal-length `devs`, `noises`, `m_values`, `taus`, phase count `N`, and span `T` in s.
+The total estimators and Thêo1 use the exact sum over the lag between windows, or fits to it within 1 %.
 """
 function calculate_edf(method::Symbol, devs::Vector{Float64}, noises::Vector{Symbol},
                        m_values::Vector{Int}, taus::Vector{Float64}, N::Int, T::Float64)
@@ -101,21 +94,14 @@ function _calc_edf_at(method::Symbol, alpha::Int, m::Int, tau::Float64, N::Int, 
         b, c = _coeff_totvar(alpha)
         return b * (T / tau) - c
     elseif method === :mtotdev
-        m < 16 && return _calc_edf_core(alpha, 2, m, 1, m, N) # below m=16 MTOTDEV reduces to MDEV (Howe & Peppler 2001)
-        b0, b1 = _coeff_htot(alpha - 2)
-        return (T / tau) / (b0 + b1 * (tau / T))
+        m == 1 && return _calc_edf_core(alpha, 2, 1, 1, 1, N)
+        return _window_edf(method, alpha, m, N - 3m + 1)
     elseif method === :htotdev
         m == 1 && return _calc_edf_core(alpha, 3, 1, 1, 1, N)
-        alpha >= 1 && return _htot_pm_edf(alpha, m, N)
-        b0, b1 = _coeff_htot(alpha)
-        v = (T / tau) / (b0 + b1 * (tau / T))
-        return alpha == 0 && m < 16 ? v * _HTOT_WFM_EDF_SMALL[m - 1] : v
+        return _window_edf(method, alpha, m, N - 3m)
     elseif method === :mhtotdev
         m == 1 && return _calc_edf_core(alpha, 3, 1, 1, 1, N)
-        b, c, d, e = _coeff_mhtot(alpha)
-        s = tau / T
-        v = b / s - c + d * s + e * s^3
-        return alpha == 2 && m < 16 ? v * _MHTOT_WPM_EDF_SMALL[m - 1] : v
+        return _window_edf(method, alpha, m, N - 4m + 1)
     elseif method === :theo1
         return _theo1_edf(alpha, m, N)
     elseif method === :theobr
@@ -220,26 +206,6 @@ function _coeff_totvar(alpha::Int) # SP1065 Table 7
     return (NaN, NaN)
 end
 
-function _coeff_htot(alpha::Int) # Howe et al. (2005) Table I
-    alpha ==  0 && return (0.559, 1.004)
-    alpha == -1 && return (0.868, 1.140)
-    alpha == -2 && return (0.938, 1.696)
-    alpha == -3 && return (0.974, 2.554)
-    alpha == -4 && return (1.276, 3.149)
-    return (NaN, NaN)
-end
-
-function _coeff_mhtot(alpha::Int) # exact EDF fit: b/s - c + d*s + e*s^3
-    alpha ==  2 && return (1.5949, 6.535, 20.18, -52.1)
-    alpha ==  1 && return (1.0656, 4.223, 10.19,   7.8)
-    alpha ==  0 && return (0.9420, 3.506,  6.50,  23.3)
-    alpha == -1 && return (0.8938, 3.124,  3.94,  31.2)
-    alpha == -2 && return (0.8596, 2.676,  0.43,  48.8)
-    alpha == -3 && return (0.8129, 2.115, -4.27,  83.8)
-    alpha == -4 && return (0.6508, 1.991, -2.63,  78.3)
-    return (NaN, NaN, NaN, NaN)
-end
-
 function _pvar_A(alpha::Int) # Vernotte et al. (2021) Eq. (18)
     alpha ==  2 && return 23.0
     alpha ==  1 && return 27.0
@@ -271,7 +237,7 @@ function _pvar_edf(alpha::Int, m::Int, N::Int)
     return max(a * log(m) + (1.0 - a * log(m2)), 1.0)
 end
 
-_theo1_edf(alpha::Int, m::Int, N::Int) = m < 2 ? NaN : max(_theo1_edf_sp1065(alpha, 0.75 * m, Float64(N)), 1.0)
+_theo1_edf(alpha::Int, m::Int, N::Int) = _window_edf(:theo1, alpha, m, N - m)
 
 function _theo1_edf_sp1065(alpha::Int, r::Float64, Nf::Float64) # SP1065 §5.2.15 Table 3
     alpha ==  2 && return (0.86 * (Nf + 1.0) * (Nf - 4.0 * r / 3.0) / (Nf - r)) * (r / (r + 1.14))
@@ -310,12 +276,6 @@ function _totvar_pm_edf(alpha::Int, m::Int, N::Int)
     B2 = _total_bias(:totvar, alpha, m, N)^2
     alpha == 2 && return 72.0 * N^2 * B2 / (140N + 225m + 64.0 * m^2)
     return B2 / (_fpm_avar_g(m) / N + 0.93 * (m / N)^2)
-end
-
-function _htot_pm_edf(alpha::Int, m::Int, N::Int)
-    g, c, s0, a, b = alpha == 2 ? (2.45, 2.0, 0.125, 1.0, 0.03) : (_fpm_avar_g(m), 2.5, 0.16, 0.6, 0.04)
-    s = m / (N - 1)
-    return _total_bias(:htot, alpha, m, N)^2 * (N / g) * (1 - a * exp(-(N - 3m) / (b * N))) / (1 + c * min(s, s0))
 end
 
 function _total_bias(var_type::Symbol, alpha::Int, m::Int, N::Int, published::Bool=false)

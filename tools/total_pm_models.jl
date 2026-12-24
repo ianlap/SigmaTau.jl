@@ -1,4 +1,4 @@
-# Exact PM bias/EDF of TOTDEV and HTOTDEV plus small-m MTOT/HTOT bias (source of src/edf.jl tables).
+# Exact PM bias/EDF of TOTDEV, PM bias of HTOTDEV and small-m MTOT/HTOT bias (source of src/edf.jl tables).
 
 using LinearAlgebra, Printf
 
