@@ -677,8 +677,8 @@ using Statistics
                 @test maximum(abs, r1.x .- r0.x) < 1e-7 * maximum(abs, r0.x)
                 @test maximum(abs, r1.y .- r0.y) < 1e-7 * maximum(abs, r0.y)
                 # The weights differ by rounding alone, in proportion to one rounding step of the largest reading
-                # over the best clock's step in τ₀. Errors of the largest possible size, 5 eps() * max|x| at
-                # every reading, move them by up to 1.5 times that ratio; real ones by about 0.05.
+                # over the best clock's step in τ₀. Measured: real rounding reaches 0.15 of that ratio, errors of
+                # 5 eps() times the reading at each epoch, with random signs, 1.45. Not a strict bound.
                 step = eps(max(maximum(abs, cc_at.x .+ c_cm), maximum(abs, cc_at.x)))
                 @test maximum(abs, r1.weights .- r0.weights) < 2 * step / sqrt(m_at[1].q1)
             end
