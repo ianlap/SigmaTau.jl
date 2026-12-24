@@ -111,6 +111,18 @@ end
         @test gapped.noise_type == full.noise_type
     end
 
+    @testset "random-walk FM is found at few averages, gap or not" begin
+        # The B1 ratio of gapped records is the drift-free one of complete records.
+        hits = zeros(Int, 2)
+        for seed in 1:60
+            y = cumsum(randn(Xoshiro(seed), 1024))
+            hits[1] += identify_noise(FrequencyData(y, 1.0), [64])[1] === :RWFM
+            y[400:501] .= NaN
+            hits[2] += identify_noise(FrequencyData(y, 1.0), [64])[1] === :RWFM
+        end
+        @test all(hits .>= 27)
+    end
+
     @testset "a gap-free record takes the same path either way" begin
         g = SigmaTau._gap_record(PhaseData(x, tau0))
         for est in (:adev, :mhdev, :mtie)

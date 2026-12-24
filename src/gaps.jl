@@ -289,7 +289,7 @@ function _gap_rn_at(v_det::Vector{Float64}, is_freq::Bool, m::Int)
     return (sqrt(s / (2.0 * n * Float64(m)^2)), ad[1], fsum / n)
 end
 
-function _gap_b1_alpha(v_det::Vector{Float64}, is_freq::Bool, m::Int, b1_length::Symbol)
+function _gap_b1_alpha(v_det::Vector{Float64}, is_freq::Bool, m::Int, b1_length::Symbol, detrended::Bool)
     g = is_freq ? _gap_record(FrequencyData(v_det, 1.0)) : _gap_record(PhaseData(v_det, 1.0))
     ad, na = _gap_core(:adev, g, [m])
     (na[1] >= 2 && isfinite(ad[1]) && ad[1] > 0) || return NaN
@@ -308,11 +308,19 @@ function _gap_b1_alpha(v_det::Vector{Float64}, is_freq::Bool, m::Int, b1_length:
     end
     n_avg = length(yb) ÷ m
     n_avg >= 2 || return NaN
-    B1 = var(yb) / avar
-    Nav = b1_length === :averaged ? n_avg : count(isfinite, v_det) - 1
-    Nav >= 2 || return NaN
     mus, alphas = (1, 0, -1, -2), (-2, -1, 0, 2)
-    b1s = (_b1_theory(Nav, 1), _b1_theory(Nav, 0), _b1_theory(Nav, -1), _b1_theory(Nav, -2))
+    r = (length(v_det) - !is_freq) / Float64(m)
+    hd, nh = detrended && b1_length === :averaged && r >= 5.0 ? _gap_core(:hdev, g, [m]) : ([NaN], [0])
+    if nh[1] >= 2 && hd[1] > 0 # the ratio of _noise_id_b1rn, over the record's span
+        B1 = var(yb) / hd[1]^2
+        b1s = (_b1_hadamard_theory(r, 1), _b1_hadamard_theory(r, 0),
+               _b1_hadamard_theory(r, -1), _b1_hadamard_theory(r, -2))
+    else
+        B1 = var(yb) / avar
+        Nav = b1_length === :averaged ? n_avg : count(isfinite, v_det) - 1
+        Nav >= 2 || return NaN
+        b1s = (_b1_theory(Nav, 1), _b1_theory(Nav, 0), _b1_theory(Nav, -1), _b1_theory(Nav, -2))
+    end
     mu_best, alpha_int = mus[end], alphas[end]
     for i in 1:(length(mus) - 1)
         if B1 > sqrt(b1s[i] * b1s[i + 1])
@@ -378,7 +386,7 @@ function _gap_noise_alphas(raw::Vector{Float64}, is_freq::Bool, m_values::Vector
             if mr == last_mr
                 alpha = last_b1
             else
-                alpha = _gap_b1_alpha(v_det, is_freq, mr, b1_length)
+                alpha = _gap_b1_alpha(v_det, is_freq, mr, b1_length, remove_drift)
                 last_mr, last_b1 = mr, alpha
             end
         end
