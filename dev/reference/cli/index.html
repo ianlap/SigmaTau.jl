@@ -52,9 +52,9 @@
         {
           &quot;tau&quot;: 1.0,
           &quot;dev&quot;: 9.807e-13,
-          &quot;ci_lower&quot;: 9.571e-13,
-          &quot;ci_upper&quot;: 1.006e-12,
-          &quot;edf&quot;: 800.0,
+          &quot;ci_lower&quot;: 9.552e-13,
+          &quot;ci_upper&quot;: 1.008e-12,
+          &quot;edf&quot;: 681.6,
           &quot;neff&quot;: 1022,
           &quot;noise_type&quot;: &quot;WFM&quot;
         },
@@ -63,7 +63,7 @@
     },
     …
   ],
-  &quot;elapsed_ms&quot;: 0.4858
+  &quot;elapsed_ms&quot;: 0.6867
 }</code></pre><p><code>record</code> describes the record after preparation and appears for every command that reads a record except <code>timescale</code> and <code>hat</code>:</p><table><tr><th style="text-align: left">Member</th><th style="text-align: left">Meaning</th></tr><tr><td style="text-align: left"><code>quantity</code></td><td style="text-align: left"><code>&quot;phase&quot;</code> or <code>&quot;frequency&quot;</code>, indicating what the file holds</td></tr><tr><td style="text-align: left"><code>n</code>, <code>tau0</code>, <code>span_s</code></td><td style="text-align: left">number of phase samples, sample interval, and their product in seconds</td></tr><tr><td style="text-align: left"><code>start</code></td><td style="text-align: left">UTC time of the first sample when provided by the file, else <code>&quot;&quot;</code></td></tr><tr><td style="text-align: left"><code>gaps</code></td><td style="text-align: left">number of missing samples</td></tr><tr><td style="text-align: left"><code>filled</code></td><td style="text-align: left">number of samples inserted by <code>--fill-gaps</code></td></tr><tr><td style="text-align: left"><code>outliers</code>, <code>outlier_t</code>, <code>outlier_x</code></td><td style="text-align: left">number of outliers flagged by <a href="../preprocessing/#SigmaTau.find_outliers"><code>find_outliers</code></a> under default settings, plus the times and phases of the first 500</td></tr><tr><td style="text-align: left"><code>drift_per_day</code></td><td style="text-align: left">least-squares slope of the fractional frequency, per day</td></tr><tr><td style="text-align: left"><code>removed_offset</code>, <code>removed_drift_per_day</code></td><td style="text-align: left">frequency offset and drift removed by <code>--remove-drift</code></td></tr><tr><td style="text-align: left"><code>series</code></td><td style="text-align: left">with <code>--series N</code>, the times and phases of the retained samples: all samples if the record has <code>N</code> or fewer, otherwise the first sample, the last sample, and the lowest, highest, and first missing (<code>null</code>) sample from each of <code>(N − 2) ÷ 3</code> equal stretches so plots preserve the full span, all outliers, and all gaps</td></tr></table><p><code>analysis</code> records the call settings for <code>analyze</code>, <code>check</code>, <code>spectrum</code>, <code>dynamic</code>, and <code>drift</code>. Within it, <code>tau_mode</code> names the averaging grid (or <code>&quot;m&quot;</code> when <code>--m</code> specifies explicit factors, which are listed in <code>m</code>), and <code>range</code> holds the two endpoints of <code>--range</code>.</p><p>Each entry of <code>results</code> corresponds to one deviation. Its <code>axis</code> is <code>&quot;sigma_x&quot;</code> for deviations in seconds (TDEV, HTDEV, TTOTDEV, MTIE, and TIE rms) and <code>&quot;sigma_y&quot;</code> for fractional-frequency deviations.</p><p>When a command fails with <code>--format json</code>, the object holds <code>error</code> and <code>exit_code</code> instead of results. <code>live</code> and <code>model</code>, which emit JSON only, follow this behavior without requiring <code>--format json</code>:</p><pre class="documenter-example-output"><code class="nohighlight hljs ansi">$ sigmatau analyze missing.dat --format json
 sigmatau: no such file: missing.dat
 {
@@ -79,13 +79,13 @@ sigmatau: no such file: missing.dat
   &quot;powerlaw&quot;: {
     &quot;deviation&quot;: &quot;mhdev&quot;,
     &quot;alphas&quot;: [0, -2],
-    &quot;h&quot;: [1.947e-24, 1.059e-29],
+    &quot;h&quot;: [1.948e-24, 1.05e-29],
     &quot;noise_types&quot;: [&quot;WFM&quot;, &quot;RWFM&quot;],
     &quot;mode&quot;: &quot;components&quot;,
     &quot;components&quot;: [
       {
         &quot;alpha&quot;: 0,
-        &quot;h&quot;: 1.947e-24,
+        &quot;h&quot;: 1.948e-24,
         &quot;tau_from&quot;: 1.0,
         &quot;tau_to&quot;: 8.0
       },
@@ -99,18 +99,18 @@ sigmatau: no such file: missing.dat
       {
         &quot;deviation&quot;: &quot;adev&quot;,
         &quot;tau&quot;: [1.0, 2.0, 4.0, …],
-        &quot;dev&quot;: [9.866e-13, 6.977e-13, 4.936e-13, …]
+        &quot;dev&quot;: [9.869e-13, 6.979e-13, 4.937e-13, …]
       },
       …
     ],
     &quot;sigma_at&quot;: {
       &quot;tau&quot;: [1.0, 10.0, 100.0],
-      &quot;adev&quot;: [9.866e-13, 3.131e-13, 1.292e-13]
+      &quot;adev&quot;: [9.869e-13, 3.132e-13, 1.29e-13]
     },
     &quot;clock_model&quot;: {
       &quot;R&quot;: 0.0,
-      &quot;q1&quot;: 9.734e-25,
-      &quot;q2&quot;: 2.091e-28,
+      &quot;q1&quot;: 9.739e-25,
+      &quot;q2&quot;: 2.072e-28,
       &quot;q3&quot;: 0.0
     }
   },
@@ -238,25 +238,25 @@ clock.dat,512.0,256.0,1.337e-10,2.255e-10,2.477e-10,-4.632e-11,3309,2.0e-10,225.
     &quot;predicted&quot;: {
       &quot;alphas&quot;: [2, 1, 0, …],
       &quot;noise_types&quot;: [&quot;WPM&quot;, &quot;FPM&quot;, &quot;WFM&quot;, …],
-      &quot;sigma&quot;: [9.186e-12, 3.459e-11, 1.509e-10],
-      &quot;quantile&quot;: [1.801e-11, 6.78e-11, 2.959e-10],
+      &quot;sigma&quot;: [9.197e-12, 3.465e-11, 1.513e-10],
+      &quot;quantile&quot;: [1.803e-11, 6.791e-11, 2.965e-10],
       &quot;budget&quot;: [
         [0.0, 0.0, 0.0],
         …
       ],
-      &quot;time_to_limit&quot;: 177.1
+      &quot;time_to_limit&quot;: 176.8
     }
   },
   …
 }</code></pre><p><code>drift</code> and <code>anchor</code> record the fit type and starting point used. <code>grow</code> holds <code>K</code> for <code>--grow</code> (with <code>train</code> set to <code>null</code>) and 0 otherwise, while <code>limit</code> is <code>null</code> without <code>--limit</code> and <code>time_to_limit</code> is <code>null</code> when the limit is not reached.</p><p><code>reference</code> equals <span>$\sqrt{6}$</span> times the time deviation at each holdover time, or <span>$\sqrt{20}$</span> times the Hadamard time deviation with <code>--fit-drift</code>: by definition, these are the RMS errors of predicting the next <span>$τ$</span>-average of phase from the two preceding averages with a line, or from the three preceding averages with a parabola. The <code>--grow 2</code> test (and <code>--grow 3</code> with <code>--fit-drift</code>) provides the single-reading least-squares counterpart; an entry is <code>null</code> when the record is too short for the deviation at that <span>$τ$</span>.</p><p>With <code>--fit</code>, <code>predicted</code> holds the <a href="../holdover/#SigmaTau.HoldoverPrediction"><code>HoldoverPrediction</code></a> of the power-law model fitted by <a href="../spectra/#SigmaTau.powerlaw_fit"><code>powerlaw_fit</code></a>: <code>sigma</code> and <code>quantile</code> give its RMS error and quantile at each holdover time, and <code>budget</code> gives the variance in s² contributed by each noise type in <code>alphas</code>. When model fitting fails, <code>predicted</code> holds an <code>error</code> message instead.</p><p>With <code>--kalman</code>, the predictor is the Kalman filter of a <a href="../spectra/#SigmaTau.ClockModel"><code>ClockModel</code></a>, matching <code>holdover(data, model)</code>. After one pass over the record, the filter propagates its estimate <span>$τ$</span> ahead from every sample past the initial training stretch without updates and compares it against the reading at that time. The model is built via <a href="../spectra/#SigmaTau.clock_model"><code>clock_model</code></a> from a <a href="../spectra/#SigmaTau.powerlaw_fit"><code>powerlaw_fit</code></a> on the initial training stretch alone (so noise levels are not learned from the scored readings): it holds white FM, random-walk FM, white PM reading noise, any flicker FM and flicker PM as <a href="../../explanation/clock_model/#Flicker-states">Markov states</a> over relevant averaging times up to the record length, and a drift state when <code>--fit-drift</code> is set.</p><pre class="documenter-example-output"><code class="nohighlight hljs ansi">$ sigmatau holdover clock.dat --train 512 --times 16,64,256 --kalman
 source,train,tau,rms,quantile,worst,mean,n,limit,time_to_limit,claimed
-clock.dat,512.0,16.0,5.788e-12,1.11e-11,2.366e-11,-5.997e-13,3549,,,5.278e-12
-clock.dat,512.0,64.0,2.075e-11,3.967e-11,7.375e-11,-4.107e-12,3501,,,1.703e-11
-clock.dat,512.0,256.0,1.036e-10,2.153e-10,2.765e-10,-3.197e-11,3309,,,6.302e-11</code></pre><p><code>claimed</code> is the standard deviation predicted by the filter at each holdover time. In JSON, <code>claimed</code> is an array alongside a <code>model</code> object containing <code>R</code>, <code>q1</code>, <code>q2</code>, <code>q3</code>, <code>flicker_fm</code>, and <code>flicker_pm</code> (with <code>anchor</code> set to <code>false</code>). <code>fit_tau_max</code> is the longest averaging time of the stretch fit (between one-eighth and one-quarter of the training stretch), beyond which <code>claimed</code> extrapolates the model (<a href="../holdover/#With-a-Kalman-filter-as-the-predictor">With a Kalman filter as the predictor</a>); an <code>rms</code> above <code>claimed</code> indicates more clock noise at that holdover time than the model captures.</p><h2 id="steer"><a class="docs-heading-anchor" href="#steer"><code>steer</code></a><a id="steer-1"></a><a class="docs-heading-anchor-permalink" href="#steer" title="Permalink"></a></h2><table><tr><th style="text-align: left">Option</th><th style="text-align: left">Meaning</th></tr><tr><td style="text-align: left"><code>--time-constant SECONDS</code></td><td style="text-align: left">gains of a critically damped loop with this time constant, by pole placement</td></tr><tr><td style="text-align: left"><code>--integral</code></td><td style="text-align: left">with <code>--time-constant</code>, add an integral gain acting on the running sum of phase</td></tr><tr><td style="text-align: left"><code>--cost P:F:U</code></td><td style="text-align: left">instead of <code>--time-constant</code>, gains minimizing the sum of <code>P</code>·phase², <code>F</code>·frequency², and <code>U</code>·steer² (with <code>P</code> and <code>U</code> positive)</td></tr><tr><td style="text-align: left"><code>--interval SECONDS</code></td><td style="text-align: left">time between steers as an integer multiple of the sample interval. Defaults to every sample</td></tr><tr><td style="text-align: left"><code>--train SECONDS</code></td><td style="text-align: left">length of the initial stretch used to fit the clock model. Defaults to a quarter of the record</td></tr><tr><td style="text-align: left"><code>--fit-drift</code></td><td style="text-align: left">add a drift state to the clock model, which the loop cancels ahead of feedback</td></tr><tr><td style="text-align: left"><code>--grid GRID</code>, <code>--m LIST</code></td><td style="text-align: left">averaging times, as in <code>analyze</code></td></tr></table><p>The input record represents the free-running clock against its reference, which the command replays through the loop described in <a href="../steering/">Steering</a>. Either <code>--time-constant</code> or <code>--cost</code> is required to obtain gains from <a href="../steering/#SigmaTau.steering_gains"><code>steering_gains</code></a> or <a href="../steering/#SigmaTau.lqg_gains"><code>lqg_gains</code></a>, and <a href="../steering/#SigmaTau.steer"><code>steer</code></a> generates the steered record. As in <code>holdover --kalman</code>, the clock model is fitted to the initial stretch alone while the loop runs over the full record and reports statistics from the end of that stretch onward; the stretch requires at least 65 samples and must leave 16 samples after it (at least 81 samples total, or 260 by default). The CSV output has one row per averaging time:</p><pre class="documenter-example-output"><code class="nohighlight hljs ansi">$ sigmatau steer clock.dat --time-constant 64 --m 1,16,256
+clock.dat,512.0,16.0,5.785e-12,1.11e-11,2.367e-11,-5.955e-13,3549,,,5.28e-12
+clock.dat,512.0,64.0,2.073e-11,3.968e-11,7.375e-11,-4.091e-12,3501,,,1.709e-11
+clock.dat,512.0,256.0,1.035e-10,2.151e-10,2.767e-10,-3.191e-11,3309,,,6.333e-11</code></pre><p><code>claimed</code> is the standard deviation predicted by the filter at each holdover time. In JSON, <code>claimed</code> is an array alongside a <code>model</code> object containing <code>R</code>, <code>q1</code>, <code>q2</code>, <code>q3</code>, <code>flicker_fm</code>, and <code>flicker_pm</code> (with <code>anchor</code> set to <code>false</code>). <code>fit_tau_max</code> is the longest averaging time of the stretch fit (between one-eighth and one-quarter of the training stretch), beyond which <code>claimed</code> extrapolates the model (<a href="../holdover/#With-a-Kalman-filter-as-the-predictor">With a Kalman filter as the predictor</a>); an <code>rms</code> above <code>claimed</code> indicates more clock noise at that holdover time than the model captures.</p><h2 id="steer"><a class="docs-heading-anchor" href="#steer"><code>steer</code></a><a id="steer-1"></a><a class="docs-heading-anchor-permalink" href="#steer" title="Permalink"></a></h2><table><tr><th style="text-align: left">Option</th><th style="text-align: left">Meaning</th></tr><tr><td style="text-align: left"><code>--time-constant SECONDS</code></td><td style="text-align: left">gains of a critically damped loop with this time constant, by pole placement</td></tr><tr><td style="text-align: left"><code>--integral</code></td><td style="text-align: left">with <code>--time-constant</code>, add an integral gain acting on the running sum of phase</td></tr><tr><td style="text-align: left"><code>--cost P:F:U</code></td><td style="text-align: left">instead of <code>--time-constant</code>, gains minimizing the sum of <code>P</code>·phase², <code>F</code>·frequency², and <code>U</code>·steer² (with <code>P</code> and <code>U</code> positive)</td></tr><tr><td style="text-align: left"><code>--interval SECONDS</code></td><td style="text-align: left">time between steers as an integer multiple of the sample interval. Defaults to every sample</td></tr><tr><td style="text-align: left"><code>--train SECONDS</code></td><td style="text-align: left">length of the initial stretch used to fit the clock model. Defaults to a quarter of the record</td></tr><tr><td style="text-align: left"><code>--fit-drift</code></td><td style="text-align: left">add a drift state to the clock model, which the loop cancels ahead of feedback</td></tr><tr><td style="text-align: left"><code>--grid GRID</code>, <code>--m LIST</code></td><td style="text-align: left">averaging times, as in <code>analyze</code></td></tr></table><p>The input record represents the free-running clock against its reference, which the command replays through the loop described in <a href="../steering/">Steering</a>. Either <code>--time-constant</code> or <code>--cost</code> is required to obtain gains from <a href="../steering/#SigmaTau.steering_gains"><code>steering_gains</code></a> or <a href="../steering/#SigmaTau.lqg_gains"><code>lqg_gains</code></a>, and <a href="../steering/#SigmaTau.steer"><code>steer</code></a> generates the steered record. As in <code>holdover --kalman</code>, the clock model is fitted to the initial stretch alone while the loop runs over the full record and reports statistics from the end of that stretch onward; the stretch requires at least 65 samples and must leave 16 samples after it (at least 81 samples total, or 260 by default). The CSV output has one row per averaging time:</p><pre class="documenter-example-output"><code class="nohighlight hljs ansi">$ sigmatau steer clock.dat --time-constant 64 --m 1,16,256
 source,tau,free,steered,predicted
-clock.dat,1.0,9.956e-13,9.96e-13,1.021e-12
-clock.dat,16.0,2.858e-13,2.996e-13,2.72e-13
-clock.dat,256.0,2.998e-13,1.557e-13,7.71e-14</code></pre><p><code>free</code> and <code>steered</code> are the Allan deviations of the original and steered records. <code>predicted</code> is the steady-state prediction from <code>steer(model, gains; readings=true)</code> for the settled loop including reading noise; it is empty when steers occur less often than every sample or when the model includes random-run FM.</p><pre class="documenter-example-output"><code class="nohighlight hljs ansi">$ sigmatau steer clock.dat --time-constant 64 --m 1,16,256 --format json
+clock.dat,1.0,9.956e-13,9.96e-13,1.024e-12
+clock.dat,16.0,2.858e-13,2.997e-13,2.717e-13
+clock.dat,256.0,2.998e-13,1.553e-13,7.711e-14</code></pre><p><code>free</code> and <code>steered</code> are the Allan deviations of the original and steered records. <code>predicted</code> is the steady-state prediction from <code>steer(model, gains; readings=true)</code> for the settled loop including reading noise; it is empty when steers occur less often than every sample or when the model includes random-run FM.</p><pre class="documenter-example-output"><code class="nohighlight hljs ansi">$ sigmatau steer clock.dat --time-constant 64 --m 1,16,256 --format json
 {
   …,
   &quot;steer&quot;: {
@@ -272,22 +272,22 @@ clock.dat,256.0,2.998e-13,1.557e-13,7.71e-14</code></pre><p><code>free</code> an
     &quot;drift&quot;: false,
     &quot;model&quot;: {
       &quot;R&quot;: 0.0,
-      &quot;q1&quot;: 9.686e-25,
+      &quot;q1&quot;: 9.641e-25,
       &quot;q2&quot;: 0.0,
       &quot;q3&quot;: 0.0,
-      &quot;flicker_fm&quot;: 9.178e-27,
-      &quot;flicker_pm&quot;: 4.048e-25
+      &quot;flicker_fm&quot;: 9.266e-27,
+      &quot;flicker_pm&quot;: 4.731e-25
     },
     &quot;tau&quot;: [1.0, 16.0, 256.0],
     &quot;free&quot;: [9.956e-13, 2.858e-13, 2.998e-13],
-    &quot;steered&quot;: [9.96e-13, 2.996e-13, 1.557e-13],
-    &quot;phase_rms&quot;: 2.751e-11,
-    &quot;steers_rms&quot;: 4.989e-15,
+    &quot;steered&quot;: [9.96e-13, 2.997e-13, 1.553e-13],
+    &quot;phase_rms&quot;: 2.739e-11,
+    &quot;steers_rms&quot;: 5.004e-15,
     &quot;predicted&quot;: {
       &quot;phase&quot;: 1.145e-11,
-      &quot;frequency&quot;: 1.871e-13,
-      &quot;steers&quot;: 3.386e-15,
-      &quot;adev&quot;: [1.021e-12, 2.72e-13, 7.71e-14]
+      &quot;frequency&quot;: 1.877e-13,
+      &quot;steers&quot;: 3.401e-15,
+      &quot;adev&quot;: [1.024e-12, 2.717e-13, 7.711e-14]
     }
   },
   …
@@ -366,9 +366,9 @@ clock.dat,256.0,2.998e-13,1.557e-13,7.71e-14</code></pre><p><code>free</code> an
               {
                 &quot;tau&quot;: 1.0,
                 &quot;dev&quot;: 9.055e-13,
-                &quot;ci_lower&quot;: 7.666e-13,
-                &quot;ci_upper&quot;: 1.164e-12,
-                &quot;edf&quot;: 12.15,
+                &quot;ci_lower&quot;: 7.583e-13,
+                &quot;ci_upper&quot;: 1.194e-12,
+                &quot;edf&quot;: 10.35,
                 &quot;neff&quot;: 1022,
                 &quot;noise_type&quot;: null
               },
@@ -386,9 +386,9 @@ clock.dat,256.0,2.998e-13,1.557e-13,7.71e-14</code></pre><p><code>free</code> an
               {
                 &quot;tau&quot;: 1.0,
                 &quot;dev&quot;: 2.233e-12,
-                &quot;ci_lower&quot;: 2.179e-12,
-                &quot;ci_upper&quot;: 2.291e-12,
-                &quot;edf&quot;: 800.0,
+                &quot;ci_lower&quot;: 2.175e-12,
+                &quot;ci_upper&quot;: 2.296e-12,
+                &quot;edf&quot;: 681.6,
                 &quot;neff&quot;: 1022,
                 &quot;noise_type&quot;: &quot;WFM&quot;
               },
@@ -444,5 +444,5 @@ ocxo.txt,mdev,0.1,1.298e-12,0.1116,2.41e-10</code></pre><p><code>dev</code> is t
     }
   ],
   &quot;done&quot;: true,
-  &quot;elapsed_ms&quot;: 0.01273
-}</code></pre><p><code>readings</code> lists the readings since the previous line, <code>n</code> gives the total count so far, and <code>dev</code> is <code>null</code> at averaging times that do not yet have two terms. The final line sets <code>&quot;done&quot;: true</code>, and without <code>--count</code>, a default grid extends up to 32 768 sample intervals.</p><h2 id="Exit-codes"><a class="docs-heading-anchor" href="#Exit-codes">Exit codes</a><a id="Exit-codes-1"></a><a class="docs-heading-anchor-permalink" href="#Exit-codes" title="Permalink"></a></h2><table><tr><th style="text-align: left">Code</th><th style="text-align: left">Meaning</th></tr><tr><td style="text-align: left">0</td><td style="text-align: left">success</td></tr><tr><td style="text-align: left">1</td><td style="text-align: left">usage: unknown command or option, unusable value, or missing file argument</td></tr><tr><td style="text-align: left">2</td><td style="text-align: left">input: missing or unreadable file, missing column, or unreachable source</td></tr><tr><td style="text-align: left">3</td><td style="text-align: left">analysis: record too short, or gaps present where an analysis disallows them</td></tr><tr><td style="text-align: left">4</td><td style="text-align: left">output: failure writing the file specified by <code>--out</code></td></tr></table><p>Errors print a single line beginning with <code>sigmatau:</code> to standard error. Misspelled commands and options suggest the closest match (for example, <code>sigmatau: unknown command analize; did you mean analyze?</code>), and a downstream reader closing a pipe early (as in <code>sigmatau analyze clock.dat | head</code>) is not treated as an error.</p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../ensemble/">« Clock ensembles</a><a class="docs-footer-nextpage" href="../../bibliography/">Bibliography »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 24 December 2026 14:17">Thursday 24 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+  &quot;elapsed_ms&quot;: 0.01354
+}</code></pre><p><code>readings</code> lists the readings since the previous line, <code>n</code> gives the total count so far, and <code>dev</code> is <code>null</code> at averaging times that do not yet have two terms. The final line sets <code>&quot;done&quot;: true</code>, and without <code>--count</code>, a default grid extends up to 32 768 sample intervals.</p><h2 id="Exit-codes"><a class="docs-heading-anchor" href="#Exit-codes">Exit codes</a><a id="Exit-codes-1"></a><a class="docs-heading-anchor-permalink" href="#Exit-codes" title="Permalink"></a></h2><table><tr><th style="text-align: left">Code</th><th style="text-align: left">Meaning</th></tr><tr><td style="text-align: left">0</td><td style="text-align: left">success</td></tr><tr><td style="text-align: left">1</td><td style="text-align: left">usage: unknown command or option, unusable value, or missing file argument</td></tr><tr><td style="text-align: left">2</td><td style="text-align: left">input: missing or unreadable file, missing column, or unreachable source</td></tr><tr><td style="text-align: left">3</td><td style="text-align: left">analysis: record too short, or gaps present where an analysis disallows them</td></tr><tr><td style="text-align: left">4</td><td style="text-align: left">output: failure writing the file specified by <code>--out</code></td></tr></table><p>Errors print a single line beginning with <code>sigmatau:</code> to standard error. Misspelled commands and options suggest the closest match (for example, <code>sigmatau: unknown command analize; did you mean analyze?</code>), and a downstream reader closing a pipe early (as in <code>sigmatau analyze clock.dat | head</code>) is not treated as an error.</p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../ensemble/">« Clock ensembles</a><a class="docs-footer-nextpage" href="../../bibliography/">Bibliography »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 24 December 2026 21:19">Thursday 24 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
