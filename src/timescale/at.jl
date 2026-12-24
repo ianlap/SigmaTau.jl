@@ -479,10 +479,20 @@ function _flush_real_row!(Xo::Matrix{Float64}, Yo::Matrix{Float64}, Wo::Matrix{F
     return nothing
 end
 
+function _third_smallest(v::Vector{Int}, use::Vector{Bool})
+    a = b = c = typemax(Int)
+    for i in eachindex(use)
+        use[i] || continue
+        x = v[i]
+        x < a ? ((a, b, c) = (x, a, b)) : x < b ? ((b, c) = (x, b)) : x < c && (c = x)
+    end
+    return c
+end
+
 function _at2_step(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix{Float64},
                    eps2_hist::Matrix{Float64}, sbt_hist::Matrix{Float64},
                    eps2::Vector{Float64}, sbt::Vector{Float64}, use::Vector{Bool},
-                   from_u::Vector{Int}, Lmax::Vector{Int}, read_rows::Vector{Int},
+                   from_u::Vector{Int}, u_min::Int, Lmax::Vector{Int}, read_rows::Vector{Int},
                    u_cnt::Int, n::Int, c_step::Int, tau::Float64, thr::Float64)
     count(use) < 3 && return 0, 0 # at least 3 active clocks are needed to identify which clock stepped
     inv_sax = inv_sbx = 0.0
@@ -494,7 +504,7 @@ function _at2_step(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix{
     best, u0_best, i_best = thr, 0, 0
     for i in eachindex(use)
         use[i] || continue
-        for lag in 2:min(Lmax[i] - 1, u_cnt - from_u[i])
+        for lag in 2:min(Lmax[i] - 1, u_cnt - max(from_u[i], u_min))
             u0 = u_cnt - lag
             n0 = read_rows[u0]
             s = (n - n0) / c_step # elapsed nominal steps, more than lag across a common gap
@@ -1058,11 +1068,17 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             @inbounds for i in 1:k
                 from_u[i] = max(blocked_u[i] + 1, joined_u[i], seed_u)
             end
+            u3 = _third_smallest(from_u, use) # with two clocks at its start a window cannot tell which one stepped
             u0, i0 = _at2_step(X, y_hist, Pf_hist, eps2_hist, sbt_hist, eps2, sbt, use,
-                               from_u, Lmax, read_rows, u_cnt, n, c_step, dt_nom, step_threshold)
+                               from_u, u3, Lmax, read_rows, u_cnt, n, c_step, dt_nom, step_threshold)
             if i0 > 0 # detected step: rewind and rerun without clock i0
+                i0 = _at2_blame(X, y_hist, Pf_hist, eps2_hist, sbt_hist, use, from_u, u0, read_rows[u0], n, c_step, dt_nom, i0)
+                if u_cnt - u3 < Lmax[i0] # the step may be older than the third clock
+                    u1, _ = _at2_step(X, y_hist, Pf_hist, eps2_hist, sbt_hist, eps2, sbt, use, from_u, 1,
+                                      Lmax .+ (u_cnt - u3), read_rows, u_cnt, n, c_step, dt_nom, step_threshold)
+                    u1 >= from_u[i0] && (u0 = u1)
+                end
                 n0 = read_rows[u0]
-                i0 = _at2_blame(X, y_hist, Pf_hist, eps2_hist, sbt_hist, use, from_u, u0, n0, n, c_step, dt_nom, i0)
                 unread = max(0, n - n0 - (u_cnt - u0) * round(Int, dt_read / tau0)) # a gap does not count
                 blocked[i0] = n0 + max(1, round(Int, tmin[i0] / tau0)) + unread
                 blocked_u[i0] = u0 + max(1, round(Int, tmin[i0] / dt_read))

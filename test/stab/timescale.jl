@@ -243,6 +243,23 @@ using Statistics
         @test early == 20
         @test joined == 20
         @test false_e <= 1
+        # A step while one of three clocks is away: two clocks cannot tell which one stepped, so the decision
+        # waits for the third, and the rewind goes back to the step itself.
+        for (s_aw, D) in (([1.0, 2.0, 3.0], 10), ([1.0, 1.0, 1.0], 60))
+            blamed, peak = [0, 0, 0], Float64[]
+            for sd in 1:20
+                xa = cumsum(1e-12 .* randn(Xoshiro(9970 + sd), 400, 3) .* s_aw'; dims=1)
+                xa[150:149+D, 3] .= NaN
+                n_st = 150 + D ÷ 2
+                xs = copy(xa)
+                xs[n_st+1:end, 1] .+= 12e-12 .* (1:400-n_st)
+                r0, rs = (timescale(ClockComparisons(z, 1.0); algorithm=:at2, tau_min=32.0, steps=:best) for z in (xa, xs))
+                blamed .+= iszero.([rs.weights[n_st+25, 1], rs.weights[n_st+25, 2], rs.weights[165+D, 3]])
+                push!(peak, maximum(abs, timescale_phase(rs).x[n_st:300] .- timescale_phase(r0).x[n_st:300]))
+            end
+            @test blamed == [20, 0, 0]
+            @test median(peak) < 100e-12
+        end
         # A common gap longer than the exclusion does not use it up: a large step inside it leaves the scale.
         for (n_st, G, tm) in ((200, 20, nothing), (200, 60, 32.0), (120, 9, nothing))
             kept = 0

@@ -411,11 +411,13 @@ window. The step is attributed to the clock whose frequency change departs
 most, in units of its standard deviation, from the inverse-variance mean of
 the changes of the other clocks, again with the variances at the start of the
 window. Steps are looked for
-provided at least three clocks are active (with two clocks, both
-exhibit the same opposite frequency change and attribution is unidentifiable)
-and the window does not precede the clock's latest join,
-its post-step return, or the reading at which the starting variances were
-seeded.
+provided the window does not precede the clock's latest join, its post-step
+return, or the reading at which the starting variances were seeded, and holds at
+least three clocks from its start on (with two clocks, both exhibit the same
+opposite frequency change and attribution is unidentifiable). A step while only
+two clocks are read is therefore looked for once a third is back, and the rerun
+then starts at the step itself. If a clock is away so long that the others have
+taken up the step in their ``y_i``, the returning clock may be blamed instead.
 
 When a step is detected, the scale reruns from the step epoch with that
 clock's weight set to zero and its ``P`` raised to ``σ_α^2``, suppressing
