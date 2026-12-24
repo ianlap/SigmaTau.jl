@@ -502,11 +502,23 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     E[n, i] = X[n, i] - xhat[i]
                     est = use[i] || n <= blocked[i]
                     if at1 && have_var && est && n_use > 1 # sole active clock's error against itself is zero
-                        ehat2 = bias === :paper ? (abs(E[n, i]) + (use[i] ? 2eps_x2 / sqrt(2π * eps2[i]) : 0.0))^2 :
-                                E[n, i]^2 / (1 - min(wu[i], 0.999))
-                        n_eps[i] += 1
-                        n_eff = min(Float64(n_eps[i] - 1)^0.75, N_tau_step) # sub-linear causal warm-up to memory
-                        eps2[i] = max((ehat2 + n_eff * eps2[i]) / (1.0 + n_eff), floatmin())
+                        if bias === :paper
+                            ehat2 = (abs(E[n, i]) + (use[i] ? 2eps_x2 / sqrt(2π * eps2[i]) : 0.0))^2
+                            n_eps[i] += 1
+                            n_eff = min(Float64(n_eps[i] - 1)^0.75, N_tau_step) # sub-linear causal warm-up to memory
+                            eps2[i] = max((ehat2 + n_eff * eps2[i]) / (1.0 + n_eff), floatmin())
+                        else
+                            other_w = 0.0 # compute 1 - w_i without cancellation or a 0.999 cap
+                            for j in 1:k
+                                j != i && (other_w += wu[j])
+                            end
+                            if other_w > 0.0
+                                ehat2 = E[n, i]^2 / other_w
+                                n_eps[i] += 1
+                                n_eff = min(Float64(n_eps[i] - 1)^0.75, N_tau_step)
+                                eps2[i] = max((ehat2 + n_eff * eps2[i]) / (1.0 + n_eff), floatmin())
+                            end
+                        end
                     end
                     if est
                         yhat = (X[n, i] - X[prev, i]) / dt

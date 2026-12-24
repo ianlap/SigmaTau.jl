@@ -177,6 +177,27 @@ using Statistics
         at_full = timescale(c3; bias=:exact)
         at_solo = timescale(ClockComparisons(x3, 1.0); bias=:exact)
         @test at_solo.weights[4050, 1] ≈ at_full.weights[4050, 1] atol=0.02
+        # Without the 0.999 guard, a dominant clock above weight 0.999 still loses
+        # weight when it degrades instead of locking into an absorbing corner.
+        let tau0_d = 86400.0, N_d = 600, s_d = [1e-15, 1e-15, 1e-12, 1e-12]
+            stuck = 0
+            for sd in 1:20
+                rng = Xoshiro(5300 + sd)
+                xd = zeros(N_d, 4)
+                for j in 1:4
+                    p = 0.0
+                    for n in 2:N_d
+                        a = (j == 1 && n > 150) ? 1e-11 * sqrt(tau0_d) : s_d[j] * sqrt(tau0_d)
+                        p += a * randn(rng)
+                        xd[n, j] = p
+                    end
+                end
+                xd[51:end, 2] .= NaN # remaining maser enters >0.999 weight before failing at day 151
+                rd = timescale(ClockComparisons(xd .- xd[:, 3], tau0_d); tau_min=1e9)
+                stuck += rd.weights[end, 1] > 0.1
+            end
+            @test stuck == 0
+        end
     end
 
     @testset "a clock that joins late starts from its own readings" begin
