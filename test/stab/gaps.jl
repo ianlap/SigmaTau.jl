@@ -199,13 +199,13 @@ end
     end
 
     @testset "exact gap-mask EDF for multi-block and random gaps" begin
-        # Exact quadratic-form EDF tr(QΣ)² / tr((QΣ)²) for Greenhall-Riley covariance Σ.
-        function exact_gr_edf(est, dat, alpha, m)
+        # Exact quadratic-form EDF tr(QΣ)² / tr((QΣ)²) for instantaneous FM and Greenhall-Riley PM covariance Σ.
+        function exact_gap_edf(est, dat, alpha, m)
             g = SigmaTau._gap_record(dat)
             Nloc = length(g.x)
             d = (est === :adev || est === :mdev) ? 2 : 3
-            # Greenhall-Riley discrete-time covariance at lag k: proportional to _compute_sx(k, 1, alpha)
-            S = [SigmaTau._compute_sx(Float64(abs(i - j)), 1.0, alpha) for i in 1:Nloc, j in 1:Nloc]
+            F = alpha <= 0 ? Inf : 1.0
+            S = [SigmaTau._compute_sx(Float64(abs(i - j)), F, alpha) for i in 1:Nloc, j in 1:Nloc]
             # Verify sign on one difference stencil (sign cancels in tr(A)^2 / tr(A^2), kept positive for clarity)
             Q = zeros(Nloc, Nloc)
             span = est === :adev ? 2m : est === :hdev ? 3m : est === :mdev ? 3m - 1 : 4m - 1
@@ -247,14 +247,14 @@ end
         f128 = FrequencyData(y128, 1.0)
 
         for (est, fn, alphas, ms_chk) in (
-                (:adev,  adev,  ((:WPM, 2), (:FPM, 1), (:WFM, 0), (:FFM, -1), (:RWFM, -2)), (8, 16)),
-                (:mdev,  mdev,  ((:WPM, 2), (:FPM, 1), (:WFM, 0), (:FFM, -1), (:RWFM, -2)), (4, 8)),
-                (:hdev,  hdev,  ((:WPM, 2), (:FPM, 1), (:WFM, 0), (:RWFM, -2), (:FWFM, -3), (:RRFM, -4)), (8, 16)),
-                (:mhdev, mhdev, ((:WPM, 2), (:WFM, 0), (:RWFM, -2), (:FWFM, -3), (:RRFM, -4)), (4,)))
+                (:adev,  adev,  ((:WPM, 2), (:FPM, 1), (:WFM, 0), (:FFM, -1), (:RWFM, -2)), (1, 2, 8, 16)),
+                (:mdev,  mdev,  ((:WPM, 2), (:FPM, 1), (:WFM, 0), (:FFM, -1), (:RWFM, -2)), (1, 2, 4, 8)),
+                (:hdev,  hdev,  ((:WPM, 2), (:FPM, 1), (:WFM, 0), (:RWFM, -2), (:FWFM, -3), (:RRFM, -4)), (1, 2, 8, 16)),
+                (:mhdev, mhdev, ((:WPM, 2), (:WFM, 0), (:RWFM, -2), (:FWFM, -3), (:RRFM, -4)), (1, 2, 4)))
             for dat in (p128, f128), (nz, a) in alphas, m in ms_chk
                 r = fn(dat, [m]; noise=nz)
                 isfinite(r.dev[1]) || continue
-                ref = exact_gr_edf(est, dat, a, m)
+                ref = exact_gap_edf(est, dat, a, m)
                 @test isapprox(r.edf[1], ref; rtol=0.015)
             end
         end
@@ -270,5 +270,13 @@ end
         # Asymptotic branch of _sx_fpm_unmod matches the exact integer difference at k = 65
         exact65 = 2.0 * SigmaTau._g1_int(65) - SigmaTau._g1_int(64) - SigmaTau._g1_int(66) + 2.0 * log(64.0)
         @test isapprox(SigmaTau._sx_fpm_unmod(65, 64), exact65; atol=1e-11)
+
+        # Fixed 256-bit exact values for gapped modified flicker FM at m > 32 (gaps.jl:748)
+        x300 = zeros(300)
+        x300[120:145] .= NaN
+        g300 = SigmaTau._gap_record(PhaseData(x300, 1.0))
+        @test isapprox(SigmaTau._gap_edf(:mdev,  g300, -1, 36), 2.665388; rtol=1e-5)
+        @test isapprox(SigmaTau._gap_edf(:mhdev, g300, -1, 36), 1.097971; rtol=1e-5)
+        @test isapprox(SigmaTau._gap_edf(:mhdev, g300, -3, 36), 1.049962; rtol=1e-5)
     end
 end

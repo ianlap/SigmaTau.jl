@@ -93,3 +93,34 @@ end
     @test edf(12, 25) ≈ 1
     @test edf(3 * 10^7, 10^8) ≈ edf(3 * 10^4, 10^5) rtol = 1e-6
 end
+
+@testset "PDEV EDF on FM noises is exact for instantaneous readings at m = 2 to 8" begin
+    edf(noise, m, N) = SigmaTau.calculate_edf(:pdev, [1.0], [noise], [m], [Float64(m)], N, N - 1.0)[1]
+    # Exact lag sums for continuous noise read at an instant (N = 64, 256, 1024, 4096), 256-bit arithmetic
+    for (noise, m, values) in (
+            (:WFM,  2, (40.4494, 168.4456, 680.4447, 2728.4445)),
+            (:FFM,  2, (41.8827, 174.6042, 705.5017, 2829.0940)),
+            (:RWFM, 2, (34.7356, 145.0790, 586.4580, 2351.9752)),
+            (:RWFM, 8, (6.5411,  31.3801,  130.7868, 528.4226)))
+        @test all(isapprox.(edf.(noise, m, (64, 256, 1024, 4096)), values; atol=1e-3))
+    end
+    # Exact quadratic form tr(QΣ)² / tr((QΣ)²) directly from the kernel and continuous instantaneous GACV
+    N = 21
+    gacv(α, k) = (t = abs(Float64(k)); α == 0 ? -t : α == -1 ? (t == 0 ? 0.0 : t^2 * log(t)) : t^3)
+    for (noise, α) in ((:WFM, 0), (:FFM, -1), (:RWFM, -2))
+        S = [gacv(α, i - j) for i in 1:N, j in 1:N]
+        for m in 2:8
+            form(i...) = pdev(PhaseData([Float64(k in i) for k in 1:N], 1.0), [m]; ci=false).dev[1]^2
+            d = form.(1:N)
+            Q = [i == j ? d[i] : (form(i, j) - d[i] - d[j]) / 2 for i in 1:N, j in 1:N]
+            A = Q * S
+            @test edf(noise, m, N) ≈ sum(A[i, i] for i in 1:N)^2 / sum(A .* A') rtol = 1e-8
+        end
+    end
+    # Single window, no window (also above m = 8), and flicker tail scaling
+    for noise in (:WFM, :FFM, :RWFM)
+        @test edf(noise, 8, 17) ≈ 1.0
+        @test isnan(edf(noise, 8, 16)) && isnan(edf(noise, 9, 18))
+        @test edf(noise, 8, 10^6) / (10^6 - 16) ≈ edf(noise, 8, 10^4) / (10^4 - 16) rtol = 1e-3
+    end
+end

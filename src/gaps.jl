@@ -688,7 +688,8 @@ function _mask_autocorr(mask::Vector{Bool}, J::Int)
 end
 
 """
-Exact Greenhall-Riley EDF `n² / (n + 2 Σ c_I(j) ρ(j)²)` from the valid-term mask autocorrelation `c_I(j)`.
+Exact gap-mask EDF `n² / (n + 2 Σ c_I(j) ρ(j)²)` from the valid-term mask autocorrelation `c_I(j)`.
+Uses instantaneous phase noise for FM (`alpha <= 0`) and Greenhall-Riley for PM (`alpha > 0`).
 """
 function _gap_edf(est::Symbol, g::_GapRecord, alpha::Int, m::Int)
     d = (est === :adev || est === :mdev) ? 2 : 3
@@ -698,6 +699,58 @@ function _gap_edf(est::Symbol, g::_GapRecord, alpha::Int, m::Int)
     n = count(mask)
     n < 2 && return NaN
     M = length(mask)
+    if alpha <= 0
+        mod = (est === :mdev || est === :mhdev) && m > 1
+        even = iseven(alpha)
+        J = min(M - 1, even ? ((mod ? d + 1 : d) * m - 1) : _INST_FLICKER_LAGS * m)
+        ac = _mask_autocorr(mask, J)
+        denom = Float64(n)
+        inv_m = 1.0 / Float64(m)
+        if !mod
+            sz0 = _sz_inst_unmod(0.0, alpha, d)
+            (isfinite(sz0) && sz0 != 0.0) || return NaN
+            inv_sz0_2 = 1.0 / (sz0 * sz0)
+            @inbounds for j in 1:J
+                cj = ac[j + 1]
+                cj > 0.5 || continue
+                r = _sz_inst_unmod(j * inv_m, alpha, d)
+                denom += 2.0 * cj * (r * r * inv_sz0_2)
+            end
+        elseif even
+            inv_m2 = inv_m * inv_m
+            sz0 = _sz_inst_mod_even(0.0, alpha, d, inv_m2)
+            (isfinite(sz0) && sz0 != 0.0) || return NaN
+            inv_sz0_2 = 1.0 / (sz0 * sz0)
+            @inbounds for j in 1:J
+                cj = ac[j + 1]
+                cj > 0.5 || continue
+                r = _sz_inst_mod_even(j * inv_m, alpha, d, inv_m2)
+                denom += 2.0 * cj * (r * r * inv_sz0_2)
+            end
+        elseif m <= _INST_ODD_M
+            sz = _sz_inst_mod_odd_vec(alpha, d, m, J)
+            sz0 = sz[1]
+            (isfinite(sz0) && sz0 != 0.0) || return NaN
+            inv_sz0_2 = 1.0 / (sz0 * sz0)
+            @inbounds for j in 1:J
+                cj = ac[j + 1]
+                cj > 0.5 || continue
+                r = sz[j + 1]
+                denom += 2.0 * cj * (r * r * inv_sz0_2)
+            end
+        else
+            sz0 = _sz_inst_mod_cont_odd(0.0, alpha, d)
+            (isfinite(sz0) && sz0 != 0.0) || return NaN
+            inv_sz0_2 = 1.0 / (sz0 * sz0)
+            @inbounds for j in 1:J
+                cj = ac[j + 1]
+                cj > 0.5 || continue
+                r = _sz_inst_mod_cont_odd(j * inv_m, alpha, d)
+                denom += 2.0 * cj * (r * r * inv_sz0_2)
+            end
+        end
+        return Float64(n)^2 / denom
+    end
     sz0 = _sz_exact_lag(0, m, F, alpha, d)
     (isfinite(sz0) && sz0 != 0.0) || return NaN
     inv_sz0_2 = 1.0 / (sz0 * sz0)

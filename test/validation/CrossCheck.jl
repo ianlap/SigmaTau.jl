@@ -169,6 +169,34 @@ allandeviations_dev_rows() = _dev_rows(AD, "AllanDeviations.jl σ")
 
 # allantools EDF / CI / noise ID / spectra / dynamic
 
+# Test-only Greenhall & Riley (2003) §3.6 averaged-phase EDF, kept here to verify the published
+# allantools and Stable32 reference tables without changing the package's instantaneous-reading model.
+function _gr_averaged_edf(alpha::Int, d::Int, m::Int, F::Int, S::Int, N::Int)
+    alpha + 2d <= 1 && return NaN
+    L = m / F + m * d
+    N < L && return NaN
+    M = 1 + floor(Int, S * (N - L) / m)
+    J, r, Jm = min(M, (d + 1) * S), M / S, SigmaTau._GR_JMAX
+    if F == 1
+        J <= Jm && return 1 / SigmaTau._gr_inv_edf(alpha, d, J, M, Float64(S), 1.0)
+        if r >= d + 1
+            a0, a1 = SigmaTau._gr_table(SigmaTau._GR_TABLE1, alpha, d)
+            return 1 / ((a0 - a1 / r) / r)
+        end
+        return 1 / SigmaTau._gr_inv_edf(alpha, d, Jm, Jm, Jm / r, 1.0)
+    end
+    F == m || return 1 / SigmaTau._gr_inv_edf(alpha, d, J, M, Float64(S), Float64(F))
+    if alpha <= 0
+        J <= Jm && return 1 / SigmaTau._gr_inv_edf(alpha, d, J, M, Float64(S), m * (d + 1) <= Jm ? Float64(m) : Inf)
+        if r >= d + 1
+            a0, a1 = SigmaTau._gr_table(SigmaTau._GR_TABLE2, alpha, d)
+            return 1 / ((a0 - a1 / r) / r)
+        end
+        return 1 / SigmaTau._gr_inv_edf(alpha, d, Jm, Jm, Jm / r, Inf)
+    end
+    return _calc_edf_core(alpha, d, m, F, S, N)
+end
+
 _alpha_sym(a) = a == 2 ? :WPM : a == 1 ? :FPM : a == 0 ? :WFM : a == -1 ? :FFM : :RWFM
 # Stable32's bias factor for its α: the published tables alone.
 s32_bias(α, var, ms, N) = bias_correction(_alpha_sym.(α), var, ms, N; published=true)
@@ -183,10 +211,10 @@ function allantools_edf_rows()
         N = parse(Int, r["N"])
         ref = _f(r["edf"])
         if fam == "overlapping"
-            got = _calc_edf_core(a, d, m, m, m, N)
+            got = a <= 0 ? _gr_averaged_edf(a, d, m, m, m, N) : _calc_edf_core(a, d, m, m, m, N)
             est = d == 2 ? "oadev" : "ohdev"
         elseif fam == "modified"
-            got = _calc_edf_core(a, d, m, 1, m, N)
+            got = a <= 0 ? _gr_averaged_edf(a, d, m, 1, m, N) : _calc_edf_core(a, d, m, 1, m, N)
             est = d == 2 ? "mdev" : "mhdev"
         elseif fam in ("totdev", "mtotdev")
             # SP1065 Table 7: edf = b·T/τ − c. allantools takes T/τ = N/m;
@@ -209,6 +237,8 @@ function allantools_edf_rows()
             tol, note = Inf, "allantools' edf_greenhall cannot reach Table 2's α = −4 row"
         elseif isnan(ref) && est == "oadev" && a == 2
             tol, note = Inf, "allantools raises for white PM when ⌈M/S⌉ ≤ d; SigmaTau sums the series"
+        elseif a <= 0 && est in ("oadev", "ohdev", "mdev", "mhdev")
+            note = "averaged-phase reference helper; live SigmaTau uses instantaneous FM phase readings"
         end
         push!(rows, Row("allantools EDF", "N=$N α=$a", est, m, ref, got, tol, note))
     end
@@ -313,6 +343,16 @@ function s32_ci_tol(est, m, α)
     return (S32_TOL_CI, "")
 end
 
+# Compute Stable32's averaged-phase EDF for FM rows of the Allan/Hadamard families (and m = 1).
+function _s32_edf(method::Symbol, α::Int, m::Int, σ::Float64, N::Int, T::Float64)
+    if α <= 0 && (method in (:adev, :mdev, :hdev, :mhdev) || (method in (:mtotdev, :ttotdev, :htotdev, :mhtotdev) && m == 1))
+        d = (method === :hdev || method === :mhdev || method === :htotdev || method === :mhtotdev) ? 3 : 2
+        F = ((method === :mdev || method === :mhdev) && m > 1) ? 1 : m
+        return _gr_averaged_edf(α, d, m, F, m, N)
+    end
+    return calculate_edf(method, [σ], [_alpha_sym(α)], [m], [Float64(m)], N, T)[1]
+end
+
 function stable32_rows()
     p = phasedat()
     N = length(p.x)
@@ -335,10 +375,20 @@ function stable32_rows()
             end
             push!(rows, Row("Stable32 σ", "PHASE.DAT", est, r.m, r.sigma, σ, S32_TOL_SIGMA, σnote))
             push!(rows, Row("Stable32 α", "PHASE.DAT", est, r.m, r.alpha, a_st, 0.0, ""))
-            # CI with SigmaTau's own noise ID (the default API output)
+            # CI: use the averaged-phase helper for FM Allan/Hadamard rows (and m = 1) to verify
+            # Stable32's numbers at their original tolerance; live SigmaTau uses instantaneous readings.
             tol, cinote = s32_ci_tol(est, r.m, r.alpha)
-            push!(rows, Row("Stable32 CI", "PHASE.DAT", est * " lo", r.m, r.lo, res.ci[k].lo, tol, cinote))
-            push!(rows, Row("Stable32 CI", "PHASE.DAT", est * " hi", r.m, r.hi, res.ci[k].hi, tol, cinote))
+            if a_st <= 0 && !isinf(tol) &&
+               (method in (:adev, :mdev, :hdev, :mhdev) || (method in (:mtotdev, :ttotdev, :htotdev, :mhtotdev) && r.m == 1))
+                edf_ref = _s32_edf(method, a_st, r.m, res.dev[k] / scale(r.m), N, T)
+                lo_ref, hi_ref = confidence_intervals([res.dev[k] / scale(r.m)], [edf_ref], 0.683)
+                ci_lo, ci_hi = lo_ref[1] * scale(r.m), hi_ref[1] * scale(r.m)
+                cinote = "averaged-phase reference helper; live SigmaTau uses instantaneous FM phase readings"
+            else
+                ci_lo, ci_hi = res.ci[k].lo, res.ci[k].hi
+            end
+            push!(rows, Row("Stable32 CI", "PHASE.DAT", est * " lo", r.m, r.lo, ci_lo, tol, cinote))
+            push!(rows, Row("Stable32 CI", "PHASE.DAT", est * " hi", r.m, r.hi, ci_hi, tol, cinote))
         end
     end
     for (file, est, f) in S32_ALLTAU
@@ -374,9 +424,13 @@ function stable32_ci_forced_alpha_rows()
         for r in read_s32(file)
             m = r.m
             σ = r.sigma / scale(m)                       # back to the σ_y statistic
-            edf = calculate_edf(method, [σ], [_alpha_sym(r.alpha)], [m], [Float64(m)], N, T)[1]
+            edf = _s32_edf(method, r.alpha, m, σ, N, T)
             lo, hi = confidence_intervals([σ], [edf], 0.683)
             tol, cinote = s32_ci_tol(est, m, r.alpha)
+            if r.alpha <= 0 && !isinf(tol) &&
+               (method in (:adev, :mdev, :hdev, :mhdev) || (method in (:mtotdev, :ttotdev, :htotdev, :mhtotdev) && m == 1))
+                cinote = "averaged-phase reference helper; live SigmaTau uses instantaneous FM phase readings"
+            end
             push!(rows, Row("Stable32 CI (S32 α)", "PHASE.DAT", est * " lo", m, r.lo, lo[1] * scale(m), tol, cinote))
             push!(rows, Row("Stable32 CI (S32 α)", "PHASE.DAT", est * " hi", m, r.hi, hi[1] * scale(m), tol, cinote))
         end

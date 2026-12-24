@@ -85,18 +85,18 @@ removes the bias is an estimate as well
 
 | Estimator | EDF model | Source |
 |:---|:---|:---|
-| `adev`, `hdev` | full algorithm for the overlapped estimators, from the generalized autocovariance of each noise type | [Greenhall and Riley (2003), §3.6](@cite greenhall-2003-edf-stability) |
-| `mdev`, `mhdev` | the same algorithm for the modified variances | the same |
+| `adev`, `hdev` | continuous phase noise read at an instant on FM noises (`α ≤ 0`), matching the "old edf" of Greenhall and Riley; Greenhall–Riley §3.6 on PM noises | [Greenhall and Riley (2003), §3.6 and §4](@cite greenhall-2003-edf-stability) |
+| `mdev`, `mhdev` | the same instantaneous-reading model on FM noises (exact discrete box average of phase); Greenhall–Riley §3.6 on PM noises | the same |
 | `tdev`, `htdev` | the EDF of `mdev`, `mhdev`: the time deviations are those deviations scaled | |
-| `adev`, `hdev` with `overlapping=false` | the same algorithm for terms one averaging time apart | the same, §3.1 |
-| `totdev` | ``b\,T/τ - c`` on the FM noises (exact rational EDF below ``8τ_0`` on white FM); a model of this package on PM noise | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [Total estimators on PM noise](@ref) |
-| `mtotdev`, `ttotdev`, `htotdev`, `mhtotdev` | sum over the lag between windows | [EDF of the total estimators and Thêo1](@ref) |
+| `adev`, `hdev` with `overlapping=false` | the same model for terms one averaging time apart | the same, §3.1 |
+| `totdev` | ``b\,T/τ - c`` on the FM noises (exact rational EDF below ``8τ_0`` on white FM); a model of this package on PM noise; `adev` EDF at ``m = 1`` | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [Total estimators on PM noise](@ref) |
+| `mtotdev`, `ttotdev`, `htotdev`, `mhtotdev` | sum over the lag between windows from ``m = 2``; parent EDF at ``m = 1`` | [EDF of the total estimators and Thêo1](@ref) |
 | `theo1`, `theoh` | the same sum and, with the bias removed, reduced on FM noise for the scatter of the bias ratio (a model of this package, below) and `NaN` (no interval) on PM noise; `theoh` takes the EDF of `adev` below its crossover | the same |
-| `pdev` | exact sum over the lag between windows on white PM; published approximation for flicker PM to random-walk FM | [Vernotte et al. (2021)](@cite vernotte-2021-pvar-noninteger), Eq. (19) and Eqs. (16) and (18) |
+| `pdev` | exact sum over the lag between windows on white PM (all ``m ≥ 2``) and on FM noises at ``m = 2`` to 8 (instantaneous readings); published approximation on flicker PM and from ``m = 9`` on FM; `adev` EDF at ``m = 1`` | [Vernotte et al. (2021)](@cite vernotte-2021-pvar-noninteger), Eq. (19) and Eqs. (16), (18), (22)–(24) |
 | `mtie`, `tierms` | none: no interval | |
 
-At ``m = 1`` the total deviations equal their parent term for term, or a
-fixed fraction of it, and take its EDF.
+At ``m = 1`` the total deviations and `pdev` equal their parent (`adev` or
+`hdev`) term for term, or a fixed fraction of it, and take its EDF.
 
 The result also carries `neff`, the number of terms averaged. It is not the
 EDF: overlapping terms are correlated, and the 2048 terms at the last point
@@ -104,8 +104,71 @@ of the first example hold only a few degrees of freedom.
 
 On a record with gaps the estimators that skip missing samples compute the
 EDF directly from the autocorrelation of their valid-term mask and the
-Greenhall–Riley generalized autocovariance of the noise type, accounting for
-multi-block and random dropouts ([Timestamps and gaps](@ref)).
+generalized autocovariance of the noise type (instantaneous on FM,
+Greenhall–Riley on PM), accounting for multi-block and random dropouts
+([Timestamps and gaps](@ref)).
+
+### Readings assumed by the intervals
+
+On FM noises (`α = 0` to `−4`), the EDFs of `adev`, `mdev`, `hdev`, `mhdev`
+(overlapping, non-overlapping, and gap-skipping), `pdev` at `m = 1` to 8, and
+the total estimators at `m = 1` assume **phase read at an instant** (effective
+measurement bandwidth wide compared with ``1/τ_0``). Their generalized phase
+autocovariances are ``-|t|``, ``t^2 \ln|t|``, ``|t|^3``, ``-t^4 \ln|t|``, and
+``-|t|^5``. This matches records from time-interval counters timing 1 PPS or
+10 PPS zero crossings ([Banerjee and Matsakis (2023)](@cite banerjee-2023-timekeeping)),
+wideband dual-mixer phase comparators, and gap-free plain reciprocal
+(``Π``-type) frequency counters summed to phase, where each frequency sample is
+``[x((k+1)τ_0) - x(kτ_0)]/τ_0``. It agrees with the "old edf" column of
+[Greenhall and Riley (2003), §4](@cite greenhall-2003-edf-stability) and
+removes the step that their published algorithm introduces when switching to
+``F = ∞`` above 100 terms.
+
+By contrast, [Greenhall and Riley (2003), Eq. (2)](@cite greenhall-2003-edf-stability)
+models each phase reading as an average over the full sampling interval
+``τ_0`` (appropriate for phase-averaging time-tag analyzers), and instruments
+such as the Keysight 53230A in its documented continuous frequency mode
+(`SENSe:FREQuency:MODE CONTinuous`,
+[Keysight 53200A Programmer's Reference](@cite keysight-53200a-prog)) perform
+resolution-enhanced counting rather than plain reciprocal edge-to-edge
+counting; [Dunker, Hauglin, and Rønningen (2016)](@cite dunker-2016-53230a) measure
+long-term temporal correlations and a frequency bias in `CONT` mode (noting
+that they do not know exactly how the `CONT` mode operates), whereas the
+undocumented `RCON` mode outputs raw back-to-back reciprocal counts.
+
+On records whose phase readings are averaged over the whole of ``τ_0``, the
+instantaneous model differs from the averaged-phase EDF at small ``m`` (most at
+``m = 1``: 14.8 % lower on white FM and 16.5 % higher on random-walk FM for
+`adev`, 15.6 % lower on white FM and 11.4 % lower on flicker FM for `hdev`;
+and up to 13.5 % higher on white FM at ``m = 4``). For the 68.3 % interval on
+long averaged records (``N = 1024`` to 4096), coverage shifts by 3 to 4 points
+at ``m = 1`` on white FM and random-walk FM (`adev`), 2.8 points on flicker FM
+(`hdev`), 3.0 points on random-run FM, 1.6 points on flicker-walk FM, 0.5 points
+on random-walk FM (`hdev`), and nearly nothing on flicker FM (`adev`). On white
+FM `adev`/`hdev` it also shifts by 1.8 to 2.9 points at ``m = 3`` to 8 and by
+1 to 1.5 points at ``m = 12`` to 16. Compared with the exact averaged-phase
+model, the difference on white FM `adev`/`hdev` is 2.95 % / 3.26 % at
+``m = 32``, 1.52 % / 1.68 % at ``m = 64``, 0.78 % / 0.86 % at ``m = 128``, and
+falls below 0.5 % only by ``m = 256`` (0.39 % / 0.43 %); on `mdev`/`mhdev` and
+on `α ≤ −1` for `adev`/`hdev`, it is below 0.5 % by ``m = 16``. Thinning an
+averaged record by a factor of four or more reduces its averaging time to at
+most ``τ_0/4``, where the instantaneous model again applies. PM noises (white
+and flicker PM) depend on the measurement bandwidth and keep the Greenhall–Riley
+model unchanged.
+
+**Comparing with `allantools` and Stable32.** Both programs implement the
+``τ_0``-averaged phase model of [Greenhall and Riley (2003), §3.6](@cite greenhall-2003-edf-stability),
+so their FM EDFs differ from SigmaTau's instantaneous-reading EDFs at small
+``m`` (at ``m = 1``: −14.8 % on white FM and +16.5 % on random-walk FM for
+`adev`, −15.6 % on white FM and −11.4 % on flicker FM for `hdev`; and at large
+``m``: within 0.5 % by ``m = 16`` for `mdev`/`mhdev` and ``α ≤ −1``, and by
+``m = 256`` for white FM `adev`/`hdev`). In Monte Carlo simulation on
+instantaneous FM records (40 000 records per noise and length, ``N = 32`` to
+4096), the instantaneous EDFs give nominal 68.3 % and 95 % interval coverage
+(rms error 0.26 and 0.13 percentage points at ``N = 1024`` and 4096 where EDF ≥
+20). The validation suite keeps the averaged-phase model as a test-only helper
+and checks the FM reference values of `allantools` and Stable32 against it at
+the original tolerances.
 
 ## EDF of the total estimators and Thêo1
 
@@ -215,14 +278,15 @@ single ``ν`` does not describe. Even with the exact EDF, and no bias to
 correct, the 68.3 % interval holds the true value in up to 83 % of records
 near the longest averaging times and the 95 % interval in up to 97.5 %.
 
-The EDF of `pdev` on flicker PM to random-walk FM is an approximation that
-is least accurate at the shortest averaging times. The exact EDF of flicker
-noise depends on how the noise is sampled; for that of
-[`noise_gen`](@ref), which is also the model of the paper, and 256 points,
-the approximation at ``m = 2`` is 5 % too high on flicker PM and 3 %, 13 %,
-and 23 % too low on white, flicker, and random-walk FM. At ``m = 4`` it is
-1 to 5 % too low on all four, and between ``0.3\,T`` and ``0.45\,T`` it is
-anywhere from 11 % too low to 16 % too high.
+The EDF of `pdev` on white, flicker, and random-walk FM at ``m = 2`` to 8 is
+the exact lag sum for instantaneous readings (and `adev`'s EDF at ``m = 1``).
+On flicker PM and from ``m = 9`` on FM noises, `pdev` uses the published
+approximation of [Vernotte et al. (2021)](@cite vernotte-2021-pvar-noninteger).
+On long records at ``m = 9``, that approximation agrees within 0.4 % on flicker
+and random-walk FM and reads 2.7 % high on white FM (rising to 3.7 % up to
+``0.28\,T``); between ``0.3\,T`` and ``0.45\,T`` it is anywhere from 11 % too
+low to 17 % too high. On flicker PM at ``m = 2``, the exact EDF depends on the
+measurement bandwidth and differs from the approximation by a few percent.
 
 The automatic label costs most where both the bias factor and the EDF depend
 on it, and where the label is least certain, namely flicker FM. With 16

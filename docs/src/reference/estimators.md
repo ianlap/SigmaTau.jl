@@ -55,13 +55,15 @@ one start every ``m`` samples; it has the same expectation but fewer degrees
 of freedom, and matches Stable32's Normal Allan deviation and allantools'
 `adev` ([SP1065 §5.2.2, Eq. (7)](@cite riley-2008-sp1065)).
 
-Both forms use the EDF algorithm of
-[Greenhall and Riley (2003), §3.6](@cite greenhall-2003-edf-stability),
-with stride 1 in units of the averaging time for the non-overlapped form.
-For overlapping ADEV with gaps, the EDF is computed from the number of valid
-terms summed. Specify `noise` explicitly when a slow periodic or wandering
-component makes automatic noise identification unreliable at long averaging
-times.
+On FM noises (`α ≤ 0`), both forms use the instantaneous-reading
+generalized autocovariance (matching the "old edf" of
+[Greenhall and Riley (2003), §4](@cite greenhall-2003-edf-stability)), with
+stride 1 in units of the averaging time for the non-overlapped form; PM
+noises keep [Greenhall and Riley (2003), §3.6](@cite greenhall-2003-edf-stability).
+For overlapping ADEV with gaps, the EDF is computed from the autocorrelation
+of the valid-term mask ([Confidence intervals](../explanation/confidence.md)).
+Specify `noise` explicitly when a slow periodic or wandering component makes
+automatic noise identification unreliable at long averaging times.
 
 ```@docs
 adev
