@@ -479,6 +479,13 @@ function _flush_real_row!(Xo::Matrix{Float64}, Yo::Matrix{Float64}, Wo::Matrix{F
     return nothing
 end
 
+# Normal deviate with the tail of Student's t at nu degrees of freedom, within 0.5 % for nu >= 10: the variance
+# of a clock rests on few readings early in the record.
+function _t_to_normal(t::Float64, nu::Int)
+    f = Float64(max(nu, 1))
+    return (8f + 1) / (8f + 3) * sqrt(f * log1p(t^2 / f))
+end
+
 function _third_smallest(v::Vector{Int}, use::Vector{Bool})
     a = b = c = typemax(Int)
     for i in eachindex(use)
@@ -490,7 +497,7 @@ function _third_smallest(v::Vector{Int}, use::Vector{Bool})
 end
 
 function _at2_step(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix{Float64},
-                   eps2_hist::Matrix{Float64}, sbt_hist::Matrix{Float64},
+                   eps2_hist::Matrix{Float64}, sbt_hist::Matrix{Float64}, neps_hist::Matrix{Int},
                    eps2::Vector{Float64}, sbt::Vector{Float64}, use::Vector{Bool},
                    from_u::Vector{Int}, u_min::Int, Lmax::Vector{Int}, read_rows::Vector{Int},
                    u_cnt::Int, n::Int, c_step::Int, tau::Float64, thr::Float64)
@@ -510,7 +517,9 @@ function _at2_step(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix{
             s = (n - n0) / c_step # elapsed nominal steps, more than lag across a common gap
             sa2 = eps2_hist[n0, i] / tau^2 # of the window start: the step has inflated the present ones
             var = Pf_hist[n0, i] + (sa2 + 1 / inv_sax) / s + (sbt_hist[n0, i] + 1 / inv_sbx) * (s + 1) * (2s + 1) / (6s)
-            z = abs((X[n, i] - X[n0, i]) / (s * tau) - y_hist[n0, i]) / sqrt(var)
+            t = abs((X[n, i] - X[n0, i]) / (s * tau) - y_hist[n0, i]) / sqrt(var)
+            t > best || continue # the normal deviate is never larger
+            z = _t_to_normal(t, neps_hist[n0, i])
             z > best && ((best, u0_best, i_best) = (z, u0, i))
         end
     end
@@ -1069,12 +1078,13 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 from_u[i] = max(blocked_u[i] + 1, joined_u[i], seed_u)
             end
             u3 = _third_smallest(from_u, use) # with two clocks at its start a window cannot tell which one stepped
-            u0, i0 = _at2_step(X, y_hist, Pf_hist, eps2_hist, sbt_hist, eps2, sbt, use,
+            u0, i0 = _at2_step(X, y_hist, Pf_hist, eps2_hist, sbt_hist, neps_hist, eps2, sbt, use,
                                from_u, u3, Lmax, read_rows, u_cnt, n, c_step, dt_nom, step_threshold)
             if i0 > 0 # detected step: rewind and rerun without clock i0
-                i0 = _at2_blame(X, y_hist, Pf_hist, eps2_hist, sbt_hist, use, from_u, u0, read_rows[u0], n, c_step, dt_nom, i0)
+                i0 = _at2_blame(X, y_hist, Pf_hist, eps2_hist, sbt_hist, use,
+                                from_u, u0, read_rows[u0], n, c_step, dt_nom, i0)
                 if u_cnt - u3 < Lmax[i0] # the step may be older than the third clock
-                    u1, _ = _at2_step(X, y_hist, Pf_hist, eps2_hist, sbt_hist, eps2, sbt, use, from_u, 1,
+                    u1, _ = _at2_step(X, y_hist, Pf_hist, eps2_hist, sbt_hist, neps_hist, eps2, sbt, use, from_u, 1,
                                       Lmax .+ (u_cnt - u3), read_rows, u_cnt, n, c_step, dt_nom, step_threshold)
                     u1 >= from_u[i0] && (u0 = u1)
                 end

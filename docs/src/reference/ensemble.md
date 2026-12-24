@@ -405,8 +405,12 @@ mean, and the frequency random walk across the window for both the clock and
 the scale, where ``σ_{αx}^2 = (\sum_i σ_{α,i}^{-2})^{-1}`` and
 ``σ_{βx}^2`` is defined analogously (Eqs. (21)–(22)). The variances of the clock
 are those at the start of the window, because later ones contain the error of
-the step itself. The largest standardized
-difference exceeding `step_threshold` marks a step at the start of its
+the step itself; they rest on few readings early in the record, so the
+standardized difference is taken as a Student ``t`` with as many degrees of
+freedom as the variance has had updates (10 at the start) and turned into the
+normal deviate of
+the same tail. The largest
+deviate exceeding `step_threshold` marks a step at the start of its
 window. The step is attributed to the clock whose frequency change departs
 most, in units of its standard deviation, from the inverse-variance mean of
 the changes of the other clocks, again with the variances at the start of the

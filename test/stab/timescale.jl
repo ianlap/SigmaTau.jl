@@ -243,6 +243,17 @@ using Statistics
         @test early == 20
         @test joined == 20
         @test false_e <= 1
+        # Early variances rest on about ten readings, so the test statistic is a Student t: two-sided tails of
+        # t = 5 and 9 with 10 and of t = 5 with 60 degrees of freedom, as normal deviates (exact values).
+        for (t, nu, z) in ((5.0, 10, 3.4614), (9.0, 10, 4.6043), (5.0, 60, 4.5530))
+            @test SigmaTau._t_to_normal(t, nu) ≈ z rtol=0.005
+        end
+        excluded = count(1:400) do sd
+            xq = cumsum(1e-12 .* randn(Xoshiro(89000 + sd), 300, 4) .* [1.0 2.0 3.0 4.0]; dims=1)
+            rq = timescale(ClockComparisons(xq, 1.0); algorithm=:at2, tau_min=1e9, steps=:best)
+            any(iszero, rq.weights[20:end, :])
+        end
+        @test excluded <= 4
         # A step while one of three clocks is away: two clocks cannot tell which one stepped, so the decision
         # waits for the third, and the rewind goes back to the step itself.
         for (s_aw, D) in (([1.0, 2.0, 3.0], 10), ([1.0, 1.0, 1.0], 60))
