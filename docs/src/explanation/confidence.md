@@ -89,11 +89,11 @@ removes the bias is an estimate as well
 | `mdev`, `mhdev` | the same algorithm for the modified variances | the same |
 | `tdev`, `htdev` | the EDF of `mdev`, `mhdev`: the time deviations are those deviations scaled | |
 | `adev`, `hdev` with `overlapping=false` | the same algorithm for terms one averaging time apart | the same, §3.1 |
-| `totdev` | ``b\,T/τ - c`` on the FM noises; a model of this package on PM noise | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [Total estimators on PM noise](@ref) |
+| `totdev` | ``b\,T/τ - c`` on the FM noises (exact rational EDF below ``8τ_0`` on white FM); a model of this package on PM noise | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [Total estimators on PM noise](@ref) |
 | `mtotdev`, `ttotdev` | ``(T/τ)/(b_0 + b_1 τ/T)`` from ``τ = 16τ_0``, the EDF of `mdev` below | [Howe and Peppler (2001), Table 2](@cite howe-2001-total-estimators) |
 | `htotdev` | the same form on the FM noises (corrected below ``16τ_0`` on white FM); a model of this package on PM noise | [Howe et al. (2005), Table I](@cite howe-2005-tothvar); [Total estimators on PM noise](@ref) |
 | `mhtotdev` | a model of this package | [MHTOTDEV bias and EDF](@ref) |
-| `theo1`, `theoh` | empirical formulas, not taken below 1 and, with the bias removed, reduced on FM noise for the scatter of the bias ratio (a model of this package, below); `theoh` takes the EDF of `adev` below its crossover | [SP1065 §5.2.15, Table 3](@cite riley-2008-sp1065) |
+| `theo1`, `theoh` | empirical formulas, not taken below 1; with the bias removed, reduced on FM noise for the scatter of the bias ratio (a model of this package, below) and `NaN` (no interval) on PM noise; `theoh` takes the EDF of `adev` below its crossover | [SP1065 §5.2.15, Table 3](@cite riley-2008-sp1065) |
 | `pdev` | approximation for white PM to random-walk FM | [Vernotte et al. (2021)](@cite vernotte-2021-pvar-noninteger) |
 | `mtie`, `tierms` | none: no interval | |
 
@@ -105,8 +105,9 @@ EDF: overlapping terms are correlated, and the 2048 terms at the last point
 of the first example hold only a few degrees of freedom.
 
 On a record with gaps the estimators that skip missing samples compute the
-EDF for the record length that would give the number of terms they summed
-([Timestamps and gaps](@ref)).
+EDF directly from the autocorrelation of their valid-term mask and the
+Greenhall–Riley generalized autocovariance of the noise type, accounting for
+multi-block and random dropouts ([Timestamps and gaps](@ref)).
 
 ## How well the intervals hold
 
@@ -208,10 +209,13 @@ typo sends the published expression below 1 beyond ``0.42\,T`` and negative
 beyond ``0.63\,T``. SigmaTau uses ``4(2.9τ)^2 = 33.64\,τ^2``, which stays
 above 1 across all valid averaging times and matches the exact quadratic-form
 EDF within a few percent beyond ``0.2\,T``, while keeping the floor at 1
-([Howe (2006), Eq. (8)](@cite howe-2006-theoh)). On PM noise,
-and at short averaging times on a record whose noise type changes further
-out, ThêoBR is biased, which no interval repairs
-([Bias correction](bias.md)).
+([Howe (2006), Eq. (8)](@cite howe-2006-theoh)). On white and flicker PM
+noise, scalar ThêoBR leaves a large ``m``-dependent bias (and omits the
+scatter of the ratio on flicker PM), so no sound interval for the Allan
+deviation exists; SigmaTau returns `NaN` for the EDF and confidence limits
+of ThêoBR and the ThêoBR segment of [`theoh`](@ref) where the noise is
+white or flicker PM ([Bias correction](bias.md)). At short averaging times
+on a record whose noise type changes further out, ThêoBR is likewise biased.
 
 ## What the interval leaves out
 

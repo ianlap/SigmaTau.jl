@@ -25,12 +25,12 @@ function _sample_statistics(v::Vector{Float64}, tau0::Float64, is_freq::Bool)
         k += 1
     end
     y = is_freq ? w : filter(isfinite, diff(v) ./ tau0)
-    noise_x = _gap_noise_record(v, is_freq)
+    nz = is_freq ? identify_noise(FrequencyData(v, tau0), [1])[1] : identify_noise(v, [1])[1]
     return (n=n, gaps=length(v) - n, min=minimum(w), max=maximum(w),
             mean=mean(w), median=_middle(w), std=std(w),
             std_y=length(y) >= 2 ? std(y) : NaN,
             adev=k > 0 ? sqrt(s / (2k)) : NaN,
-            noise=identify_noise(noise_x, [1])[1])
+            noise=nz)
 end
 
 function _scott_bins(v::Vector{Float64})

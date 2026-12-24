@@ -136,10 +136,9 @@ Three choices here are specific to this package.
   the full record length instead, matching Stable32 more closely. At the
   full record length, the random-walk FM threshold lies above what a few
   values can reach: in simulation (1024 points, 6 to 24 averaged values),
-  record-length thresholds find random-walk FM in at most 2 % of records
-  and flicker FM in 23 to 46 %, whereas the default finds them in 59 to
-  74 % and 34 to 78 % (with white FM accuracy changing from 86 to 100 % down
-  to 71 to 96 %).
+  record-length thresholds find random-walk FM in no record and flicker FM
+  in 0 to 29 %, whereas the default finds them in 48 to 76 % and 22 to 77 %
+  (with white FM accuracy changing from 93 to 100 % down to 65 to 97 %).
 - **A floor of 6 values.** With 2 to 4 values the ratio is unreliable, so
   below 6 averaged values the label from ``⌊N/6⌋`` (the longest averaging
   factor with at least 6 values) is reused. The threshold of 6 comes from
@@ -177,12 +176,19 @@ previous section. Passing `identify_noise(...; b1=false)` disables the
 ``B_1`` ratio altogether, returning the FM type found at ``⌊N/30⌋``
 whenever fewer than 30 points remain.
 
-While the lag-1 test removes a quadratic from each decimated series, the
-standard variance in the ``B_1`` ratio uses the record as given. A linear
-frequency drift that dominates the Allan deviation at the longest averaging
-times is therefore labeled random-walk FM by the Allan family. Because the
-deviation itself also rises with drift, remove the drift first with
-[`detrend`](@ref) if those points matter.
+With `remove_drift=true` (the default) and `b1_length=:averaged`, the
+``B_1`` fallback removes the least-squares quadratic from the phase record
+and compares the sample variance of all overlapping ``m``-averaged frequency
+values against the overlapping Hadamard variance ``\mathrm{HVAR}(τ)``, using
+expectations fitted to the quadratic forms of that drift-invariant ratio
+(within 5 % of the exact values from 6 averaged values up) rather than the
+undetrended SP1065 limits. This recovers random-walk FM
+identification (which quadratic detrending lowers by 2.5× against the
+undetrended Allan-variance ``B_1`` limits) while keeping the label invariant
+to linear frequency drift. Passing `remove_drift=false` evaluates the
+undetrended SP1065 ``B_1`` ratio directly. Note that deterministic drift
+still enters the Allan deviation itself; remove it with [`detrend`](@ref)
+when estimating noise stability.
 
 ## The Hadamard family
 
@@ -222,17 +228,17 @@ tables below).
 
 ## How far to trust a label
 
-Share of simulated records of pure noise (8192 points, 1000 records per
-type) in which the estimator reports the true type, by the number of
+Share of simulated records of pure noise (8192 points, 2000 records per
+type for the Allan family and 1000 for the Hadamard family) in which the estimator reports the true type, by the number of
 averaged points ``N/m``. Sampling error is about 1.5 points.
 
 | Allan family | 128 | 64 | 32 | 16 | 8 | 4 |
 |:---|---:|---:|---:|---:|---:|---:|
-| white PM | 100 | 100 | 100 | 100 | 100 | 100 |
-| flicker PM | 100 | 99 | 98 | 98 | 96 | 0 |
-| white FM | 100 | 100 | 99 | 89 | 73 | 66 |
-| flicker FM | 98 | 86 | 51 | 64 | 38 | 32 |
-| random-walk FM | 100 | 98 | 91 | 67 | 59 | 60 |
+| white PM | 100 | 100 | 100 | 99 | 99 | 99 |
+| flicker PM | 100 | 99 | 98 | 97 | 95 | 0 |
+| white FM | 100 | 100 | 99 | 89 | 73 | 64 |
+| flicker FM | 98 | 86 | 55 | 62 | 33 | 23 |
+| random-walk FM | 100 | 98 | 90 | 69 | 54 | 49 |
 
 | Hadamard family | 128 | 64 | 32 | 16 | 8 | 4 |
 |:---|---:|---:|---:|---:|---:|---:|

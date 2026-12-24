@@ -115,10 +115,14 @@ What a function does with missing samples depends on what it computes:
 The estimators of the first row follow
 [SP1065 §10.4](@cite riley-2008-sp1065): a term is included only when every
 phase sample in its difference is valid (three samples for ADEV, four for
-HDEV, and every sample inside the averaged blocks for MDEV and MHDEV). For
-noise identification, each gap is bridged by linear interpolation. `neff`
-records the number of valid terms summed, and the EDF is evaluated for a
-gap-free record yielding that same `neff`.
+HDEV, and every sample inside the averaged blocks for MDEV and MHDEV). Noise
+identification runs directly on the valid samples without bridging across gaps
+(using lag-1 autocorrelation on valid pairs — starting from frequency differences
+on `FrequencyData` so missing frequency readings never inject phase steps — and
+gap-tolerant `B₁`/`R(n)`). `neff` records the number of valid terms summed, and
+the EDF is evaluated directly from the autocorrelation of the valid-term mask
+using the Greenhall–Riley generalized autocovariance of the identified noise
+type, accounting for separated blocks and periodic or random dropouts.
 
 In a frequency record a missing sample loses the phase change across it,
 so a term counts only when no missing sample lies within its span, and one

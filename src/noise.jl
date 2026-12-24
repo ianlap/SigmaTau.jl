@@ -39,17 +39,27 @@ function identify_noise(x::Vector{Float64}, m_values::Vector{Int}; dmin::Int=0, 
     _check_m(:identify_noise, m_values)
     b1_length in (:record, :averaged) ||
         throw(ArgumentError("b1_length must be :record or :averaged, got :$b1_length"))
-    xr = _allfinite(x) ? x : _gap_noise_record(x, false)
-    isempty(xr) && return fill(:WFM, length(m_values))
-    alphas, ok = _noise_alphas(_preprocess(xr), m_values, dmin, dmax, remove_drift, b1_length, b1)
+    isempty(x) && return fill(:WFM, length(m_values))
+    alphas, ok = _allfinite(x) ?
+        _noise_alphas(_preprocess(x), m_values, dmin, dmax, remove_drift, b1_length, b1) :
+        _gap_noise_alphas(x, false, m_values, dmin, dmax, remove_drift, b1_length, b1)
     return _fill_noise_symbols(alphas, ok, m_values)
 end
 
 identify_noise(data::PhaseData, m_values::AbstractVector{<:Integer}; kwargs...) =
     identify_noise(Vector{Float64}(data.x), collect(Int, m_values); kwargs...)
-identify_noise(data::FrequencyData, m_values::AbstractVector{<:Integer}; kwargs...) =
-    identify_noise(_allfinite(data.y) ? _freq_to_phase(data).x : _gap_noise_record(_f64(data.y), true, data.tau0),
-                   collect(Int, m_values); kwargs...)
+function identify_noise(data::FrequencyData, m_values::AbstractVector{<:Integer};
+                        dmin::Int=0, dmax::Int=2, remove_drift::Bool=true,
+                        b1_length::Symbol=:averaged, b1::Bool=true)
+    ms = collect(Int, m_values)
+    _check_m(:identify_noise, ms)
+    b1_length in (:record, :averaged) ||
+        throw(ArgumentError("b1_length must be :record or :averaged, got :$b1_length"))
+    _allfinite(data.y) && return identify_noise(_freq_to_phase(data).x, ms;
+        dmin=dmin, dmax=dmax, remove_drift=remove_drift, b1_length=b1_length, b1=b1)
+    alphas, ok = _gap_noise_alphas(_f64(data.y), true, ms, dmin, dmax, remove_drift, b1_length, b1)
+    return _fill_noise_symbols(alphas, ok, ms)
+end
 
 function _adev_at(x::Vector{Float64}, m::Int)
     N = length(x)
@@ -61,6 +71,35 @@ function _adev_at(x::Vector{Float64}, m::Int)
         s += d * d
     end
     return sqrt(s / (2.0 * Float64(m)^2 * M))
+end
+
+function _hvar_at(x::Vector{Float64}, m::Int)
+    N = length(x)
+    M = N - 3m
+    (m < 1 || M < 1) && return NaN
+    s = 0.0
+    @inbounds @simd for i in 1:M
+        d = x[i + 3m] - 3.0 * x[i + 2m] + 3.0 * x[i + m] - x[i]
+        s += d * d
+    end
+    return s / (6.0 * Float64(m)^2 * M)
+end
+
+function _var_y_ov(x::Vector{Float64}, m::Int)
+    L = length(x) - m
+    (m < 1 || L < 2) && return NaN
+    inv_m = 1.0 / m
+    s = 0.0
+    @inbounds @simd for j in 1:L
+        s += (x[j + m] - x[j]) * inv_m
+    end
+    mu = s / L
+    ss = 0.0
+    @inbounds @simd for j in 1:L
+        d = (x[j + m] - x[j]) * inv_m - mu
+        ss += d * d
+    end
+    return ss / (L - 1)
 end
 
 function _mdev_at(cs::Vector{Float64}, m::Int)
@@ -277,19 +316,32 @@ end
 
 function _noise_id_b1rn(x::Vector{Float64}, m::Int; detrend::Bool=true, b1_length::Symbol=:averaged)
     xr = detrend ? _noise_detrend(x) : x
-    xd = xr[1:m:end]
-    avar = _adev_at(xd, 1)^2 / Float64(m)^2
-    n_avg = length(xd) - 1
-    n_avg < 1 && return (NaN, -2, NaN)
-    Nav = b1_length === :averaged ? n_avg : length(xr) - 1
-    (Nav < 2 || isnan(avar) || avar <= 0) && return (NaN, -2, NaN)
-    y_bar = Vector{Float64}(undef, n_avg)
-    @inbounds for j in 1:n_avg
-        y_bar[j] = (xd[j + 1] - xd[j]) / m
-    end
-    B1 = var(y_bar) / avar
     mus, alphas = (1, 0, -1, -2), (-2, -1, 0, 2)
-    b1s = (_b1_theory(Nav, 1), _b1_theory(Nav, 0), _b1_theory(Nav, -1), _b1_theory(Nav, -2))
+    N = length(xr)
+    r = (N - 1) / Float64(m)
+    if detrend && b1_length === :averaged && N > 3m && r >= 5.0
+        hv = _hvar_at(xr, m)
+        vy = _var_y_ov(xr, m)
+        (isnan(hv) || hv <= 0 || isnan(vy)) && return (NaN, -2, NaN)
+        B1 = vy / hv
+        b1s = (_b1_hadamard_theory(r, 1), _b1_hadamard_theory(r, 0),
+               _b1_hadamard_theory(r, -1), _b1_hadamard_theory(r, -2))
+        ad_rn = NaN
+    else
+        xd = xr[1:m:end]
+        avar = _adev_at(xd, 1)^2 / Float64(m)^2
+        n_avg = length(xd) - 1
+        n_avg < 1 && return (NaN, -2, NaN)
+        Nav = b1_length === :averaged ? n_avg : N - 1
+        (Nav < 2 || isnan(avar) || avar <= 0) && return (NaN, -2, NaN)
+        y_bar = Vector{Float64}(undef, n_avg)
+        @inbounds for j in 1:n_avg
+            y_bar[j] = (xd[j + 1] - xd[j]) / m
+        end
+        B1 = var(y_bar) / avar
+        b1s = (_b1_theory(Nav, 1), _b1_theory(Nav, 0), _b1_theory(Nav, -1), _b1_theory(Nav, -2))
+        ad_rn = sqrt(avar)
+    end
     mu_best, alpha_int = mus[end], alphas[end]
     for i in 1:(length(mus) - 1)
         if B1 > sqrt(b1s[i] * b1s[i + 1])
@@ -298,7 +350,10 @@ function _noise_id_b1rn(x::Vector{Float64}, m::Int; detrend::Bool=true, b1_lengt
             break
         end
     end
-    mu_best == -2 && (alpha_int = _rn_flicker(_mdev_at(_prefix_sums_detrended(xr), m), sqrt(avar), m) ? 1 : 2)
+    if mu_best == -2
+        isnan(ad_rn) && (ad_rn = _adev_at(xr, m))
+        alpha_int = _rn_flicker(_mdev_at(_prefix_sums_detrended(xr), m), ad_rn, m) ? 1 : 2
+    end
     return (alpha_int, mu_best, B1)
 end
 
@@ -314,6 +369,13 @@ function _b1_theory(N::Int, mu::Int) # SP1065 §5.7 Eq. (48)
     mu == -1 && return 1.0
     mu == -2 && return (N^2 - 1) / (1.5 * N * (N - 1))
     return (N * (1 - N^mu)) / (2 * (N - 1) * (1 - 2^mu))
+end
+
+function _b1_hadamard_theory(r::Float64, mu::Int) # fit to E[var_ov(y_det)] / E[hvar_ov] for r = (N-1)/m >= 5, within 5 %
+    mu ==  1 && return 0.4220 * r - 1.5447 + 1.4323 / r
+    mu ==  0 && return 0.9438 * log(r) - 0.8030 - 0.0493 / r
+    mu == -1 && return 1.0 - 1.6943 / r - 1.6451 / r^2
+    return 0.60
 end
 
 function _rn_theory(af::Int, b::Int) # SP1065 §5.10 Eq. (51)

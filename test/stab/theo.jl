@@ -215,8 +215,38 @@ using SigmaTau: _theo1_core, _theobr_ratio, _theoh_theo_m, _theoh_is_adev,
         @test _theobr_edf(0, 256, 1024) ≈ 2 / expm1(sR + sT + 2ρ * sqrt(sR * sT))
         # At short τ the ratio sets the EDF, near 2/c², whatever Thêo1 has.
         @test 19 < _theobr_edf(0, 12, 4096) < 2 / 0.30^2 < _theobr_edf(0, 12, 4096; howe=true) < _theo1_edf(0, 12, 4096)
-        # PM keeps the EDF of Thêo1.
-        @test _theobr_edf(2, 64, 1024) == _theo1_edf(2, 64, 1024)
+        # ThêoBR has no sound interval on PM noise: scalar bias removal leaves an
+        # m-dependent bias (H_{m/2} + 1/m on WPM; bandwidth-dependent on FPM) and
+        # omits bias-ratio scatter, so _theobr_edf and CI return NaN on WPM/FPM.
+        for alpha in (2, 1), howe in (false, true)
+            @test isnan(_theobr_edf(alpha, 64, 1024; howe=howe))
+        end
+        @test all(isnan, calculate_edf(:theobr, [1.0, 1.0], [:WPM, :FPM], [64, 64], [48.0, 48.0], 1024, 1023.0))
+        for nz in (:WPM, :FPM)
+            ppm = noise_gen(PhaseData, 1024, 1.0; h = Dict(nz => 1.0), rng = Xoshiro(77))
+            for mode in (true, :published, :stable32)
+                r = theo1(ppm, [12, 64, 256]; noise = nz, correct_bias = mode)
+                @test all(isfinite, r.dev)
+                @test all(isnan, r.edf)
+                @test all(c -> isnan(c.lo) && isnan(c.hi), r.ci)
+            end
+            # Raw Thêo1 (no bias ratio) still reports its own EDF and CI.
+            rraw = theo1(ppm, [12, 64, 256]; noise = nz, correct_bias = false)
+            @test all(isfinite, rraw.edf)
+            @test all(i -> rraw.ci[i].lo < rraw.dev[i] < rraw.ci[i].hi, 1:3)
+            # ThêoH keeps finite ADEV CI below 0.2 T and returns NaN CI on its ThêoBR tail.
+            rh = theoh(ppm, [64, 128, 256, 512]; noise = nz)
+            @test all(isfinite, rh.edf[1:2]) && all(i -> rh.ci[i].lo < rh.dev[i] < rh.ci[i].hi, 1:2)
+            @test all(isnan, rh.edf[3:4]) && all(c -> isnan(c.lo) && isnan(c.hi), rh.ci[3:4])
+        end
+        # Automatic noise ID on WPM also yields NaN CI on theo1 and on theoh's ThêoBR tail.
+        pwpm_auto = noise_gen(PhaseData, 1024, 1.0; h = Dict(:WPM => 1.0), rng = Xoshiro(88))
+        rw_auto = theo1(pwpm_auto, [12, 64, 256, 512])
+        @test all(==(:WPM), rw_auto.noise_type)
+        @test all(isnan, rw_auto.edf)
+        @test all(c -> isnan(c.lo) && isnan(c.hi), rw_auto.ci)
+        rh_auto = theoh(pwpm_auto, [64, 128, 256, 512])
+        @test all(isfinite, rh_auto.edf[1:2]) && all(isnan, rh_auto.edf[3:4])
         # Random-walk FM EDF matches exact kernel moments beyond 0.4 T (where
         # SP1065 Table 3/9 prints 11.4r² instead of 4(2.9r)² = 33.64r² and goes negative).
         @test SigmaTau._theo1_edf_sp1065(-2, 0.75 * 900, 1024.0) > 1.0
