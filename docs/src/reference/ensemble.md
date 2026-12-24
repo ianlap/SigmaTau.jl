@@ -594,20 +594,20 @@ updating its frequency estimate while excluded
 
 In simulation, a frequency step was injected into one of four clocks having
 white FM of ``1.4 × 10^{-11}`` at the sample interval (20 records of 8000
-samples, threshold 5):
+samples, `tau_min` estimated online, threshold 5):
 
 | Step | Caught | Samples until caught: least, median, most |
 |:---|:---|:---|
-| ``1 × 10^{-10}`` | 20 of 20 | 1, 1, 2 |
-| ``5 × 10^{-11}`` | 20 of 20 | 3, 6, 11 |
-| ``2 × 10^{-11}`` | 18 of 20 | 25, 40.5, 77 |
-| ``1 × 10^{-11}`` | 6 of 20 | 63, 159, 257 |
+| ``1 × 10^{-10}`` | 20 of 20 | 2, 2, 2 |
+| ``5 × 10^{-11}`` | 20 of 20 | 3, 4, 9 |
+| ``2 × 10^{-11}`` | 20 of 20 | 17, 29, 40 |
+| ``1 × 10^{-11}`` | 19 of 20 | 52, 126, 256 |
 
 Steps several times larger than the clock's white FM are caught almost
-immediately, whereas steps comparable to the white FM require tens of
-samples or go undetected. On the same ensemble without injected steps, a
-threshold of 4 produced 15 false alarms across 24 records (raising the scale's
-Allan deviation at ``τ_0`` by 1 % in the median and up to 4 %), whereas
+immediately, whereas steps comparable to the white FM require tens to
+hundreds of samples and may go undetected. On the same ensemble without injected steps, a
+threshold of 4 produced 6 false alarms across 24 records (raising the scale's
+Allan deviation at ``τ_0`` by up to 2 %), whereas
 thresholds of 5 and 6 produced none; the paper uses 4.
 
 The benefit of step detection is clearest on five equal clocks of white and
