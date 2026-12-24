@@ -530,16 +530,38 @@ end
 # mean of the others, with the variances at n0 because those after a step already carry its error.
 function _at2_blame(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix{Float64},
                     eps2_hist::Matrix{Float64}, sbt_hist::Matrix{Float64}, use::Vector{Bool},
-                    from_u::Vector{Int}, u0::Int, n0::Int, n::Int, c_step::Int, tau::Float64, i_found::Int)
+                    from_u::Vector{Int}, own_u::Vector{Int}, found_u::Vector{Int}, u0::Int, read_rows::Vector{Int},
+                    Lmax::Vector{Int}, n::Int, c_step::Int, tau::Float64, dt_read::Float64, z_min::Float64,
+                    i_found::Int)
+    n0 = read_rows[u0]
     s = (n - n0) / c_step
     k = length(use)
     dev, prec = zeros(k), zeros(k)
-    n_known = 0
+    n_known, m_u, L, stepped = 0, 1, typemax(Int), false
     for i in 1:k
         use[i] && from_u[i] <= u0 || continue
         n_known += 1
-        dev[i] = (X[n, i] - X[n0, i]) / (s * tau) - y_hist[n0, i]
-        prec[i] = 1 / (Pf_hist[n0, i] + eps2_hist[n0, i] / (tau^2 * s) + sbt_hist[n0, i] * (s + 1) * (2s + 1) / (6s))
+        m_u = max(m_u, own_u[i])
+        L = min(L, Lmax[i])
+        stepped |= found_u[i] > 0
+    end
+    # After an earlier step, against the mean frequency of the clock over a stretch before the window, the same for all:
+    # the estimate y of a clock back from its exclusion may still lag behind its own step. Not across a long common gap.
+    if stepped
+        m_u = max(m_u, u0 - L)
+        while m_u < u0 && (n0 - read_rows[m_u]) / c_step * tau > 2L * dt_read
+            m_u += 1
+        end
+    end
+    own = stepped && u0 - m_u >= 10
+    m0 = own ? read_rows[m_u] : n0
+    l = (n0 - m0) / c_step
+    for i in 1:k
+        use[i] && from_u[i] <= u0 || continue
+        y0 = own ? (X[n0, i] - X[m0, i]) / (l * tau) : y_hist[n0, i]
+        v0 = own ? eps2_hist[n0, i] / (tau^2 * l) + sbt_hist[n0, i] * (l + 1) * (2l + 1) / (6l) : Pf_hist[n0, i]
+        dev[i] = (X[n, i] - X[n0, i]) / (s * tau) - y0
+        prec[i] = 1 / (v0 + eps2_hist[n0, i] / (tau^2 * s) + sbt_hist[n0, i] * (s + 1) * (2s + 1) / (6s))
     end
     n_known < 3 && return i_found # two clocks depart from each other by the same amount
     best, i_best = 0.0, i_found
@@ -554,7 +576,8 @@ function _at2_blame(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix
         z = abs(dev[i] - d_rest / p_rest) / sqrt(1 / prec[i] + 1 / p_rest)
         z > best && ((best, i_best) = (z, i))
     end
-    return i_best
+    # No clock changed its frequency: the estimate of the clock found lags behind its own old step.
+    return own && best < z_min && found_u[i_found] > 0 ? i_found : i_best
 end
 
 function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{Nothing,Vector{Float64}},
@@ -669,6 +692,8 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
     wu = Vector{Float64}(undef, k)
     capped_buf = Vector{Bool}(undef, k)
     from_u = Vector{Int}(undef, k)
+    found_u = zeros(Int, k) # read epoch at which a step of the clock was last found
+    own_u = Vector{Int}(undef, k)
 
     n = 2
     while n <= N
@@ -1076,13 +1101,15 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
         if mode !== :none && have_var && n > replay
             @inbounds for i in 1:k
                 from_u[i] = max(blocked_u[i] + 1, joined_u[i], seed_u)
+                own_u[i] = max(found_u[i], joined_u[i], seed_u)
             end
             u3 = _third_smallest(from_u, use) # with two clocks at its start a window cannot tell which one stepped
             u0, i0 = _at2_step(X, y_hist, Pf_hist, eps2_hist, sbt_hist, neps_hist, eps2, sbt, use,
                                from_u, u3, Lmax, read_rows, u_cnt, n, c_step, dt_nom, step_threshold)
             if i0 > 0 # detected step: rewind and rerun without clock i0
                 i0 = _at2_blame(X, y_hist, Pf_hist, eps2_hist, sbt_hist, use,
-                                from_u, u0, read_rows[u0], n, c_step, dt_nom, i0)
+                                from_u, own_u, found_u, u0, read_rows, Lmax, n, c_step, dt_nom, dt_read,
+                                step_threshold / 2, i0)
                 if u_cnt - u3 < Lmax[i0] # the step may be older than the third clock
                     u1, _ = _at2_step(X, y_hist, Pf_hist, eps2_hist, sbt_hist, neps_hist, eps2, sbt, use, from_u, 1,
                                       Lmax .+ (u_cnt - u3), read_rows, u_cnt, n, c_step, dt_nom, step_threshold)
@@ -1091,6 +1118,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 n0 = read_rows[u0]
                 unread = max(0, n - n0 - (u_cnt - u0) * round(Int, dt_read / tau0)) # a gap does not count
                 blocked[i0] = n0 + max(1, round(Int, tmin[i0] / tau0)) + unread
+                found_u[i0] = u_cnt
                 blocked_u[i0] = u0 + max(1, round(Int, tmin[i0] / dt_read))
                 replay = n
                 pending = is_real
