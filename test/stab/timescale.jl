@@ -332,6 +332,48 @@ using Statistics
         end
     end
 
+    @testset "one extra close reading changes nothing" begin
+        # Daily readings on an hourly grid with one more an hour after that of day 50: the memory, the
+        # online tau_min, the variances and the step detector are those of the record without it.
+        day = 86400.0
+        function hourly(d, extra)
+            a = fill(NaN, 24 * (size(d, 1) - 1) + 1, size(d, 2))
+            a[1:24:end, :] = d
+            extra && (a[24*50+2, :] = d[51, :] .+ (d[52, :] .- d[51, :]) ./ 24)
+            return ClockComparisons(a, 3600.0)
+        end
+        for alg in (:at1, :at2)
+            failed = [Float64[], Float64[]]
+            found = 0
+            for sd in 1:20
+                g = 1e-10 .* randn(Xoshiro(8100 + sd), 151, 4) .* [1.0 2.0 2.0 3.0]
+                g[56:end, 1] .*= 10                         # the best clock fails 5 days later
+                d = cumsum(g; dims=1)
+                for (q, extra) in enumerate((false, true))
+                    rx = timescale(hourly(d, extra); algorithm=alg, tau_min=1e9)
+                    push!(failed[q], mean(rx.weights[24 .* (65:110) .+ 1, 1]))
+                end
+                alg === :at2 || continue
+                d = cumsum(1e-10 .* randn(Xoshiro(8130 + sd), 151, 4) .* [1.0 1.0 2.0 3.0]; dims=1)
+                d[57:end, 1] .+= 12e-10 .* (1:95)
+                rx = timescale(hourly(d, true); algorithm=:at2, tau_min=32day, steps=:best)
+                found += any(iszero, rx.weights[24 .* (57:87) .+ 1, 1])
+            end
+            @test mean(failed[2]) ≈ mean(failed[1]) rtol=0.1
+            @test alg === :at1 || found == 20
+        end
+        m16 = [ClockModel(; tau0=day, q1=1e-20 / day * k, q2=3 * 1e-20 / day * k / (16day)^2) for k in (1, 4, 4, 9)]
+        long = [Float64[], Float64[]]
+        for sd in 1:8
+            c16, _ = simulate_ensemble(m16, 1300; reference=0, rng=Xoshiro(8160 + sd))
+            for (q, extra) in enumerate((false, true))
+                zx = timescale_phase(timescale(hourly(c16.x, extra); algorithm=:at1)).x[1:24:end]
+                push!(long[q], adev(PhaseData(zx[200:end], day), [32]; ci=false).dev[1])
+            end
+        end
+        @test sqrt(mean(abs2, long[2]) / mean(abs2, long[1])) < 1.05
+    end
+
     @testset "a clock that joins late starts from its own readings" begin
         # Weiss & Weissert 1991, §2.7: ε² starts from the clock's own
         # characterization. The best clock, with a rate of 10⁻¹¹, joins at

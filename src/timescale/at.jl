@@ -93,7 +93,7 @@ end
         w_oct = max(round(Int, N_mem), 8 * m)
         return max(4, cld(w_oct, 4))
     end
-    return typemax(Int) ÷ 4 # effectively infinite window when memory/dt_nom is unbounded
+    return typemax(Int) ÷ 4 # effectively infinite window when memory/dt_read is unbounded
 end
 
 @inline function _ring_query(S_ring::Array{Float64,3}, C_ring::Array{Int,3},
@@ -346,7 +346,7 @@ end
 function _update_tau_min!(tmin::Vector{Float64}, turned::BitVector,
                           S_ring::Array{Float64,3}, C_ring::Array{Int,3}, R_head::Matrix{Int},
                           eps2::Vector{Float64}, have_var::Bool, u_cnt::Int, max_oct::Int,
-                          dt_nom::Float64, N_mem::Float64, k::Int,
+                          dt_read::Float64, dt_nom::Float64, N_mem::Float64, k::Int,
                           A_mat::Matrix{Float64}, b_vec::Vector{Float64},
                           A_pair::Matrix{Float64}, VarA_pair::Matrix{Float64},
                           C_pair_m::Matrix{Float64}, VarC_pair::Matrix{Float64},
@@ -363,7 +363,7 @@ function _update_tau_min!(tmin::Vector{Float64}, turned::BitVector,
         m_cap = Float64(m)
     end
     if n_valid < 3
-        tm_early = max(dt_nom, (u_cnt ÷ 4) * dt_nom)
+        tm_early = max(dt_read, (u_cnt ÷ 4) * dt_read)
         @inbounds for i in 1:k
             turned[i] = false
             tmin[i] = tm_early
@@ -404,7 +404,7 @@ function _update_tau_min!(tmin::Vector{Float64}, turned::BitVector,
         ai = if isfinite(a_hat[i]) && a_hat[i] > 0.0 && a_hat[i] <= smin_a[i] && a_hat[i] > se_a[i]
             a_hat[i]
         elseif have_var && isfinite(eps2[i]) && eps2[i] > 0.0
-            eps2[i]
+            eps2[i] * (dt_read / dt_nom) # per reading, as the octave variances
         elseif isfinite(smin_a[i]) && smin_a[i] > 0.0
             0.5 * smin_a[i]
         else
@@ -419,11 +419,33 @@ function _update_tau_min!(tmin::Vector{Float64}, turned::BitVector,
         if has_c && ci > 0.0
             m_est = clamp(sqrt(ai / ci), 1.0, m_upper)
             turned[i] = true
-            tmin[i] = m_est * dt_nom
+            tmin[i] = m_est * dt_read
         else
             turned[i] = false
-            tmin[i] = m_cap * dt_nom
+            tmin[i] = m_cap * dt_read
         end
+    end
+    return nothing
+end
+
+# Median of the last 9 reading intervals: turns times into numbers of readings, which one close pair must not change.
+function _reading_interval!(buf::Vector{Float64}, read_rows::Vector{Int}, tau0::Float64)
+    u = length(read_rows)
+    m = min(length(buf), u - 1)
+    @inbounds for j in 1:m
+        buf[j] = read_rows[u - j + 1] - read_rows[u - j]
+    end
+    return _middle!(view(buf, 1:m)) * tau0
+end
+
+# Variances per nominal step (white FM and frequency random walk) scale with the step, their histories too.
+function _rescale_variances!(eps2::Vector{Float64}, sbt::Vector{Float64}, eps2_hist::Matrix{Float64},
+                             sbt_hist::Matrix{Float64}, ratio::Float64, n::Int)
+    eps2 .*= ratio
+    sbt .*= ratio
+    @inbounds for i in axes(eps2_hist, 2), m in 1:min(n - 1, size(eps2_hist, 1))
+        eps2_hist[m, i] *= ratio
+        sbt_hist[m, i] *= ratio
     end
     return nothing
 end
@@ -586,7 +608,9 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
 
     read_rows = Int[1]
     sizehint!(read_rows, N)
-    c_step = 0 # causal minimum spacing between consecutive active read epochs
+    c_step = 0 # causal minimum spacing between consecutive active read epochs, the unit of the variances
+    dt_buf = Vector{Float64}(undef, 9)
+    dt_read = 0.0
     prev = 1
 
     Lmax = mode === :none ? Int[] : [lmax === nothing ? max(4, round(Int, t / tau0)) : lmax for t in tmin]
@@ -679,67 +703,76 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 n_use += ui
             end
         end
+        hand_over = false
         if n_use == 0 # hand-over: promote late clocks with >= 2 prior readings when no other clock can carry the scale
             @inbounds for i in 1:k
                 ui = had[i] && is_late[i] && late_obs[i] >= 2 && n > blocked[i]
                 use[i] = ui
                 n_use += ui
             end
-            if n_use > 0
-                step_h = c_step == 0 ? (n - prev) : min(c_step, n - prev)
-                dt_h = step_h * tau0
-                j0 = n
-                @inbounds for i in 1:k
-                    use[i] && join_row[i] < j0 && (j0 = join_row[i])
-                end
-                if at1 && have_var
-                    v_h = _time_variances!(S_mat, A_mat, b_vec, view(r, j0:n, :), max(1, step_h))
-                    med_eps = 1.0
-                    ne_cnt = 0
-                    @inbounds for j in 1:k
-                        if n_eps[j] > 0 && isfinite(eps2[j]) && eps2[j] > 0
-                            ne_cnt += 1
-                            d_use[ne_cnt] = eps2[j]
-                        end
+            hand_over = n_use > 0
+        end
+        if n_use > 0
+            step_n = n - prev
+            if step_n < c_step && have_var # a closer pair of readings: convert the variances to the new unit
+                _rescale_variances!(eps2, sbt, eps2_hist, sbt_hist, step_n / c_step, n)
+            end
+            c_step = c_step == 0 ? step_n : min(c_step, step_n)
+        end
+        if hand_over
+            dt_h = c_step * tau0
+            m_h = max(1, round(Int, (dt_read > 0 ? dt_read : dt_h) / tau0)) # rows between readings
+            j0 = n
+            @inbounds for i in 1:k
+                use[i] && join_row[i] < j0 && (j0 = join_row[i])
+            end
+            if at1 && have_var
+                v_h = _time_variances!(S_mat, A_mat, b_vec, view(r, j0:n, :), m_h)
+                med_eps = 1.0
+                ne_cnt = 0
+                @inbounds for j in 1:k
+                    if n_eps[j] > 0 && isfinite(eps2[j]) && eps2[j] > 0
+                        ne_cnt += 1
+                        d_use[ne_cnt] = eps2[j]
                     end
-                    ne_cnt > 0 && (med_eps = _middle!(view(d_use, 1:ne_cnt)))
-                    @inbounds for i in 1:k
-                        use[i] || continue
-                        if isfinite(v_h[i]) && v_h[i] > 0
-                            eps2[i] = v_h[i]
-                            n_eps[i] = min(10, max(1, late_obs[i] - 2))
+                end
+                ne_cnt > 0 && (med_eps = _middle!(view(d_use, 1:ne_cnt)))
+                @inbounds for i in 1:k
+                    use[i] || continue
+                    if isfinite(v_h[i]) && v_h[i] > 0
+                        eps2[i] = v_h[i] * (c_step / m_h)
+                        n_eps[i] = min(10, max(1, late_obs[i] - 2))
+                    else
+                        se2, ce = 0.0, 0
+                        for m in (join_row[i] + 2):(n - 1)
+                            em = E[m, i]
+                            if isfinite(em)
+                                se2 += em * em
+                                ce += 1
+                            end
+                        end
+                        if ce > 0
+                            eps2[i] = max(se2 / ce * (c_step / m_h), floatmin())
+                            n_eps[i] = min(10, ce)
                         else
-                            se2, ce = 0.0, 0
-                            for m in (join_row[i] + 2):(n - 1)
-                                em = E[m, i]
-                                if isfinite(em)
-                                    se2 += em * em
-                                    ce += 1
-                                end
-                            end
-                            if ce > 0
-                                eps2[i] = max(se2 / ce, floatmin())
-                                n_eps[i] = min(10, ce)
-                            else
-                                eps2[i] = med_eps
-                                n_eps[i] = 0
-                            end
+                            eps2[i] = med_eps
+                            n_eps[i] = 0
                         end
-                        if at2
-                            mf[i] = _filter_constant(max(tmin[i], dt_h), dt_h)
-                            sbt[i] = _at2_sbt(eps2[i], mf[i], max(late_obs[i] - 1, 2), dt_h, est_tmin, turned[i])
-                            Pf[i] = eps2[i] / dt_h^2
-                            at2_inited[i] = true
-                        end
+                    end
+                    if at2
+                        mf[i] = _filter_constant(max(tmin[i], dt_h), dt_h)
+                        sbt[i] = _at2_sbt(eps2[i], mf[i], max(late_obs[i] - 1, 2), dt_h, est_tmin, turned[i])
+                        Pf[i] = eps2[i] / dt_h^2
+                        at2_inited[i] = true
                     end
                 end
-                @inbounds for i in 1:k
-                    if use[i]
-                        is_late[i] = false
-                        n_y[i] = late_obs[i] - 1
-                        ny_eff[i] = Float64(n_y[i])
-                        joined_u[i] = length(read_rows) + 1
-                    end
+            end
+            @inbounds for i in 1:k
+                if use[i]
+                    is_late[i] = false
+                    n_y[i] = late_obs[i] - 1
+                    ny_eff[i] = Float64(n_y[i])
+                    joined_u[i] = length(read_rows) + 1
                 end
             end
         end
@@ -762,7 +795,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 end
             end
             med_var = _middle!(view(d_use, 1:nu_cnt)) # variance of the median reference itself
-            gap_out = c_step == 0 ? 1.0 : max(1.0, (n - prev) / c_step)
+            gap_out = (n - prev) / c_step
             n_keep = 0
             @inbounds for i in 1:k
                 ki = use[i] && (abs(d_out[i] - med) <= outlier * sqrt(gap_out * (eps2[i] + med_var)))
@@ -789,21 +822,20 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             continue
         end
 
-        step_n = n - prev
-        c_step = c_step == 0 ? step_n : min(c_step, step_n)
         dt_nom = c_step * tau0
-        dt = step_n * tau0
+        dt = (n - prev) * tau0
         push!(read_rows, n)
         u_cnt = length(read_rows)
+        dt_read = _reading_interval!(dt_buf, read_rows, tau0)
+        N_mem = memory / dt_read # in readings: one post-gap reading carries one dof
         if at1 && n > replay
-            N_mem_oct = memory / dt_nom
             max_o = est_tmin ? max_oct : 1
             for oct in 1:max_o
                 m = 1 << (oct - 1)
                 u_cnt > 2m || break
                 n0, n1, n2 = read_rows[u_cnt], read_rows[u_cnt - m], read_rows[u_cnt - 2m]
                 (n0 - n1 == n1 - n2) || continue
-                B_oct = est_tmin ? _ring_block_size(N_mem_oct, m) : 0
+                B_oct = est_tmin ? _ring_block_size(N_mem, m) : 0
                 pidx = 0
                 @inbounds for i in 1:k, j in i+1:k
                     pidx += 1
@@ -812,7 +844,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     if isfinite(d)
                         d2 = d * d
                         if oct == 1
-                            S_pair[pidx, 1] += d2
+                            S_pair[pidx, 1] += d2 / (n0 - n1) # per grid step
                             C_pair[pidx, 1] += 1
                         end
                         if est_tmin
@@ -833,12 +865,12 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                (u_cnt == 18 || u_cnt == 32 ||
                 (u_cnt <= 256 ? u_cnt % 16 == 0 : (u_cnt <= 1024 ? u_cnt % 64 == 0 : u_cnt % 256 == 0)))
                 _update_tau_min!(tmin, turned, S_ring, C_ring, R_head, eps2, have_var, u_cnt, max_oct,
-                                 dt_nom, N_mem_oct, k, A_mat, b_vec, A_pair, VarA_pair, C_pair_m, VarC_pair,
+                                 dt_read, dt_nom, N_mem, k, A_mat, b_vec, A_pair, VarA_pair, C_pair_m, VarC_pair,
                                  a_hat, se_a, smin_a, c_hat, se_c, smin_c, fm_buf, y_buf, nu_buf, ys_buf, w_buf)
                 for i in 1:k
                     mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
                     at2 && at2_inited[i] && (sbt[i] = _at2_sbt(eps2[i], mf[i], n_y[i], dt_nom, est_tmin, turned[i]))
-                    mode !== :none && lmax === nothing && (Lmax[i] = max(4, round(Int, max(tmin[i], dt_nom) / dt_nom)))
+                    mode !== :none && lmax === nothing && (Lmax[i] = max(4, round(Int, max(tmin[i], dt_read) / dt_read)))
                 end
             end
         end
@@ -872,7 +904,6 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             use[i] && (u += wu[i] * (xhat[i] - r[n, i])) # weighted ensemble offset z - r_ref
         end
 
-        N_tau_step = memory / dt_nom # nominal-step memory (one post-gap reading carries one dof)
         gap_ratio = dt / dt_nom # white-FM variance scales linearly with elapsed steps across a common gap
         @inbounds for i in 1:k
             if read[i] && stage[i] == 0 # brand-new late clock, 1st reading
@@ -902,14 +933,15 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     E[n, i] = X[n, i] - xhat[i]
                     y[i] = (X[n, i] - X[join_row[i], i]) / ((n - join_row[i]) * tau0)
                     if late_obs[i] >= warm_late
+                        m_read = max(1, round(Int, dt_read / tau0)) # rows between readings
                         is_late[i] = false
                         n_y[i] = late_obs[i] - 1
                         ny_eff[i] = Float64(n_y[i])
                         joined_u[i] = u_cnt
                         if at1
-                            v_l = _time_variances!(S_mat, A_mat, b_vec, view(r, join_row[i]:n, :), c_step)
+                            v_l = _time_variances!(S_mat, A_mat, b_vec, view(r, join_row[i]:n, :), m_read)
                             if isfinite(v_l[i]) && v_l[i] > 0
-                                eps2[i] = v_l[i]
+                                eps2[i] = v_l[i] * (c_step / m_read)
                             else
                                 eps2[i] = max(E[n, i]^2 / gap_ratio, eps_x2, floatmin())
                             end
@@ -930,7 +962,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                             e_norm = abs(E[n, i]) / sqrt(gap_ratio)
                             ehat2 = (e_norm + (use[i] ? 2eps_x2 / sqrt(2π * eps2[i]) : 0.0))^2
                             n_eps[i] += 1
-                            n_eff = min(Float64(n_eps[i] - 1)^0.75, N_tau_step) # sub-linear causal warm-up to memory
+                            n_eff = min(Float64(n_eps[i] - 1)^0.75, N_mem) # sub-linear causal warm-up to memory
                             eps2[i] = max((ehat2 + n_eff * eps2[i]) / (1.0 + n_eff), floatmin())
                         else
                             other_w = 0.0 # compute 1 - w_i without cancellation or a 0.999 cap
@@ -940,7 +972,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                             if other_w > 0.0
                                 ehat2 = (E[n, i]^2 / gap_ratio) / other_w
                                 n_eps[i] += 1
-                                n_eff = min(Float64(n_eps[i] - 1)^0.75, N_tau_step)
+                                n_eff = min(Float64(n_eps[i] - 1)^0.75, N_mem)
                                 eps2[i] = max((ehat2 + n_eff * eps2[i]) / (1.0 + n_eff), floatmin())
                             end
                         end
@@ -977,10 +1009,10 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 max_ok = maximum(ok_v)
                 for i in 1:k
                     good = isfinite(v_buf[i]) && v_buf[i] > 0
-                    eps2[i] = good ? v_buf[i] : max_ok
+                    eps2[i] = (good ? v_buf[i] : max_ok) * c_step
                     n_eps[i] = good ? 10 : 1
                     if at2
-                        tm0 = est_tmin ? max(dt_nom, (u_cnt ÷ 2) * dt_nom) : max(tmin[i], dt_nom)
+                        tm0 = est_tmin ? max(dt_nom, (u_cnt ÷ 2) * dt_read) : max(tmin[i], dt_nom)
                         mf[i] = _filter_constant(tm0, dt_nom)
                         sbt[i] = _at2_sbt(eps2[i], mf[i], n_y[i], dt_nom, est_tmin, turned[i])
                         Pf[i] = eps2[i] / dt_nom^2
@@ -1007,7 +1039,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 n0 = read_rows[u0]
                 i0 = _at2_blame(X, y_hist, Pf_hist, eps2_hist, sbt_hist, use, from_u, u0, n0, n, c_step, dt_nom, i0)
                 blocked[i0] = n0 + max(1, round(Int, tmin[i0] / tau0))
-                blocked_u[i0] = u0 + max(1, round(Int, tmin[i0] / dt_nom))
+                blocked_u[i0] = u0 + max(1, round(Int, tmin[i0] / dt_read))
                 replay = n
                 pending = is_real
                 @inbounds for i in 1:k

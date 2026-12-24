@@ -318,7 +318,8 @@ w_i = \frac{ε_x^2}{ε_i^2}, \qquad ε_x^2 = \Bigl(\sum_i ε_i^{-2}\Bigr)^{-1} ,
 where ``ε_i^2`` warms up causally with sub-linear effective count
 ``n_{\text{eff}} = \min\bigl((n_i - 1)^{3/4},\, N_τ\bigr)`` until it reaches
 the requested exponential averaging time ``N_τ = \text{memory}/τ`` (`memory` is
-never shortened silently). By default (`bias = :exact`), the unbiased variance
+never shortened silently; for unevenly spaced readings ``τ`` is here the median
+of the last nine reading intervals). By default (`bias = :exact`), the unbiased variance
 update ``\hat{ε}_i^2 = (\hat{x}_i - x_i)^2 / (1 - w_i)`` is used so weights
 converge to the inverse-variance optimum even when one clock dominates;
 passing `bias = :paper` selects the folded-normal compensation of
