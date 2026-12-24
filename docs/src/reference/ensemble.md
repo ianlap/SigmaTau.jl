@@ -358,6 +358,12 @@ statistically significant RWFM upturn is observed, `:at1` tracks a continuous
 effective averaging count so frequency errors decay smoothly after noise
 changes, and `:at2` scales its unturned ``σ_β^2 τ`` smoothly with sample count.
 
+With one reading a day, ``8m`` readings are too few to resolve a minimum at a
+few days: for daily readings of clocks whose Allan deviation turns up within
+about two weeks, pass `tau_min`, above all when the other clocks are at most ten
+times noisier. A longer window helps them little and is slower to forget a
+change of noise.
+
 `:at2` keeps the AT1 weights and filters the frequency steps ``\bar{y}_i``
 with a scalar Kalman filter
 ([Weiss and Weissert (1991), Eqs. (11)–(18)](@cite weiss-weissert-1991-at2)),

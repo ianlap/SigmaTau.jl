@@ -128,7 +128,7 @@ _cap_weights!(w::Vector{Float64}, wmax::Float64) = _cap_weights!(w, wmax, Vector
 Form a causal ensemble timescale from multi-clock phase comparisons `cc`.
 
 - `algorithm=:at1`: `:ewfa`, `:at1`, `:at2`, `:greenhall`, `:jones_tryon`, or `:stein`.
-- `tau_min=nothing`: per-clock white-to-RWFM crossover in s for AT1/AT2 (estimated causally online when `nothing`).
+- `tau_min=nothing`: per-clock white-to-RWFM crossover in s for AT1/AT2 (estimated causally online when `nothing`; pass it for daily readings with minima of a few days).
 - `memory=20*86400.0`: exponential averaging time in s for AT1/AT2 variance estimates (never silently shortened; warms up causally until `memory` is reached).
 - `bias=:exact`: prediction-error bias compensation (`:exact` unbiased `(1 - w_i)` scaling, or `:paper` for Weiss & Weissert Eq. 6).
 - `wmax=1.0`: maximum weight allowed for any single clock (`1/K <= wmax <= 1`).
