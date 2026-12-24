@@ -282,6 +282,7 @@ using Statistics
                 rg = timescale(ClockComparisons(xg, 1.0); algorithm=:at2, tau_min=tm, steps=:best)
                 dev = -timescale_phase(rg).x .- opt
                 kept += abs(dev[n_st+G+60] - dev[n_st+G+20]) / 40 > 0.2 * 36e-12
+                tm === nothing || @test all(iszero, rg.weights[n_st+G+1:n_st+G+30, 1]) # out for tau_min after the gap
             end
             @test kept == 0
         end
@@ -471,6 +472,14 @@ using Statistics
         end
         @test found >= 17
         @test mean(apart[1]) < 0.02 && mean(apart[2]) < 0.02
+        # So do those at the start of a detector window that reaches back across the extra reading.
+        early = count(1:20) do sd
+            back = cumsum(1e-10 .* randn(Xoshiro(8820 + sd), 131, 4); dims=1)
+            back[49:end, 1] .+= 4e-10 .* (1:83)
+            rb = timescale(hourly(back, true); algorithm=:at2, tau_min=32day, steps=:real)
+            any(iszero, rb.weights[24 .* (49:57) .+ 1, 1])
+        end
+        @test early >= 14
     end
 
     @testset "the unit of phase changes nothing" begin
