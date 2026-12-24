@@ -171,11 +171,11 @@ Allantools reports the same deviations at ``mτ_0``.
     (7 to 11 % under `correct_bias=:published`) on records of 1024 to 8192
     samples, by 27 to 32 % (10 to 14 %) on 256 samples, and one draw
     multiplies every ``τ``. With the published EDF the 68.3 % interval then
-    held the true value in 15 to 31 % of records at ``τ ≤ 12τ_0`` and in 51
-    to 62 % beyond a fifth of the record (``N = 1024``). This package
+    held the true value in 16 to 32 % of records at ``τ ≤ 12τ_0`` and in 51
+    to 65 % beyond a fifth of the record (``N = 1024``). This package
     therefore models the ratio and Thêo1 as jointly lognormal, with the
     scatter of the ratio and its correlation with Thêo1 measured in
-    simulation; the same intervals then held the true value in 63 to 86 %
+    simulation; the same intervals then held the true value in 64 to 84 %
     of records, the higher figures at long ``τ``, where a χ² interval is
     wider than the distribution of Thêo1
     ([Howe (2006), §6](@cite howe-2006-theoh)). The model is this package's

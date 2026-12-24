@@ -110,7 +110,7 @@ for every overlapping estimator at a given averaging time:
 | ``τ`` (s) | 1 to 16 | 32, 64 | 128 | 256 | 512 | 1024 | 2048, 4096 |
 |:---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | Stable32 | white PM | flicker PM | white FM | white PM | flicker FM | white FM | white FM |
-| This package | white PM | flicker PM | white FM | white FM | flicker FM | flicker FM | random-walk FM |
+| This package | white PM | flicker PM | white FM | white FM | flicker FM | random-walk FM | flicker FM |
 | Hadamard family, default | white PM | flicker PM | white FM | white FM | flicker FM | flicker FM | flicker FM |
 
 The programs differ at three places.
@@ -123,9 +123,10 @@ The programs differ at three places.
   128 s to 256 s and as ``τ^{-0.5}`` from 256 s to 512 s.
 - **1024 s and beyond.** With fewer than 30 averaged points, both programs
   switch to the ``B_1`` ratio. This package evaluates ``B_1(N, μ)`` at the
-  number of averaged points and identifies flicker FM at 1024 s and
-  random-walk FM beyond, matching the Allan deviation curve that is flat
-  from 512 s to 1024 s and rises by a factor of 1.47 to 2048 s. Calling
+  number of averaged points and identifies random-walk FM at 1024 s and
+  flicker FM beyond. The Allan deviation is flat from 512 s to 1024 s and
+  rises by a factor of 1.47 to 2048 s. The exact likelihood of the record
+  rejects white FM there and does not tell the other two apart. Calling
   `identify_noise` with `remove_drift=false` and `b1_length=:record`
   returns white FM there as Stable32 does, while the default labels at
   2048 s and 4096 s use six averaged points, the minimum required for the
@@ -136,7 +137,8 @@ The programs differ at three places.
   ratio. From 512 s onward, where fewer than 30 averaged points remain,
   their label stays at the one found at 273 s (the longest averaging time
   with 30 points): flicker FM through the end of their tables at 2048 s.
-  With `remove_drift=false`, they use the labels of the second row; the
+  With `remove_drift=false`, they find flicker PM at 256 s, flicker FM at
+  512 s and 1024 s, and random-walk FM at 2048 s; the
   Hadamard deviation is the same either way, with a default interval at
   2048 s of ``[2.08, 6.64] × 10^{-3}`` compared with Stable32's interval on
   white FM of ``[2.13, 5.49] × 10^{-3}``.
@@ -157,7 +159,7 @@ A default call differs from Stable32 in these rows:
 | Estimator | Rows | Default call against Stable32 | Cause |
 |:---|:---|:---|:---|
 | Total | 2 s to 64 s | 0.02 to 0.34 % lower | the bias factor on PM noise ([Total estimators on PM noise](total_pm.md)) |
-| Total | 1024 s, 2048 s, 4096 s | 3.1 %, 10.9 %, 26.5 % higher | the noise type, and with it the factor ``1 - a\,τ/T`` |
+| Total | 1024 s, 2048 s, 4096 s | 5.1 %, 6.6 %, 14.7 % higher | the noise type, and with it the factor ``1 - a\,τ/T`` |
 | Modified total, time total | every row | 41 % higher at ``τ_0``, 0.1 to 0.25 % on white PM, 8.4 % on flicker PM, 13.9 %, 18.1 %, and 21.4 % on white, flicker, and random-walk FM | Stable32 prints these two uncorrected |
 | Hadamard total | 2 s to 64 s | 10 to 15 % lower | the bias factor on PM noise |
 | Hadamard total | 256 s | 0.25 % higher | the noise type |
@@ -228,7 +230,7 @@ within 0.1 % of it.
 deviation is ``3.14 × 10^{-3}`` at 1024 s and ``4.61 × 10^{-3}`` at
 2048 s. The default values continue that curve, whereas those of
 `:published` do not: its 68.3 % interval at 1536 s,
-``[1.32, 2.83] × 10^{-3}``, lies below both.
+``[1.36, 2.51] × 10^{-3}``, lies below both.
 
 The difference is caused by the range over which the ratio is averaged.
 `:published` follows [Howe (2006), Eq. (6)](@cite howe-2006-theoh) and
@@ -268,8 +270,8 @@ what allantools returns.
 | 128 | 8.1063e-03 | 8.10630e-03 | 8.10630e-03 | [7.5737e-03, 8.7695e-03] | [7.5735e-03, 8.7699e-03] |
 | 256¹ | 4.5004e-03 | 4.50037e-03 | 4.50037e-03 | [4.4513e-03, 4.5511e-03] | [4.0951e-03, 5.0557e-03] |
 | 512 | 3.1642e-03 | 3.16419e-03 | 3.16419e-03 | [2.7368e-03, 3.8843e-03] | [2.7366e-03, 3.8850e-03] |
-| 1024¹ | 3.1373e-03 | 3.13732e-03 | 3.13732e-03 | [2.6177e-03, 4.1767e-03] | [2.5690e-03, 4.3934e-03] |
-| 2048¹ | 4.6131e-03 | 4.61311e-03 | 4.61311e-03 | [3.5914e-03, 7.7529e-03] | [3.4274e-03, 1.0302e-02] |
+| 1024¹ | 3.1373e-03 | 3.13732e-03 | 3.13732e-03 | [2.6177e-03, 4.1767e-03] | [2.5194e-03, 4.6698e-03] |
+| 2048¹ | 4.6131e-03 | 4.61311e-03 | 4.61311e-03 | [3.5914e-03, 7.7529e-03] | [3.5077e-03, 8.7550e-03] |
 
 ### Modified Allan
 
@@ -285,8 +287,8 @@ what allantools returns.
 | 128 | 1.7347e-03 | 1.73473e-03 | 1.73473e-03 | [1.5955e-03, 1.9182e-03] | [1.5954e-03, 1.9183e-03] |
 | 256¹ | 1.8372e-03 | 1.83717e-03 | 1.83717e-03 | [1.6585e-03, 2.0896e-03] | [1.6358e-03, 2.1374e-03] |
 | 512 | 2.2115e-03 | 2.21151e-03 | 2.21151e-03 | [1.8801e-03, 2.8157e-03] | [1.8799e-03, 2.8163e-03] |
-| 1024¹ | 2.7671e-03 | 2.76714e-03 | 2.76714e-03 | [2.2099e-03, 4.2001e-03] | [2.2039e-03, 4.2393e-03] |
-| 2048¹ | 5.2906e-03 | 5.29055e-03 | 5.29055e-03 | [3.8697e-03, 1.3794e-02] | [3.7901e-03, 1.9043e-02] |
+| 1024¹ | 2.7671e-03 | 2.76714e-03 | 2.76714e-03 | [2.2099e-03, 4.2001e-03] | [2.1619e-03, 4.5763e-03] |
+| 2048¹ | 5.2906e-03 | 5.29055e-03 | 5.29055e-03 | [3.8697e-03, 1.3794e-02] | [3.8319e-03, 1.5624e-02] |
 
 ### Time
 
@@ -302,8 +304,8 @@ what allantools returns.
 | 128 | 1.2820e-01 | 1.28198e-01 | 1.28198e-01 | [1.1791e-01, 1.4175e-01] | [1.1790e-01, 1.4176e-01] |
 | 256¹ | 2.7154e-01 | 2.71537e-01 | 2.71537e-01 | [2.4513e-01, 3.0884e-01] | [2.4178e-01, 3.1591e-01] |
 | 512 | 6.5373e-01 | 6.53730e-01 | 6.53730e-01 | [5.5577e-01, 8.3233e-01] | [5.5572e-01, 8.3250e-01] |
-| 1024¹ | 1.6359e+00 | 1.63595e+00 | 1.63595e+00 | [1.3065e+00, 2.4831e+00] | [1.3030e+00, 2.5063e+00] |
-| 2048¹ | 6.2556e+00 | 6.25562e+00 | 6.25562e+00 | [4.5756e+00, 1.6310e+01] | [4.4814e+00, 2.2517e+01] |
+| 1024¹ | 1.6359e+00 | 1.63595e+00 | 1.63595e+00 | [1.3065e+00, 2.4831e+00] | [1.2781e+00, 2.7055e+00] |
+| 2048¹ | 6.2556e+00 | 6.25562e+00 | 6.25562e+00 | [4.5756e+00, 1.6310e+01] | [4.5309e+00, 1.8474e+01] |
 
 ### Overlapping Hadamard
 
@@ -319,7 +321,7 @@ Computed with `remove_drift=false`.
 | 32 | 3.3500e-02 | 3.35003e-02 | 3.35003e-02 | [3.2736e-02, 3.4321e-02] | [3.2732e-02, 3.4326e-02] |
 | 64 | 1.6951e-02 | 1.69515e-02 | 1.69515e-02 | [1.6477e-02, 1.7469e-02] | [1.6474e-02, 1.7473e-02] |
 | 128 | 8.4500e-03 | 8.44998e-03 | 8.44998e-03 | [7.8517e-03, 9.2096e-03] | [7.8514e-03, 9.2102e-03] |
-| 256¹ | 4.5672e-03 | 4.56718e-03 | 4.56718e-03 | [4.5122e-03, 4.6242e-03] | [4.1228e-03, 5.1951e-03] |
+| 256¹ | 4.5672e-03 | 4.56718e-03 | 4.56718e-03 | [4.5122e-03, 4.6242e-03] | [4.3626e-03, 4.8035e-03] |
 | 512 | 2.9510e-03 | 2.95105e-03 | 2.95105e-03 | [2.5185e-03, 3.7257e-03] | [2.5182e-03, 3.7265e-03] |
 | 1024¹ | 2.4608e-03 | 2.46084e-03 | 2.46084e-03 | [2.0108e-03, 3.4682e-03] | [1.9715e-03, 3.6922e-03] |
 | 2048¹ | 2.8169e-03 | 2.81691e-03 | 2.81691e-03 | [2.1331e-03, 5.4864e-03] | [2.0598e-03, 7.3497e-03] |
@@ -341,9 +343,9 @@ read flicker FM, Stable32's value is the corrected one.
 | 128 | 8.1074e-03 | 8.10739e-03 | 8.10739e-03 | 8.10739e-03 | [7.5805e-03, 8.7619e-03] | [7.5801e-03, 8.7624e-03] |
 | 256¹ | 4.4756e-03 | 4.47557e-03 | 4.47557e-03 | 4.47557e-03 | [4.4264e-03, 4.5264e-03] | [4.0807e-03, 5.0127e-03] |
 | 512 | 3.1028e-03 | 3.05583e-03 | 3.05583e-03 | 3.10283e-03 | [2.6974e-03, 3.7709e-03] | [2.6974e-03, 3.7709e-03] |
-| 1024¹ | 2.8694e-03 | 2.86942e-03 | 2.86942e-03 | 2.95976e-03 | [2.4276e-03, 3.6939e-03] | [2.4567e-03, 3.9928e-03] |
-| 2048¹ | 3.4123e-03 | 3.41229e-03 | 3.41229e-03 | 3.78565e-03 | [2.7445e-03, 5.0548e-03] | [2.9051e-03, 6.8227e-03] |
-| 4096¹ | 4.0832e-03 | 4.08324e-03 | 4.08324e-03 | 5.16513e-03 | [3.1056e-03, 7.7435e-03] | [3.7325e-03, 1.5796e-02] |
+| 1024¹ | 2.8694e-03 | 2.86942e-03 | 2.86942e-03 | 3.01420e-03 | [2.4276e-03, 3.6939e-03] | [2.4550e-03, 4.2884e-03] |
+| 2048¹ | 3.4123e-03 | 3.41229e-03 | 3.41229e-03 | 3.63801e-03 | [2.7445e-03, 5.0548e-03] | [2.8570e-03, 5.8862e-03] |
+| 4096¹ | 4.0832e-03 | 4.08324e-03 | 4.08324e-03 | 4.68527e-03 | [3.1056e-03, 7.7435e-03] | [3.4670e-03, 1.0833e-02] |
 
 ### Modified Total
 
@@ -362,8 +364,8 @@ the uncorrected call.
 | 128 | 1.5120e-03 | 1.51199e-03 | 1.51199e-03 | 1.72196e-03 | [1.4073e-03, 1.6442e-03] | [1.3970e-03, 1.6610e-03] |
 | 256¹ | 1.5468e-03 | 1.54684e-03 | 1.54684e-03 | 1.76164e-03 | [1.4288e-03, 1.7001e-03] | [1.3859e-03, 1.7809e-03] |
 | 512 | 1.8467e-03 | 1.84668e-03 | 1.84668e-03 | 2.18088e-03 | [1.5780e-03, 2.3251e-03] | [1.5783e-03, 2.3240e-03] |
-| 1024 | 2.2545e-03 | 2.25454e-03 | 2.25454e-03 | 2.56762e-03 | [1.8657e-03, 3.0666e-03] | [1.8220e-03, 3.2864e-03] |
-| 2048 | 4.0510e-03 | 4.05095e-03 | 4.05095e-03 | 4.61349e-03 | [3.1147e-03, 7.2325e-03] | [3.0438e-03, 8.3002e-03] |
+| 1024¹ | 2.2545e-03 | 2.25454e-03 | 2.25454e-03 | 2.73604e-03 | [1.8657e-03, 3.0666e-03] | [1.7717e-03, 3.6378e-03] |
+| 2048¹ | 4.0510e-03 | 4.05095e-03 | 4.05095e-03 | 4.78407e-03 | [3.1147e-03, 7.2325e-03] | [2.9958e-03, 9.4198e-03] |
 
 ### Hadamard Total
 

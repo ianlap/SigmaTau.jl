@@ -184,21 +184,23 @@ variance of all the records.
 
 | Estimators | Noise type stated | Automatic label |
 |:---|:---|:---|
-| `adev`, `mdev`, `hdev`, `mhdev` | 66 to 77 %; 81 % on flicker PM at 4 averaged points | 64 to 76 % on FM noise, 66 to 78 % on PM noise; 96 % on flicker PM at 4 averaged points |
-| `pdev` | 66 to 75 % | 66 to 75 % |
-| `totdev` | 66 to 83 % | 59 to 81 % |
-| `mtotdev` | 64 to 77 % | 63 to 74 % |
-| `htotdev` | 65 to 80 %; 58 % on flicker PM at ``m = 2`` | 62 to 79 %; 60 % on flicker PM at ``m = 2`` |
-| `mhtotdev` | 67 to 75 % | 67 to 75 % |
-| `theo1` on FM noise | 64 to 83 % | 57 to 83 % |
+| `adev`, `mdev`, `hdev`, `mhdev` | 65 to 77 % | 65 to 76 % on FM noise, 65 to 77 % on PM noise; 96 % on flicker PM at 4 averaged points |
+| `pdev` | 65 to 74 %; 61 % on white PM at ``m = 2`` | 65 to 74 %; 61 % on white PM at ``m = 2`` |
+| `totdev` | 65 to 82 % | 62 to 82 % |
+| `mtotdev` | 65 to 77 % | 65 to 75 % |
+| `htotdev` | 65 to 81 %; 59 % on flicker PM at ``m = 2`` | 62 to 81 %; 60 % on flicker PM at ``m = 2`` |
+| `mhtotdev` | 68 to 75 % | 68 to 75 % |
+| `theo1` on FM noise | 64 to 83 % | 64 to 84 % |
 
 The first row is for records of 8192 points at 4 to 128 averaged points,
-1000 records per noise type. The others are for 1024 points, from
+2000 records per noise type. The others are for 1024 points, from
 ``m = 1`` (``m = 2`` for the modified, Hadamard, and modified Hadamard
 totals) to the longest averaging time of each estimator, and for `theo1`
-from ``9τ_0`` to half the record, 2000 records per noise type (4000 for the
-last four rows). Every noise type the estimator converges for is included,
-and the sampling error is 0.7 to 1.5 points. At the longest averaging time
+from ``9τ_0`` to half the record, with 2000 records per noise type for
+`pdev`, 4000 for `totdev`, and 8000 for the last four rows. Every noise type
+the estimator converges for is included, and the sampling error is 0.5 to 1.1
+points. A record with no interval counts as a miss: 5 % of white FM records
+at ``9τ_0`` are labeled PM, for which `theo1` gives none. At the longest averaging time
 of `htotdev` and `mhtotdev` the record holds a single Hadamard difference,
 for which `hdev` and `mhdev` give no value; the true variance there is the
 mean square of that difference.
@@ -217,8 +219,9 @@ The automatic label costs most where both the bias factor and the EDF depend
 on it, and where the label is least certain, namely flicker FM. With 16
 averaged points or fewer, the Hadamard total deviation reuses the label
 found at 30 points (which is right in half of the records), so its interval
-holds the true value in 62 to 66 % of records on flicker FM, and the total deviation
-holds it in 59 % at half the record.
+holds the true value in 62 to 65 % of records on flicker FM. The total
+deviation holds it in 62 to 64 % on flicker and random-walk FM at half the
+record.
 
 Flicker PM with fewer than 6 averaged points errs in the opposite direction:
 it is labeled white FM, making the interval of the Allan and Hadamard
@@ -234,8 +237,8 @@ which treats the bias ratio as exact.
 However, that ratio is itself an estimate with a scatter of 26 to 32 % in
 variance on FM noise across every tested record length (256 to 16 384
 points), and one draw multiplies every averaging time. Using the Thêo1 EDF
-with the automatic label held the true value in only 15 to 30 % of FM
-records at ``9τ_0`` and ``12τ_0``, 34 to 50 % at ``48τ_0`` and ``96τ_0``,
+with the automatic label held the true value in only 16 to 32 % of FM
+records at ``9τ_0`` and ``12τ_0``, 35 to 51 % at ``48τ_0`` and ``96τ_0``,
 and 51 to 65 % from a fifth of the record onward, where [`theoh`](@ref) uses
 ThêoBR.
 
@@ -274,11 +277,11 @@ it, and down to about 0.6 of it on random-walk FM beyond ``0.4\,T``, so it
 errs toward a wide interval. With `correct_bias = :published` it is within
 8 % from ``0.05\,T`` and up to 26 % below at shorter averaging times. The
 share for `theo1` in the table is with this EDF. With the automatic label and
-`correct_bias = :published` it was 70 to 80 % on white FM, 56 to 68 % on
-flicker FM, and 50 to 64 % on random-walk FM, and at the two ThêoBR points of
-an octave [`theoh`](@ref) run 76 to 85 %, 63 to 67 %, and 56 to 60 %: the
-label is what fails on the redder noises, which hold the true value in 64 to
-80 % when it is stated. The deviations are those of the published ThêoBR.
+`correct_bias = :published` it was 70 to 81 % on white FM, 65 to 71 % on
+flicker FM, and 62 to 67 % on random-walk FM, against 64 to 80 % with the
+noise type stated. At the two ThêoBR points of an octave [`theoh`](@ref) run
+it was 81 to 85 %, 70 to 71 %, and 65 to 69 %. The deviations are those of
+the published ThêoBR.
 
 On white and flicker PM noise, scalar ThêoBR leaves a large ``m``-dependent bias (and omits the
 scatter of the ratio on flicker PM), so no sound interval for the Allan
