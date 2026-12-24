@@ -393,9 +393,9 @@ function _update_tau_min!(tmin::Vector{Float64}, turned::BitVector,
         a_ij, c_ij, dev_full, va_ij, vc_ij = _gamma_fit3(fm_buf, y_buf, nu_buf, ys_buf, w_buf, no_p, 3)
         lrt = max(0.0, dev_null - dev_full)
         A_pair[i, j] = A_pair[j, i] = a_ij
-        VarA_pair[i, j] = VarA_pair[j, i] = max(va_ij, (0.05 * max(a_ij, 1e-30))^2)
+        VarA_pair[i, j] = VarA_pair[j, i] = max(va_ij, (0.05 * a_ij)^2)
         C_pair_m[i, j] = C_pair_m[j, i] = lrt >= 10.0 ? c_ij : 0.0
-        VarC_pair[i, j] = VarC_pair[j, i] = max(vc_ij, 1e-60)
+        VarC_pair[i, j] = VarC_pair[j, i] = vc_ij
     end
     _nch_wls_var!(a_hat, se_a, smin_a, A_mat, b_vec, A_pair, VarA_pair, k)
     _nch_wls_var!(c_hat, se_c, smin_c, A_mat, b_vec, C_pair_m, VarC_pair, k)
@@ -408,9 +408,9 @@ function _update_tau_min!(tmin::Vector{Float64}, turned::BitVector,
         elseif isfinite(smin_a[i]) && smin_a[i] > 0.0
             0.5 * smin_a[i]
         else
-            1.0
+            NaN # white FM level unknown: no crossover to report
         end
-        has_c = isfinite(c_hat[i]) && c_hat[i] > 0.0 && (k == 2 || c_hat[i] > 1.25 * se_c[i])
+        has_c = ai > 0.0 && isfinite(c_hat[i]) && c_hat[i] > 0.0 && (k == 2 || c_hat[i] > 1.25 * se_c[i])
         ci = has_c ? min(c_hat[i], isfinite(smin_c[i]) && smin_c[i] > 0.0 ? smin_c[i] : c_hat[i]) : 0.0
         if k == 2 && !(isfinite(smin_c[i]) && smin_c[i] > 0.0)
             has_c = false

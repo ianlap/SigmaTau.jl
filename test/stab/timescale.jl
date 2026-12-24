@@ -374,6 +374,26 @@ using Statistics
         @test sqrt(mean(abs2, long[2]) / mean(abs2, long[1])) < 1.05
     end
 
+    @testset "the unit of phase changes nothing" begin
+        # Clocks a million times quieter give the same weights and the same scale: no absolute floor.
+        # A power of two is exact in floating point, so there the result is the same to the last bit.
+        for sd in 1:4
+            mu = [ClockModel(; tau0=1.0, q1=1e-24, q2=3e-24 / m^2) for m in (8.0, 32.0, 128.0, 1e6, 32.0)]
+            cu, _ = simulate_ensemble(mu, 2048; reference=0, rng=Xoshiro(8300 + sd))
+            xu = copy(cu.x)
+            xu[1:700, 5] .= NaN                             # joins late
+            xu[900:905, :] .= NaN
+            for kw in ((; algorithm=:ewfa), (; algorithm=:at1), (; algorithm=:at1, bias=:paper, outlier=4),
+                       (; algorithm=:at2), (; algorithm=:at2, steps=:best))
+                r1 = timescale(ClockComparisons(xu, 1.0); kw...)
+                rs = timescale(ClockComparisons(xu .* 1e-6, 1.0); kw...)
+                rb = timescale(ClockComparisons(xu .* 2.0^-20, 1.0); kw...)
+                @test rs.weights ≈ r1.weights rtol=1e-6
+                @test isequal(rb.weights, r1.weights) && isequal(rb.x, r1.x .* 2.0^-20)
+            end
+        end
+    end
+
     @testset "a clock that joins late starts from its own readings" begin
         # Weiss & Weissert 1991, §2.7: ε² starts from the clock's own
         # characterization. The best clock, with a rate of 10⁻¹¹, joins at
