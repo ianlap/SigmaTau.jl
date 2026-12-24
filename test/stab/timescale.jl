@@ -1241,6 +1241,37 @@ using Statistics
         @test rl.y[7, 8] ≈ 1e-12 atol=5e-13
     end
 
+    @testset "init_sigma scales by reading interval, not shortest gap (A2)" begin
+        D = 86400.0
+        q = fill(1e-26, 8)
+        s1 = sqrt.(q ./ D)
+        # Hourly grid with daily readings, one extra reading 1 h after day 10, late clock 8 joining day 6
+        rng = Xoshiro(84_001)
+        x0 = hcat([cumsum(sqrt(q[i] * 3600.0) .* randn(rng, 24 * 60)) for i in 1:8]...)
+        x = fill(NaN, size(x0))
+        x[1:24:end, :] .= x0[1:24:end, :]
+        x[1:24*5, 8] .= NaN
+        x[24*10+2, :] .= x0[24*10+2, :]
+        r = timescale(ClockComparisons(x, 3600.0); algorithm=:at1, init_sigma=s1)
+        w8 = r.weights[findfirst(>(0), r.weights[:, 8]), 8]
+        @test 0.08 < w8 < 0.18
+        # Long first interval (L = 7 d) then daily: clock 8 without init_sigma starts near 1/8, not ~0.4
+        rng2 = Xoshiro(85_001)
+        x2 = hcat([cumsum(sqrt(q[i] * D) .* randn(rng2, 90)) for i in 1:8]...)
+        x2[2:7, :] .= NaN
+        si = copy(s1); si[8] = NaN
+        r2 = timescale(ClockComparisons(x2, D); algorithm=:at1, init_sigma=si)
+        w8_l = r2.weights[findfirst(n -> r2.weights[n, 8] > 0 && n > 1, 1:90), 8]
+        @test w8_l < 0.28
+        # L = 7 d with 3x starting values still detects a 20-sigma step on clock 2
+        rng3 = Xoshiro(86_001)
+        x3 = hcat([cumsum(sqrt(q[i] * D) .* randn(rng3, 120)) for i in 1:8]...)
+        x3[2:7, :] .= NaN
+        x3[31:end, 2] .+= 20 * s1[1] * D .* (1:90)
+        r3 = timescale(ClockComparisons(x3, D); algorithm=:at2, steps=:best, tau_min=10D, init_sigma=s1 .* 3.0)
+        @test any(r3.weights[31:end, 2] .== 0.0)
+    end
+
     @test_throws ArgumentError timescale(cc; algorithm=:at3)
     # Keywords that do not apply, or are out of range, are refused.
     @test_throws "steps needs algorithm :at2" timescale(cc; algorithm=:greenhall, models=ms, steps=:best)

@@ -7,7 +7,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- `timescale` for `:at1` and `:at2` accepts `init_sigma` (starting ADEV or HDEV values per clock at the reading interval, setting `ε_i^2 = τ^2 σ_y^2(τ)`, with `NaN` entries falling back to causal N-cornered hat seeding). Default calls are bit-for-bit unchanged.
+- `timescale` for `:at1` and `:at2` accepts `init_sigma` (starting ADEV or HDEV values per clock at the reading interval, setting `ε_i^2 = τ^2 σ_y^2(τ)` scaled to the reading interval even after a closer pair or a long first gap, with `NaN` entries falling back to causal N-cornered hat seeding). Default calls are bit-for-bit unchanged.
 
 ### Changed
 

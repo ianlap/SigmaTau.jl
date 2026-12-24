@@ -625,6 +625,8 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
     warm_init = 12
     seed_u = 0 # read epoch at which the starting variances were seeded
     init_seeded = false # whether init_sigma has been applied at u_cnt == 2
+    init_dt_read = 0.0 # reading interval assumed when init_sigma seeded at u_cnt == 2
+    init_seeded_flag = falses(k)
     warm_late = 18
 
     max_oct = est_tmin ? max(1, floor(Int, log2(max(N, 2)))) : 1
@@ -680,6 +682,8 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
     turned_hist = mode === :none ? falses(0, 0) : falses(N, k)
     ju_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
     wpend_hist = (mode === :none || !have_init) ? falses(0, 0) : falses(N, k)
+    init_flg_hist = (mode === :none || !have_init) ? falses(0, 0) : falses(N, k)
+    init_dtr_hist = (mode === :none || !have_init) ? Float64[] : zeros(N)
     prev_hist = mode === :none ? Int[] : ones(Int, N)
     blocked, replay, joined_u = zeros(Int, k), 0, ones(Int, k)
     blocked_u = zeros(Int, k)
@@ -730,7 +734,9 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 turned_hist[n - 1, i] = turned[i]
                 ju_hist[n - 1, i] = joined_u[i]
                 have_init && (wpend_hist[n - 1, i] = w_pending[i])
+                have_init && (init_flg_hist[n - 1, i] = init_seeded_flag[i])
             end
+            have_init && (init_dtr_hist[n - 1] = init_dt_read)
             prev_hist[n - 1] = prev
         end
         @inbounds for i in 1:k
@@ -822,7 +828,8 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     use[i] || continue
                     si_init = have_init ? init_sigma[i] : NaN
                     if isfinite(si_init) && si_init > 0
-                        eps2[i] = max((dt_h * si_init)^2, floatmin())
+                        dt_ref = dt_read > 0 ? dt_read : dt_h
+                        eps2[i] = max(dt_h * dt_ref * si_init^2, floatmin())
                         n_eps[i] = 10
                         w_pending[i] = false
                     elseif isfinite(v_h[i]) && v_h[i] > 0
@@ -925,6 +932,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                         eps2[i] = max((dt_nom * si)^2, floatmin())
                         n_eps[i] = 10
                         w_pending[i] = false
+                        init_seeded_flag[i] = true
                         if at2
                             mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
                             sbt[i] = _at2_sbt(eps2[i], mf[i], max(n_y[i], 2), dt_nom, est_tmin, turned[i])
@@ -949,10 +957,31 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 end
                 have_var = true
                 seed_u = u_cnt
+                init_dt_read = dt_nom
             end
             init_seeded = true
         end
         dt_read = _reading_interval!(dt_buf, read_rows, tau0)
+        if have_init && init_dt_read > 0 && u_cnt <= 9 && dt_read < init_dt_read
+            scale_r = dt_read / init_dt_read
+            @inbounds for i in 1:k
+                if init_seeded_flag[i]
+                    eps2[i] = max(eps2[i] * scale_r, floatmin())
+                    if at2 && at2_inited[i]
+                        sbt[i] *= scale_r
+                        Pf[i] *= scale_r
+                    end
+                    if mode !== :none
+                        for m in 1:n-1
+                            eps2_hist[m, i] *= scale_r
+                            at2 && (sbt_hist[m, i] *= scale_r)
+                            at2 && (Pf_hist[m, i] *= scale_r)
+                        end
+                    end
+                end
+            end
+            init_dt_read = dt_read
+        end
         N_mem = memory / dt_read # in readings: one post-gap reading carries one dof
         if at1 && n > replay
             max_o = est_tmin ? max_oct : 1
@@ -1074,7 +1103,8 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                         if at1
                             si_init = have_init ? init_sigma[i] : NaN
                             if isfinite(si_init) && si_init > 0
-                                eps2[i] = max((dt_nom * si_init)^2, floatmin())
+                                dt_ref = dt_read > 0 ? dt_read : dt_nom
+                                eps2[i] = max(dt_nom * dt_ref * si_init^2, floatmin())
                                 n_eps[i] = 10
                                 w_pending[i] = false
                             else
@@ -1150,7 +1180,8 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 for i in 1:k
                     si_init = have_init ? init_sigma[i] : NaN
                     if isfinite(si_init) && si_init > 0
-                        eps2[i] = max((dt_nom * si_init)^2, floatmin())
+                        dt_ref = dt_read > 0 ? dt_read : dt_nom
+                        eps2[i] = max(dt_nom * dt_ref * si_init^2, floatmin())
                         n_eps[i] = 10
                     else
                         good = isfinite(v_buf[i]) && v_buf[i] > 0
@@ -1243,7 +1274,9 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     turned[i] = turned_hist[n0, i]
                     joined_u[i] = ju_hist[n0, i]
                     have_init && (w_pending[i] = wpend_hist[n0, i])
+                    have_init && (init_seeded_flag[i] = init_flg_hist[n0, i])
                 end
+                have_init && (init_dt_read = init_dtr_hist[n0])
                 Pf[i0] = eps2[i0] / dt_nom^2
                 prev = prev_hist[n0]
                 resize!(read_rows, u0)
