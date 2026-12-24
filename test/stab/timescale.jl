@@ -1159,6 +1159,46 @@ using Statistics
         end
     end
 
+    @testset "starting values from init_sigma" begin
+        @test_throws "init_sigma is for :at1 and :at2" timescale(cc; algorithm=:ewfa, init_sigma=ones(4))
+        @test_throws "init_sigma values for" timescale(cc; init_sigma=[1e-12, 2e-12])
+        @test_throws "positive or NaN" timescale(cc; init_sigma=[1e-12, -1e-12, 1e-12, 1e-12])
+
+        r_def = timescale(cc; algorithm=:at1)
+        r_exp = timescale(cc; algorithm=:at1, init_sigma=nothing)
+        @test isequal(r_def.x, r_exp.x) && isequal(r_def.weights, r_exp.weights)
+
+        tau0_m = 86400.0
+        q1_m = vcat([1.0, 1.0], fill(10_000.0, 6)) .* 1e-26 # 100:1 in sigma
+        s_m = sqrt.(q1_m ./ tau0_m)
+        rng_m = Xoshiro(9_400_002)
+        xm = hcat([cumsum(sqrt(q1_m[i] * tau0_m) .* randn(rng_m, 60)) for i in 1:8]...)
+        ccm = ClockComparisons(xm, tau0_m)
+        rm_def = timescale(ccm; algorithm=:at1)
+        rm_ini = timescale(ccm; algorithm=:at1, init_sigma=s_m)
+        @test rm_ini.weights[2, 1] > 0.45
+        @test rm_def.weights[2, 1] ≈ 1 / 8
+        # Missing one clock's init_sigma (NaN) holds it pending until NCH seeds it, then joins cleanly
+        s_miss = copy(s_m); s_miss[8] = NaN
+        rm_miss = timescale(ccm; algorithm=:at1, init_sigma=s_miss)
+        @test rm_miss.weights[2, 8] == 0.0
+        @test rm_miss.weights[2, 1] > 0.45
+        @test isfinite(rm_miss.weights[end, 8]) && rm_miss.weights[end, 8] > 0.0
+        # Dropouts, late clock, AT2 steps=:best/:real, prefix causality, power-of-two scaling
+        xd = copy(xm); xd[15, 2] = NaN; xd[30, 5] = NaN; xd[1:10, 7] .= NaN
+        ccd = ClockComparisons(xd, tau0_m)
+        rd_full = timescale(ccd; algorithm=:at2, init_sigma=s_m, steps=:real)
+        rd_pre = timescale(ClockComparisons(xd[1:25, :], tau0_m); algorithm=:at2, init_sigma=s_m, steps=:real)
+        @test isequal(rd_pre.x, rd_full.x[1:25, :]) && isequal(rd_pre.weights, rd_full.weights[1:25, :])
+        @test all(isfinite, rd_full.weights[2:end, 1])
+        rd_best = timescale(ccd; algorithm=:at2, init_sigma=s_m, steps=:best)
+        @test all(isfinite, rd_best.weights[2:end, 1])
+        sc = ldexp(1.0, 10)
+        ra = timescale(ccm; algorithm=:at1, init_sigma=s_m)
+        rb = timescale(ClockComparisons(xm .* sc, tau0_m); algorithm=:at1, init_sigma=s_m .* sc)
+        @test isequal(rb.x, ra.x .* sc) && isequal(rb.weights, ra.weights)
+    end
+
     @test_throws ArgumentError timescale(cc; algorithm=:at3)
     # Keywords that do not apply, or are out of range, are refused.
     @test_throws "steps needs algorithm :at2" timescale(cc; algorithm=:greenhall, models=ms, steps=:best)
