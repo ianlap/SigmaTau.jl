@@ -110,6 +110,7 @@ function _at2_step(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix{
                    eps2::Vector{Float64}, sbt::Vector{Float64}, use::Vector{Bool},
                    from_u::Vector{Int}, Lmax::Vector{Int}, read_rows::Vector{Int},
                    u_cnt::Int, n::Int, tau::Float64, thr::Float64)
+    count(use) < 3 && return 0, 0 # at least 3 active clocks are needed to identify which clock stepped
     inv_sax = inv_sbx = 0.0
     for j in eachindex(use)
         use[j] || continue

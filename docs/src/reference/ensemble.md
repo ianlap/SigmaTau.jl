@@ -385,7 +385,9 @@ mean, and the frequency random walk across the window for both the clock and
 the scale, where ``σ_{αx}^2 = (\sum_i σ_{α,i}^{-2})^{-1}`` and
 ``σ_{βx}^2`` is defined analogously (Eqs. (21)–(22)). The largest standardized
 difference exceeding `step_threshold` marks a step at the start of its
-window, provided the window does not precede the clock's latest join or
+window, provided at least three clocks are active (with two clocks, both
+exhibit the same opposite frequency change and attribution is unidentifiable)
+and the window does not precede the clock's latest join or
 post-step return.
 
 When a step is detected, the scale reruns from the step epoch with that

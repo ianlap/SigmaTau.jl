@@ -167,6 +167,29 @@ using Statistics
                 @test median(w4_f) > w4_min
             end
         end
+        # With only 2 active clocks, step attribution is unidentifiable: the detector
+        # must not let reference noise or clock order break a tie.
+        let N_tie = 400
+            for st in (:best, :real)
+                ref_flips = 0
+                perm_flips = 0
+                for sd in 1:30
+                    rng = Xoshiro(7300 + sd)
+                    xt = cumsum(1e-12 .* randn(rng, N_tie, 2); dims=1)
+                    xt[201:end, 1] .+= 1e-11 .* (1:(N_tie - 200))
+                    ref = cumsum(5e-12 .* randn(rng, N_tie))
+                    r0 = timescale(ClockComparisons(xt, 1.0); algorithm=:at2, tau_min=100.0, steps=st)
+                    rr = timescale(ClockComparisons(xt .- ref, 1.0); algorithm=:at2, tau_min=100.0, steps=st)
+                    r1 = timescale(ClockComparisons(xt .- xt[:, 1], 1.0); algorithm=:at2, tau_min=100.0, steps=st)
+                    rp = timescale(ClockComparisons(xt[:, [2, 1]], 1.0); algorithm=:at2, tau_min=100.0, steps=st)
+                    ref_flips += (maximum(abs, rr.weights .- r0.weights) > 1e-10 ||
+                                  maximum(abs, r1.weights .- r0.weights) > 1e-10)
+                    perm_flips += maximum(abs, rp.weights[:, [2, 1]] .- r0.weights) > 1e-10
+                end
+                @test ref_flips == 0
+                @test perm_flips == 0
+            end
+        end
     end
 
     @testset "caps, gaps and outliers" begin
