@@ -35,13 +35,16 @@ def test_identify_noise_accepts_records(white_fm_record):
 
 
 def test_identify_noise_keywords_match_julia(jl):
-    rec = st.noise_gen(PhaseData, 4096, 1.0, h={0: 1e-24, -1: 1.6e-26, -2: 1e-30}, rng=1)
-    ms = [1, 8, 64, 256, 1024]
+    # B1 matters where the noise changes past m = N/30, whose label b1=False carries on: here RWFM
+    # overtakes WPM at m of about 200, and is 14 times as strong at 512.
+    rec = st.noise_gen(PhaseData, 4096, 1.0, sigma1={"WPM": 1e-12, "RWFM": 4e-16}, rng=1)
+    ms = [1, 8, 64, 512]
     direct = jl.seval("(d, m; kw...) -> string.(identify_noise(d, m; kw...))")
     jd, jm = _convert.to_jl_data(rec), _convert.to_jl_ints(ms)
     default = list(st.identify_noise(rec, ms))
     no_b1 = list(st.identify_noise(rec, ms, b1=False))
     whole = list(st.identify_noise(rec, ms, b1_length="record"))
+    assert default[-1] == "RWFM"
     assert no_b1 == list(direct(jd, jm, b1=False)) != default
     assert whole == list(direct(jd, jm, b1_length=jl.Symbol("record"))) != default
     assert list(st.identify_noise(rec, st.Octave)) == list(direct(jd, jl.Octave))
