@@ -145,6 +145,28 @@ using Statistics
                 @test all(isfinite, timescale_phase(rs).x[1:4:end])
             end
         end
+        # Step rewind across a late clock's join restores stage, is_late, late_obs and joined_u,
+        # and advancing joined_u at late warm-up completion prevents false steps on late clocks.
+        let N_rw = 400
+            for (step_row, w4_min) in ((200, 0.25), (205, 0.25), (0, 0.20)), st in (:best, :real)
+                bad = 0
+                w4_f = Float64[]
+                for sd in 1:30
+                    rng = Xoshiro(7200 + sd)
+                    xrw = cumsum(1e-12 .* randn(rng, N_rw, 4); dims=1)
+                    step_row > 0 && (xrw[step_row+1:end, 2] .+= 3e-12 .* (1:(N_rw - step_row)))
+                    xrw[1:202, 4] .= NaN
+                    xrw_f = copy(xrw)
+                    xrw_f[:, 4] .+= 1e-11 .* (0:(N_rw - 1))
+                    r0 = timescale(ClockComparisons(xrw, 1.0); algorithm=:at2, tau_min=100.0, steps=st)
+                    rf = timescale(ClockComparisons(xrw_f, 1.0); algorithm=:at2, tau_min=100.0, steps=st)
+                    bad += maximum(abs, timescale_phase(rf).x .- timescale_phase(r0).x) > 1e-14
+                    push!(w4_f, mean(rf.weights[230:400, 4]))
+                end
+                @test bad == 0
+                @test median(w4_f) > w4_min
+            end
+        end
     end
 
     @testset "caps, gaps and outliers" begin

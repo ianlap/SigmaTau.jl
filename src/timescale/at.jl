@@ -195,6 +195,14 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
     sbt_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
     neps_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
     ny_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
+    stage_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
+    late_hist = mode === :none ? falses(0, 0) : falses(N, k)
+    lobs_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
+    jrow_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
+    at2i_hist = mode === :none ? falses(0, 0) : falses(N, k)
+    mf_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
+    turned_hist = mode === :none ? falses(0, 0) : falses(N, k)
+    ju_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
     prev_hist = mode === :none ? Int[] : ones(Int, N)
     blocked, replay, joined_u = zeros(Int, k), 0, ones(Int, k)
     blocked_u = zeros(Int, k)
@@ -232,6 +240,14 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 sbt_hist[n - 1, i] = sbt[i]
                 neps_hist[n - 1, i] = n_eps[i]
                 ny_hist[n - 1, i] = n_y[i]
+                stage_hist[n - 1, i] = stage[i]
+                late_hist[n - 1, i] = is_late[i]
+                lobs_hist[n - 1, i] = late_obs[i]
+                jrow_hist[n - 1, i] = join_row[i]
+                at2i_hist[n - 1, i] = at2_inited[i]
+                mf_hist[n - 1, i] = mf[i]
+                turned_hist[n - 1, i] = turned[i]
+                ju_hist[n - 1, i] = joined_u[i]
             end
             prev_hist[n - 1] = prev
         end
@@ -317,6 +333,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     if use[i]
                         is_late[i] = false
                         n_y[i] = late_obs[i] - 1
+                        joined_u[i] = length(read_rows) + 1
                     end
                 end
             end
@@ -478,6 +495,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     y[i] = (X[n, i] - X[join_row[i], i]) / ((n - join_row[i]) * tau0)
                     n_y[i] = 1
                     stage[i] = 2
+                    joined_u[i] = u_cnt
                     is_late[i] && (late_obs[i] += 1)
                     E[n, i] = NaN
                 elseif is_late[i] # late clock characterization at zero weight
@@ -487,6 +505,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     if late_obs[i] >= warm_late
                         is_late[i] = false
                         n_y[i] = late_obs[i] - 1
+                        joined_u[i] = u_cnt
                         if at1
                             v_l = _time_variances!(S_mat, A_mat, b_vec, view(r, join_row[i]:n, :), c_step)
                             if isfinite(v_l[i]) && v_l[i] > 0
@@ -595,13 +614,20 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     sbt[i] = sbt_hist[n0, i]
                     n_eps[i] = neps_hist[n0, i]
                     n_y[i] = ny_hist[n0, i]
+                    stage[i] = stage_hist[n0, i]
+                    is_late[i] = late_hist[n0, i]
+                    late_obs[i] = lobs_hist[n0, i]
+                    join_row[i] = jrow_hist[n0, i]
+                    at2_inited[i] = at2i_hist[n0, i]
+                    mf[i] = mf_hist[n0, i]
+                    turned[i] = turned_hist[n0, i]
+                    joined_u[i] = ju_hist[n0, i]
                 end
                 Pf[i0] = eps2[i0] / dt_nom^2
                 prev = prev_hist[n0]
                 resize!(read_rows, u0)
                 @inbounds for i in 1:k
                     seen[i] = isfinite(r[prev, i])
-                    joined_u[i] = min(joined_u[i], u0)
                 end
                 n = n0 + 1
                 continue
