@@ -1,6 +1,28 @@
 # Equivalent degrees of freedom (Greenhall-Riley 2003, total/Thêo/PVAR), bias factors, and χ² CIs.
 
 const _GR_JMAX = 100 # basic-sum length cap in Greenhall & Riley (2003) §3.6
+const _INST_EVEN_M = 64 # direct lag-sum cap [samples] for instantaneous even-α FM EDF
+const _INST_ODD_M = 32 # direct lag-sum cap [samples] for instantaneous odd-α FM EDF
+const _INST_FLICKER_LAGS = 32 # lags summed [m] for instantaneous flicker FM noises (α = -1, -3)
+const _INST_DIRECT_M_TERMS = 256 # sum directly whenever M <= 256 regardless of m
+const _INST_QUAD_K = 128 # quadrature steps for large-m continuum EDF at small M/S
+const _PVAR_EXACT_M = 8 # longest averaging factor summed lag by lag on FM noises; published fit above it
+const _PVAR_FLICKER_LAGS = 64 # lags summed [m] for PDEV on flicker FM; tail < 3e-7
+
+const _INST_UNMOD_AB = ( # continuum (a0, a1) for instantaneous unmodified FM, α = 0..-4, d = 1..3
+    ((2/3, 1/6), (2/3, 1/3),                   (7/9, 1/2)),
+    ((NaN, NaN), (0.8559286872, 0.3910847544), (0.9970217506, 0.6168286289)),
+    ((NaN, NaN), (151/140, 103/280),           (31/30, 17/28)),
+    ((NaN, NaN), (NaN, NaN),                   (1.0565735957, 0.5727261388)),
+    ((NaN, NaN), (NaN, NaN),                   (1.3022332733, 0.5354996243)),
+)
+const _INST_MOD_AB = ( # continuum (a0, a1) for instantaneous modified FM, α = 0..-4, d = 1..3
+    ((151/140, 103/280), (31/30, 17/28),               (1.1839285714, 0.8482142857)),
+    ((NaN, NaN),         (1.0565735957, 0.5727261388), (1.1803366542, 0.8162387764)),
+    ((NaN, NaN),         (1.3022332733, 0.5354996243), (1.1751190476, 0.7773989899)),
+    ((NaN, NaN),         (NaN, NaN),                   (1.2000297993, 0.7387085878)),
+    ((NaN, NaN),         (NaN, NaN),                   (1.4893552885, 0.7017076678)),
+)
 
 const _GR_TABLE1 = ( # modified (F=1): (a0, a1) by α = 2..-4, d = 1..3
     ((2/3, 1/3),     (7/9, 1/2),     (22/25, 2/3)),
@@ -62,8 +84,10 @@ _mtot_bias(row::Int, m::Int) = m < 16 ? _MTOT_B_SMALL[row][m - 1] : 1 + _MTOT_NB
 Equivalent degrees of freedom `ν` at each `(m, tau)` for `method` (`:adev`, `:mdev`, `:hdev`,
 `:mhdev`, `:totdev`, `:mtotdev`, `:htotdev`, `:mhtotdev`, `:theo1`, `:theobr`, `:pdev`).
 Takes equal-length `devs`, `noises`, `m_values`, `taus`, phase count `N`, and span `T` in s.
-The total estimators and Thêo1 use the exact sum over the lag between windows, or fits to it: within 1 %
-up to `m` of about 1000, and a few percent off beyond that on flicker PM with very few windows.
+For `:adev`, `:mdev`, `:hdev`, `:mhdev` (all `m`) and `:pdev` (`m = 1..8`), FM noises use continuous
+phase noise read at an instant; PM noises keep Greenhall & Riley (2003) (and Vernotte et al. 2021 for
+`:pdev`). Total estimators at `m = 1` match their parent (`:adev` or `:hdev`); above `m = 1`, total
+estimators and Thêo1 use the lag sum between windows or fits to it (within 1 % up to `m ≈ 1000`).
 Returns `NaN` where no sound EDF exists (divergent noises, or `:theobr` on white/flicker PM).
 """
 function calculate_edf(method::Symbol, devs::Vector{Float64}, noises::Vector{Symbol},
@@ -120,6 +144,10 @@ function _calc_edf_core(alpha::Int, d::Int, m::Int, F::Int, S::Int, N::Int)
     L = m / F + m * d
     N < L && return NaN
     M = 1 + floor(Int, S * (N - L) / m)
+    if alpha <= 0 # continuous FM noise read at an instant
+        (F == m || m == 1) && return _inst_unmod_edf(alpha, d, m, S, M)
+        F == 1 && return _inst_mod_edf(alpha, d, m, S, M)
+    end
     J, r, Jm = min(M, (d + 1) * S), M / S, _GR_JMAX # Greenhall & Riley (2003) §3.6; J_MAX caps direct sum
     if F == 1 # Greenhall & Riley (2003) §3.6 Case 1: modified
         J <= Jm && return 1 / _gr_inv_edf(alpha, d, J, M, Float64(S), 1.0)
@@ -202,6 +230,210 @@ end
     return NaN
 end
 
+@inline function _sz_inst_unmod(t::Float64, alpha::Int, d::Int) # cancellation-free s_z(t, ∞, α, d) for α <= 0
+    ta = abs(t)
+    if iseven(alpha)
+        ta >= d && return 0.0
+        return _compute_sz(ta, Inf, alpha, d)
+    end
+    if ta >= 16.0
+        inv2 = 1.0 / (ta * ta)
+        if alpha == -1 && d == 2
+            return -inv2 * (2.0 + inv2 * (2.0 + inv2 * (3.0 + inv2 * (17.0 / 3.0))))
+        elseif alpha == -1 && d == 3
+            return inv2 * inv2 * (12.0 + inv2 * (60.0 + inv2 * (294.0 + inv2 * 1536.0)))
+        else # alpha == -3, d == 3
+            return -inv2 * (24.0 + inv2 * (36.0 + inv2 * (84.0 + inv2 * 256.0)))
+        end
+    end
+    return _compute_sz(ta, Inf, alpha, d)
+end
+
+@inline function _sw_inst_mod_even(t::Float64, alpha::Int, inv_m2::Float64) # discrete 2nd antidifference of -|t|, |t|³, -|t|⁵
+    ta = abs(t)
+    t2 = t * t
+    if alpha == 0
+        return ta * (t2 - inv_m2)
+    elseif alpha == -2
+        return -ta * (t2 * t2 - (5.0 / 3.0) * inv_m2 * t2 + (2.0 / 3.0) * inv_m2 * inv_m2)
+    elseif alpha == -4
+        t4 = t2 * t2
+        m4 = inv_m2 * inv_m2
+        return ta * (t4 * t2 - 3.5 * inv_m2 * t4 + 3.5 * m4 * t2 - m4 * inv_m2)
+    end
+    return NaN
+end
+
+@inline _sx_inst_mod_even(t::Float64, alpha::Int, inv_m2::Float64) =
+    2.0 * _sw_inst_mod_even(t, alpha, inv_m2) - _sw_inst_mod_even(t - 1.0, alpha, inv_m2) -
+    _sw_inst_mod_even(t + 1.0, alpha, inv_m2)
+
+@inline function _sz_inst_mod_even(t::Float64, alpha::Int, d::Int, inv_m2::Float64)
+    ta = abs(t)
+    ta >= d + 1 && return 0.0
+    if d == 1
+        return 2.0 * _sx_inst_mod_even(ta, alpha, inv_m2) - _sx_inst_mod_even(ta - 1.0, alpha, inv_m2) -
+               _sx_inst_mod_even(ta + 1.0, alpha, inv_m2)
+    elseif d == 2
+        return 6.0 * _sx_inst_mod_even(ta, alpha, inv_m2) - 4.0 * _sx_inst_mod_even(ta - 1.0, alpha, inv_m2) -
+               4.0 * _sx_inst_mod_even(ta + 1.0, alpha, inv_m2) + _sx_inst_mod_even(ta - 2.0, alpha, inv_m2) +
+               _sx_inst_mod_even(ta + 2.0, alpha, inv_m2)
+    elseif d == 3
+        return 20.0 * _sx_inst_mod_even(ta, alpha, inv_m2) - 15.0 * _sx_inst_mod_even(ta - 1.0, alpha, inv_m2) -
+               15.0 * _sx_inst_mod_even(ta + 1.0, alpha, inv_m2) + 6.0 * _sx_inst_mod_even(ta - 2.0, alpha, inv_m2) +
+               6.0 * _sx_inst_mod_even(ta + 2.0, alpha, inv_m2) - _sx_inst_mod_even(ta - 3.0, alpha, inv_m2) -
+               _sx_inst_mod_even(ta + 3.0, alpha, inv_m2)
+    end
+    return NaN
+end
+
+@inline function _sz_inst_mod_cont_odd(t::Float64, alpha::Int, d::Int) # cancellation-free continuum modified s_z for α = -1, -3
+    ta = abs(t)
+    if ta >= 16.0
+        inv2 = 1.0 / (ta * ta)
+        if d == 2 # alpha == -1
+            return -inv2 * (24.0 + inv2 * (36.0 + inv2 * (84.0 + inv2 * 256.0)))
+        elseif alpha == -1 # d == 3
+            return inv2 * inv2 * (144.0 + inv2 * (960.0 + inv2 * (6384.0 + inv2 * 46080.0)))
+        else # alpha == -3, d == 3
+            return -inv2 * (720.0 + inv2 * (1440.0 + inv2 * (4560.0 + inv2 * 19200.0)))
+        end
+    end
+    return _compute_sz(ta, 1.0, alpha, d)
+end
+
+function _sz_inst_mod_odd_vec(alpha::Int, d::Int, m::Int, J::Int) # triangular box average of s_z(k/m) in O(J + m)
+    maxk = J + m - 1
+    u = Vector{Float64}(undef, maxk + 1)
+    inv_m = 1.0 / m
+    @inbounds for k in 0:maxk
+        u[k + 1] = _sz_inst_unmod(k * inv_m, alpha, d)
+    end
+    b = Vector{Float64}(undef, J + m)
+    s = 0.0
+    @inbounds for r in 0:m-1
+        s += u[abs(r - (m - 1)) + 1]
+    end
+    b[1] = s
+    @inbounds for i in (2 - m):J
+        s += u[abs(i + m - 1) + 1] - u[abs(i - 1) + 1]
+        b[i + m] = s
+    end
+    sz = Vector{Float64}(undef, J + 1)
+    s = 0.0
+    @inbounds for r in 0:m-1
+        s += b[m - r]
+    end
+    sz[1] = s
+    @inbounds for j in 1:J
+        s += b[j + m] - b[j]
+        sz[j + 1] = s
+    end
+    return sz
+end
+
+function _inst_unmod_edf(alpha::Int, d::Int, m::Int, S::Int, M::Int)
+    M == 1 && return 1.0
+    even = iseven(alpha)
+    direct_m = even ? _INST_EVEN_M : _INST_ODD_M
+    if S == 1 || m <= direct_m || M <= _INST_DIRECT_M_TERMS
+        J = (S == 1 || m <= direct_m) ? min(M - 1, even ? d * S - 1 : _INST_FLICKER_LAGS * S) : M - 1
+        sz0 = _sz_inst_unmod(0.0, alpha, d)
+        inv_sz0, inv_S, inv_M = 1.0 / sz0, 1.0 / S, 1.0 / M
+        acc = 1.0
+        for j in 1:J
+            v = _sz_inst_unmod(j * inv_S, alpha, d) * inv_sz0
+            acc += 2.0 * (1.0 - j * inv_M) * v * v
+        end
+        return Float64(M) / acc
+    end
+    r = Float64(M) / Float64(S)
+    rcut = even ? Float64(d) : 8.0
+    if r >= rcut
+        a0, a1 = _INST_UNMOD_AB[1 - alpha][d]
+        return r / (a0 - a1 / r)
+    end
+    K = _INST_QUAD_K
+    sz0 = _sz_inst_unmod(0.0, alpha, d)
+    inv_sz0, step, inv_K = 1.0 / sz0, r / K, 1.0 / K
+    acc = 1.0
+    for j in 1:(K - 1)
+        v = _sz_inst_unmod(j * step, alpha, d) * inv_sz0
+        acc += 2.0 * (1.0 - j * inv_K) * v * v
+    end
+    return Float64(K) / acc
+end
+
+function _inst_mod_edf(alpha::Int, d::Int, m::Int, S::Int, M::Int)
+    m == 1 && return _inst_unmod_edf(alpha, d, 1, S, M)
+    M == 1 && return 1.0
+    if iseven(alpha)
+        if S == 1 || m <= _INST_EVEN_M || M <= _INST_DIRECT_M_TERMS
+            J = (S == 1 || m <= _INST_EVEN_M) ? min(M - 1, (d + 1) * S - 1) : M - 1
+            inv_m2 = 1.0 / (Float64(m) * Float64(m))
+            sz0 = _sz_inst_mod_even(0.0, alpha, d, inv_m2)
+            inv_sz0, inv_S, inv_M = 1.0 / sz0, 1.0 / S, 1.0 / M
+            acc = 1.0
+            for j in 1:J
+                v = _sz_inst_mod_even(j * inv_S, alpha, d, inv_m2) * inv_sz0
+                acc += 2.0 * (1.0 - j * inv_M) * v * v
+            end
+            return Float64(M) / acc
+        end
+        r = Float64(M) / Float64(S)
+        if r >= d + 1
+            a0, a1 = _INST_MOD_AB[1 - alpha][d]
+            return r / (a0 - a1 / r)
+        end
+        K = _INST_QUAD_K
+        sz0 = _sz_inst_mod_even(0.0, alpha, d, 0.0)
+        inv_sz0, step, inv_K = 1.0 / sz0, r / K, 1.0 / K
+        acc = 1.0
+        for j in 1:(K - 1)
+            v = _sz_inst_mod_even(j * step, alpha, d, 0.0) * inv_sz0
+            acc += 2.0 * (1.0 - j * inv_K) * v * v
+        end
+        return Float64(K) / acc
+    end
+    if m <= _INST_ODD_M && (S == m || S == 1)
+        J = min(M - 1, _INST_FLICKER_LAGS * S)
+        stride = S == m ? 1 : m
+        sz = _sz_inst_mod_odd_vec(alpha, d, m, J * stride)
+        inv_sz0, inv_M = 1.0 / sz[1], 1.0 / M
+        acc = 1.0
+        @inbounds for j in 1:J
+            v = sz[j * stride + 1] * inv_sz0
+            acc += 2.0 * (1.0 - j * inv_M) * v * v
+        end
+        return Float64(M) / acc
+    end
+    if S == 1 || M <= _INST_DIRECT_M_TERMS
+        J = S == 1 ? min(M - 1, _INST_FLICKER_LAGS) : M - 1
+        sz0 = _sz_inst_mod_cont_odd(0.0, alpha, d)
+        inv_sz0, inv_S, inv_M = 1.0 / sz0, 1.0 / S, 1.0 / M
+        acc = 1.0
+        for j in 1:J
+            v = _sz_inst_mod_cont_odd(j * inv_S, alpha, d) * inv_sz0
+            acc += 2.0 * (1.0 - j * inv_M) * v * v
+        end
+        return Float64(M) / acc
+    end
+    r = Float64(M) / Float64(S)
+    if r >= 8.0
+        a0, a1 = _INST_MOD_AB[1 - alpha][d]
+        return r / (a0 - a1 / r)
+    end
+    K = _INST_QUAD_K
+    sz0 = _sz_inst_mod_cont_odd(0.0, alpha, d)
+    inv_sz0, step, inv_K = 1.0 / sz0, r / K, 1.0 / K
+    acc = 1.0
+    for j in 1:(K - 1)
+        v = _sz_inst_mod_cont_odd(j * step, alpha, d) * inv_sz0
+        acc += 2.0 * (1.0 - j * inv_K) * v * v
+    end
+    return Float64(K) / acc
+end
+
 function _coeff_totvar(alpha::Int) # SP1065 Table 7
     alpha ==  0 && return (1.50, 0.00)
     alpha == -1 && return (1.17, 0.22)
@@ -221,6 +453,11 @@ function _pvar_edf(alpha::Int, m::Int, N::Int)
     m <= 0 && return NaN
     m == 1 && return _calc_edf_core(alpha, 2, 1, 1, 1, N)
     alpha == 2 && return _pvar_wpm_edf(m, N)
+    if alpha <= 0
+        alpha < -2 && return NaN
+        N - 2m < 1 && return NaN
+        m <= _PVAR_EXACT_M && return _pvar_inst_edf(alpha, m, N)
+    end
     A = _pvar_A(alpha)
     isnan(A) && return NaN
     function edf16(mm)
@@ -263,6 +500,60 @@ function _pvar_wpm_edf(m::Int, N::Int)
 end
 
 @inline _pvar_wpm_overlap(m::Float64, j::Float64) = (m - j) * ((m - j)^2 - 1 - 3j^2) # 12 Σ_k w_k w_(k+j)
+
+"""
+Exact EDF of PVAR on continuous FM noise (`alpha` in 0, -1, -2) read at an instant, summed over lags
+between the `N - 2m` windows using the autocovariance of `Δ²x`.
+"""
+function _pvar_inst_edf(alpha::Int, m::Int, N::Int)
+    M = N - 2m
+    M < 1 && return NaN
+    M == 1 && return 1.0
+    L = 2m - 2 # length of window weights expressed on z = Δ²x
+    w = Vector{Float64}(undef, 2m)
+    half = (m - 1) / 2
+    @inbounds for k in 0:2m-1
+        w[k + 1] = k < m ? half - k : k - m - half
+    end
+    @inbounds for _ in 1:2, k in 2:2m
+        w[k] += w[k - 1]
+    end
+    B = zeros(Float64, L) # Σ_i b_i b_(i+l)
+    @inbounds for l in 0:L-1
+        s = 0.0
+        for i in 1:L-l
+            s += w[i] * w[i + l]
+        end
+        B[l + 1] = s
+    end
+    if alpha == 0 || alpha == -2
+        c1 = alpha == 0 ? -0.5 : 0.25 # lag-1 correlation of Δ²x (higher lags vanish)
+        s0 = B[1] + (L > 1 ? 2.0 * c1 * B[2] : 0.0)
+        inv_s0 = 1.0 / s0
+        total = 0.0
+        @inbounds for j in 1:min(M - 1, L)
+            s = (j < L ? B[j + 1] : 0.0) + c1 * (B[j] + (j + 1 < L ? B[j + 2] : 0.0))
+            r = s * inv_s0
+            total += Float64(M - j) * r * r
+        end
+        return Float64(M)^2 / (Float64(M) + 2.0 * total)
+    end
+    lags = min(M - 1, _PVAR_FLICKER_LAGS * m)
+    nc = lags + L
+    c = Vector{Float64}(undef, nc)
+    @inbounds for k in 0:nc-1
+        c[k + 1] = _sz_inst_unmod(Float64(k), -1, 2)
+    end
+    s0, total = 1.0, 0.0
+    @inbounds for j in 0:lags
+        s = B[1] * c[j + 1]
+        @simd for l in 1:L-1
+            s += B[l + 1] * (c[abs(j - l) + 1] + c[j + l + 1])
+        end
+        j == 0 ? (s0 = s) : (total += Float64(M - j) * (s / s0)^2)
+    end
+    return Float64(M)^2 / (Float64(M) + 2.0 * total)
+end
 
 _theo1_edf(alpha::Int, m::Int, N::Int) = _window_edf(:theo1, alpha, m, N - m)
 

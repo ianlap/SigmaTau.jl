@@ -173,16 +173,19 @@ there.
 
 ### Confidence limits
 
-Both programs compute the EDF of the Allan and Hadamard families by the
-algorithm of
+Stable32 computes the EDF of the Allan and Hadamard families by the
+averaged-phase algorithm of
 [Greenhall and Riley (2003)](@cite greenhall-2003-edf-stability), which
-Stable32 has used since version 1.41 according to that paper, and both
-take χ² limits. With Stable32's noise types stated, the 68.3 % limits
-differ by at most:
+it has used since version 1.41 according to that paper; SigmaTau uses the
+same framework with instantaneous-reading phase autocovariances on FM
+noises (`α ≤ 0`) and the Greenhall–Riley model on PM noises, and both take
+χ² limits. On `stable32gen.DAT` (PM noise up to 64 s, FM noise from 128 s),
+with Stable32's noise types stated, the 68.3 % limits differ by at most:
 
 | Estimator | Largest difference |
 |:---|:---|
-| Overlapping Allan, modified Allan, time, overlapping Hadamard | 0.06 % |
+| Overlapping Allan, overlapping Hadamard | 0.06 % |
+| Modified Allan, time | 0.10 % |
 | Total | 0.06 %, except 0.5 to 1.2 % at 32 s, 64 s and 256 s, which Stable32 labels flicker PM and, at 256 s, white PM |
 | Hadamard total | 0.28 % up to 512 s, 1.0 % beyond |
 | Modified total, time total | 0.3 % up to 8 s, 0.05 to 1.1 % from 16 s to 512 s, 7.2 % at 1024 s and 14.8 % at 2048 s |
