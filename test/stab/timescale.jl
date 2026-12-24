@@ -221,14 +221,14 @@ using Statistics
             @test kept == 0
             @test others == 0
         end
-        # A step found at the reading that ends a late clock's warm-up rewinds into the warm-up:
-        # the clock still gets no weight before its 18th reading.
-        for sd in 1:20
+        # A step found shortly before or at the reading that ends a late clock's warm-up rewinds into the
+        # warm-up: the clock still gets no weight before its 18th reading.
+        for n_st in (195, 197), sd in 1:10
             xl = cumsum(1e-12 .* randn(Xoshiro(8500 + sd), 260, 5); dims=1)
             xl[1:179, 5] .= NaN
-            xl[197:end, 1] .+= 40e-12 .* (1:64)
+            xl[n_st:end, 1] .+= 40e-12 .* (1:261-n_st)
             rl = timescale(ClockComparisons(xl, 1.0); algorithm=:at2, tau_min=32.0, steps=:best)
-            @test iszero(rl.weights[197, 1]) && iszero(rl.weights[1:197, 5]) && rl.weights[198, 5] > 0
+            @test iszero(rl.weights[n_st, 1]) && iszero(rl.weights[1:197, 5]) && rl.weights[198, 5] > 0
         end
         # With only 2 active clocks, step attribution is unidentifiable: the detector
         # must not let reference noise or clock order break a tie.
@@ -384,6 +384,29 @@ using Statistics
             end
         end
         @test sqrt(mean(abs2, long[2]) / mean(abs2, long[1])) < 1.05
+        # The variances stored for a rewind, of a late clock and at a hand-over follow the same unit.
+        apart = [Float64[], Float64[]]
+        found = 0
+        for sd in 1:20
+            rng = Xoshiro(8800 + sd)
+            two = cumsum(1e-10 .* randn(rng, 131, 5) .* [1.0 1.0 1.0 2.0 3.0]; dims=1)
+            two[50:end, 1] .+= 12e-10 .* (1:82)               # found across the extra reading
+            two[62:end, 2] .+= 5e-10 .* (1:70)
+            rx = timescale(hourly(two, true); algorithm=:at2, tau_min=32day, steps=:best)
+            found += any(iszero, rx.weights[24 .* (61:71) .+ 1, 2])
+            joins = cumsum(1e-10 .* randn(rng, 131, 5) .* [1.0 2.0 2.0 3.0 1.0]; dims=1)
+            joins[1:60, 5] .= NaN
+            hand = cumsum(1e-10 .* randn(rng, 131, 4); dims=1)
+            hand[1:88, 2:3] .= NaN
+            hand[1:93, 4] .= NaN                              # still warming up when 2 and 3 take over
+            hand[101:end, 1] .= NaN
+            for (q, (d, days)) in enumerate(((joins, 78:89), (hand, 112:121)))
+                a, b = (timescale(hourly(d, e); algorithm=:at2, tau_min=1e9).weights[24 .* days .+ 1, :] for e in (false, true))
+                push!(apart[q], mean(abs, a .- b))
+            end
+        end
+        @test found >= 17
+        @test mean(apart[1]) < 0.02 && mean(apart[2]) < 0.02
     end
 
     @testset "the unit of phase changes nothing" begin
@@ -475,6 +498,22 @@ using Statistics
                 push!(shift, zm[121+n_miss] - zp[121+n_miss])
             end
             @test sqrt(mean(abs2, shift)) < 3e-12
+        end
+        # Also when a good clock steps while it is away: the rewind goes back into the outage with the
+        # hand-over still provisional.
+        let shift = Float64[]
+            for sd in 1:10
+                xp = cumsum(1e-12 .* randn(Xoshiro(8600 + sd), 200, 4) .* [1.0 1.0 1.0 100.0]; dims=1)
+                xp[1:111, 4] .= NaN
+                xm = copy(xp)
+                xm[122:end, 1] .+= 12e-12 .* (1:79)
+                xm[120:125, 1:3] .= NaN
+                rm = timescale(ClockComparisons(xm, 1.0); algorithm=:at2, tau_min=32.0, steps=:best)
+                rp = timescale(ClockComparisons(xp, 1.0); algorithm=:at2, tau_min=32.0, steps=:best)
+                @test iszero(rm.weights[126, 1])
+                push!(shift, timescale_phase(rm).x[160] - timescale_phase(rp).x[160])
+            end
+            @test sqrt(mean(abs2, shift)) < 1e-11
         end
         # Only a clock with a frequency (two readings) can carry the scale, and with too few readings for
         # pair variances the weights come from the clocks' own prediction errors, not from a common value.
