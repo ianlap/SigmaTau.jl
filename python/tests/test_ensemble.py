@@ -252,6 +252,11 @@ def test_timescale_matches_julia(jl):
     rk = st.timescale(cc, algorithm="greenhall", models=models)
     w = 1 / np.array([1.0, 4.0, 9.0])
     np.testing.assert_allclose(rk.weights[-1], w / w.sum(), rtol=0.02)
+    ri = st.timescale(cc, algorithm="at1", init_sigma=[1e-12, 2e-12, 3e-12])
+    direct_i = jl.timescale(
+        cc._jl(), algorithm=jl.Symbol("at1"), init_sigma=_convert.to_jl_f64([1e-12, 2e-12, 3e-12])
+    )
+    np.testing.assert_array_equal(ri.weights, np.array(direct_i.weights))
     with pytest.raises(ValueError):
         st.timescale(cc, algorithm="at3")
 

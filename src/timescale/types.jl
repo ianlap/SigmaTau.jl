@@ -122,14 +122,15 @@ _cap_weights!(w::Vector{Float64}, wmax::Float64) = _cap_weights!(w, wmax, Vector
 
 """
     timescale(cc::ClockComparisons; algorithm=:at1, tau_min=nothing, memory=20*86400.0,
-              bias=:exact, wmax=1.0, outlier=Inf, models=nothing, pivot=1, steps=false,
-              step_threshold=5.0, lmax=nothing, step_inflate=4.0) -> TimescaleResult
+              init_sigma=nothing, bias=:exact, wmax=1.0, outlier=Inf, models=nothing, pivot=1,
+              steps=false, step_threshold=5.0, lmax=nothing, step_inflate=4.0) -> TimescaleResult
 
 Form a causal ensemble timescale from multi-clock phase comparisons `cc`.
 
 - `algorithm=:at1`: `:ewfa`, `:at1`, `:at2`, `:greenhall`, `:jones_tryon`, or `:stein`.
 - `tau_min=nothing`: per-clock white-to-RWFM crossover in s for AT1/AT2 (estimated causally online when `nothing`; pass it for daily readings with minima of a few days).
 - `memory=20*86400.0`: exponential averaging time in s for AT1/AT2 variance estimates (never silently shortened; warms up causally until `memory` is reached).
+- `init_sigma=nothing`: optional starting ADEV or HDEV per clock at the reading interval (sets `ε_i^2 = τ^2 σ_y^2(τ)`); if at most one starting clock is `NaN`, it starts at the median known variance until N-cornered hat seeding replaces it at reading 12 (with two or more `NaN`, equal weights run until reading 12); late clocks with a value join after their second reading.
 - `bias=:exact`: prediction-error bias compensation (`:exact` unbiased `(1 - w_i)` scaling, or `:paper` for Weiss & Weissert Eq. 6).
 - `wmax=1.0`: maximum weight allowed for any single clock (`1/K <= wmax <= 1`).
 - `outlier=Inf`: σ-threshold for AT1/AT2 outlier exclusion.
@@ -140,7 +141,9 @@ Form a causal ensemble timescale from multi-clock phase comparisons `cc`.
 """
 function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
                    tau_min::Union{Nothing,Real,AbstractVector{<:Real}}=nothing,
-                   memory::Real=20 * 86400.0, bias::Symbol=:exact, wmax::Real=1.0,
+                   memory::Real=20 * 86400.0,
+                   init_sigma::Union{Nothing,AbstractVector{<:Real}}=nothing,
+                   bias::Symbol=:exact, wmax::Real=1.0,
                    outlier::Real=Inf, models::Union{Nothing,AbstractVector{ClockModel}}=nothing,
                    pivot::Integer=1, steps::Union{Bool,Symbol}=false, step_threshold::Real=5.0,
                    lmax::Union{Nothing,Integer}=nothing, step_inflate::Real=4.0)
@@ -154,6 +157,9 @@ function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
     kalman = algorithm in (:stein, :greenhall, :jones_tryon)
     kalman || models === nothing ||
         throw(ArgumentError("timescale: :$algorithm takes no models; they are for :greenhall, :jones_tryon and :stein"))
+    at1 = algorithm === :at1 || algorithm === :at2
+    init_sigma === nothing || at1 ||
+        throw(ArgumentError("timescale: init_sigma is for :at1 and :at2, not :$algorithm"))
     tau_min === nothing || all(>(0), tau_min) ||
         throw(ArgumentError("timescale: tau_min must be positive, got $tau_min"))
     tau_min === nothing || all(>=(cc.tau0), tau_min) ||
@@ -162,11 +168,20 @@ function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
     step_threshold > 0 || throw(ArgumentError("timescale: step_threshold must be positive, got $step_threshold"))
     N, k = size(cc.x)
     N >= 3 || throw(ArgumentError("timescale: needs three or more samples"))
+    if init_sigma !== nothing
+        length(init_sigma) == k ||
+            throw(ArgumentError("timescale: $(length(init_sigma)) init_sigma values for $k clocks"))
+        for s in init_sigma
+            sf = Float64(s)
+            (isnan(sf) || (isfinite(sf) && sf > 0)) ||
+                throw(ArgumentError("timescale: init_sigma values must be positive or NaN, got $s"))
+        end
+    end
     n1 = findfirst(n -> any(isfinite, view(cc.x, n, :)), 1:N)
     n1 === nothing && throw(ArgumentError("timescale: no clock has a reading"))
     if n1 > 1 # prepend NaN/0 rows before first reading
         r = timescale(ClockComparisons(cc.x[n1:N, :], cc.tau0; names=cc.names, reference=cc.reference);
-                      algorithm, tau_min, memory, bias, wmax, outlier, models, pivot,
+                      algorithm, tau_min, memory, init_sigma, bias, wmax, outlier, models, pivot,
                       steps, step_threshold, lmax, step_inflate)
         lead(A, v) = vcat(fill(v, n1 - 1, k), A)
         return TimescaleResult(algorithm, cc, collect((0:N-1) .* cc.tau0), lead(r.x, NaN), lead(r.y, NaN),
@@ -184,7 +199,8 @@ function timescale(cc::ClockComparisons; algorithm::Symbol=:at1,
     k * wmax >= 1 || throw(ArgumentError("timescale: wmax below 1/$k leaves weights that cannot sum to 1"))
     tau_min_vec = tau_min === nothing ? nothing :
                   tau_min isa Real ? fill(Float64(tau_min), k) : Float64.(tau_min)
+    init_sig_vec = init_sigma === nothing ? nothing : Float64.(init_sigma)
     lmax_int = lmax === nothing ? nothing : Int(lmax)
-    return _at_timescale(cc, algorithm, tau_min_vec, Float64(memory), bias, Float64(wmax),
+    return _at_timescale(cc, algorithm, tau_min_vec, Float64(memory), init_sig_vec, bias, Float64(wmax),
                          Float64(outlier), mode, Float64(step_threshold), lmax_int, Float64(step_inflate))
 end

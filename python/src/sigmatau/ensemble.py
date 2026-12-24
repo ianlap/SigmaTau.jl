@@ -418,7 +418,8 @@ def timescale(
     algorithm: str = "at1",
     tau_min: float | Sequence[float] | None = None,
     memory: float | None = None,
-    bias: str = "paper",
+    init_sigma: Sequence[float] | None = None,
+    bias: str = "exact",
     wmax: float = 1.0,
     outlier: float | None = None,
     models: Sequence[ClockModel] | None = None,
@@ -431,7 +432,8 @@ def timescale(
     """Form a clock ensemble timescale (`"ewfa"`, `"at1"`, `"at2"`, `"greenhall"`, `"jones_tryon"`,
     `"stein"`) -> `TimescaleResult`.
     Kalman scales take `models` and 0-based `pivot`; `"at2"` supports `steps` ∈
-    `False`/`True`/`"best"`/`"real"`.
+    `False`/`True`/`"best"`/`"real"`. For `"at1"`/`"at2"`, `init_sigma` supplies starting
+    ADEV/HDEV values at the reading interval.
     """
     kw = {
         "algorithm": jl.Symbol(str(algorithm)),
@@ -451,6 +453,8 @@ def timescale(
             if np.isscalar(tau_min)
             else juliacall.convert(_VecF64, [float(t) for t in tau_min])
         )
+    if init_sigma is not None:
+        kw["init_sigma"] = juliacall.convert(_VecF64, [float(s) for s in init_sigma])
     for name, value in (("memory", memory), ("outlier", outlier)):
         if value is not None:
             kw[name] = float(value)
