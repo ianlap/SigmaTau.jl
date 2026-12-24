@@ -597,7 +597,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
     Pf = zeros(k)
     at2_inited = falses(k)
     have_init = at1 && init_sigma !== nothing
-    w_pending = falses(k) # clocks lacking init_sigma while >= 2 clocks have it
+    w_pending = falses(k) # clocks seeded at median init_sigma awaiting NCH replacement at warm_init
 
     X, Y, W, E = fill(NaN, N, k), fill(NaN, N, k), zeros(N, k), fill(NaN, N, k)
     ok = isfinite.(r[1, :])
@@ -752,7 +752,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             hi = ri && isfinite(xi)
             had[i] = hi
             any_had |= hi
-            ui = ri && seen[i] && !is_late[i] && !w_pending[i] && n > blocked[i]
+            ui = ri && seen[i] && !is_late[i] && n > blocked[i]
             use[i] = ui
             n_use += ui
         end
@@ -777,13 +777,6 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             end
         end
         if n_use == 0
-            @inbounds for i in 1:k
-                ui = had[i] && !is_late[i] && !w_pending[i] && n > blocked[i]
-                use[i] = ui
-                n_use += ui
-            end
-        end
-        if n_use == 0 && have_init
             @inbounds for i in 1:k
                 ui = had[i] && !is_late[i] && n > blocked[i]
                 use[i] = ui
@@ -923,36 +916,35 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
         if have_init && !init_seeded && u_cnt == 2
             init_ok = 0
             @inbounds for i in 1:k
-                isfinite(init_sigma[i]) && ok[i] && (init_ok += 1)
+                si = init_sigma[i]
+                if isfinite(si) && si > 0 && ok[i]
+                    init_ok += 1
+                    d_use[init_ok] = max((dt_nom * si)^2, floatmin())
+                end
             end
-            if init_ok >= 2
+            if init_ok >= max(1, n_ok - 1) # only seed at reading 2 when at most one starting clock lacks a value
+                med_init = _middle!(view(d_use, 1:init_ok))
                 @inbounds for i in 1:k
                     si = init_sigma[i]
-                    if isfinite(si) && si > 0
+                    has_si = isfinite(si) && si > 0
+                    if has_si
                         eps2[i] = max((dt_nom * si)^2, floatmin())
                         n_eps[i] = 10
                         w_pending[i] = false
-                        init_seeded_flag[i] = true
-                        if at2
-                            mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
-                            sbt[i] = _at2_sbt(eps2[i], mf[i], max(n_y[i], 2), dt_nom, est_tmin, turned[i])
-                            Pf[i] = eps2[i] / dt_nom^2
-                            at2_inited[i] = true
-                        end
+                        ok[i] && (init_seeded_flag[i] = true)
                     elseif seen[i] && !is_late[i]
+                        # Start unvalued clocks at the median known variance instead of zero weight
+                        # until the N-cornered hat replaces them at warm_init.
+                        eps2[i] = med_init
+                        n_eps[i] = 10
                         w_pending[i] = true
+                        init_seeded_flag[i] = true
                     end
-                end
-                n_nonpend = 0
-                @inbounds for i in 1:k
-                    (use[i] && !w_pending[i]) && (n_nonpend += 1)
-                end
-                if n_nonpend > 0
-                    @inbounds for i in 1:k
-                        if use[i] && w_pending[i]
-                            use[i] = false
-                            n_use -= 1
-                        end
+                    if at2 && (has_si || (seen[i] && !is_late[i]))
+                        mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
+                        sbt[i] = _at2_sbt(eps2[i], mf[i], max(n_y[i], 2), dt_nom, est_tmin, turned[i])
+                        Pf[i] = eps2[i] / dt_nom^2
+                        at2_inited[i] = true
                     end
                 end
                 have_var = true
@@ -1094,36 +1086,6 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     late_obs[i] += 1
                     E[n, i] = X[n, i] - xhat[i]
                     y[i] = (X[n, i] - X[join_row[i], i]) / ((n - join_row[i]) * tau0)
-                    if late_obs[i] >= warm_late
-                        m_read = max(1, round(Int, dt_read / tau0)) # rows between readings
-                        is_late[i] = false
-                        n_y[i] = late_obs[i] - 1
-                        ny_eff[i] = Float64(n_y[i])
-                        joined_u[i] = u_cnt
-                        if at1
-                            si_init = have_init ? init_sigma[i] : NaN
-                            if isfinite(si_init) && si_init > 0
-                                dt_ref = dt_read > 0 ? dt_read : dt_nom
-                                eps2[i] = max(dt_nom * dt_ref * si_init^2, floatmin())
-                                n_eps[i] = 10
-                                w_pending[i] = false
-                            else
-                                v_l = _time_variances!(S_mat, A_mat, b_vec, view(r, join_row[i]:n, :), m_read)
-                                if isfinite(v_l[i]) && v_l[i] > 0
-                                    eps2[i] = v_l[i] * (c_step / m_read)
-                                else
-                                    eps2[i] = max(E[n, i]^2 / gap_ratio, eps_x2, floatmin())
-                                end
-                                n_eps[i] = 10
-                            end
-                            if at2
-                                mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
-                                sbt[i] = _at2_sbt(eps2[i], mf[i], n_y[i], dt_nom, est_tmin, turned[i])
-                                Pf[i] = eps2[i] / dt_nom^2
-                                at2_inited[i] = true
-                            end
-                        end
-                    end
                 else
                     E[n, i] = X[n, i] - xhat[i]
                     est = use[i] || n <= blocked[i]
@@ -1147,7 +1109,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                             end
                         end
                     end
-                    if est || w_pending[i]
+                    if est
                         yhat = (X[n, i] - X[prev, i]) / dt
                         n_y[i] += 1
                         if at2 && at2_inited[i]
@@ -1164,6 +1126,39 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                             ny_eff[i] = m_eff + 1.0
                         else
                             y[i] = yhat
+                        end
+                    end
+                end
+                if is_late[i] # promote after 2 readings with init_sigma, else warm_late
+                    si_init = have_init ? init_sigma[i] : NaN
+                    has_si = isfinite(si_init) && si_init > 0
+                    if late_obs[i] >= (has_si ? 2 : warm_late)
+                        m_read = max(1, round(Int, dt_read / tau0)) # rows between readings
+                        is_late[i] = false
+                        n_y[i] = late_obs[i] - 1
+                        ny_eff[i] = Float64(n_y[i])
+                        joined_u[i] = u_cnt
+                        if at1
+                            if has_si
+                                dt_ref = dt_read > 0 ? dt_read : dt_nom
+                                eps2[i] = max(dt_nom * dt_ref * si_init^2, floatmin())
+                                n_eps[i] = 10
+                                w_pending[i] = false
+                            else
+                                v_l = _time_variances!(S_mat, A_mat, b_vec, view(r, join_row[i]:n, :), m_read)
+                                if isfinite(v_l[i]) && v_l[i] > 0
+                                    eps2[i] = v_l[i] * (c_step / m_read)
+                                else
+                                    eps2[i] = max(E[n, i]^2 / gap_ratio, eps_x2, floatmin())
+                                end
+                                n_eps[i] = 10
+                            end
+                            if at2
+                                mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
+                                sbt[i] = _at2_sbt(eps2[i], mf[i], max(n_y[i], 2), dt_nom, est_tmin, turned[i])
+                                Pf[i] = eps2[i] / dt_nom^2
+                                at2_inited[i] = true
+                            end
                         end
                     end
                 end

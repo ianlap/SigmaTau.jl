@@ -345,8 +345,16 @@ looked for.
 
 Passing `init_sigma` supplies starting ADEV or HDEV values ``σ_y(τ)`` per clock
 at the reading interval (setting ``ε_i^2 = τ^2 σ_y^2(τ)`` as in
-[Weiss and Weissert (1991), §2.7](@cite weiss-weissert-1991-at2)); clocks
-marked `NaN` wait at zero weight until the N-cornered hat seeds them.
+[Weiss and Weissert (1991), §2.7](@cite weiss-weissert-1991-at2), scaled to the
+reading interval even after a closer pair or a long first gap). If all starting
+clocks or all but one have a value, weights start at reading 2 and a single
+`NaN` clock starts at the median starting variance of the known clocks (never
+forced to zero weight) until the N-cornered hat replaces it at reading 12. If
+two or more starting clocks are `NaN`, weights remain equal until reading 12,
+when the known clocks take their `init_sigma` values and the others use the
+N-cornered hat. A clock absent at the first reading that has a value joins after
+its second reading (once its frequency is initialized) instead of waiting 18
+readings.
 
 The frequency estimate updates as an exponential average of frequency steps
 (warming up as the cumulative mean frequency until ``m_i`` steps accumulate):

@@ -130,7 +130,7 @@ Form a causal ensemble timescale from multi-clock phase comparisons `cc`.
 - `algorithm=:at1`: `:ewfa`, `:at1`, `:at2`, `:greenhall`, `:jones_tryon`, or `:stein`.
 - `tau_min=nothing`: per-clock white-to-RWFM crossover in s for AT1/AT2 (estimated causally online when `nothing`; pass it for daily readings with minima of a few days).
 - `memory=20*86400.0`: exponential averaging time in s for AT1/AT2 variance estimates (never silently shortened; warms up causally until `memory` is reached).
-- `init_sigma=nothing`: optional starting ADEV or HDEV per clock at the reading interval (sets `ε_i^2 = τ^2 σ_y^2(τ)`); `NaN` falls back to causal N-cornered hat seeding.
+- `init_sigma=nothing`: optional starting ADEV or HDEV per clock at the reading interval (sets `ε_i^2 = τ^2 σ_y^2(τ)`); if at most one starting clock is `NaN`, it starts at the median known variance until N-cornered hat seeding replaces it at reading 12 (with two or more `NaN`, equal weights run until reading 12); late clocks with a value join after their second reading.
 - `bias=:exact`: prediction-error bias compensation (`:exact` unbiased `(1 - w_i)` scaling, or `:paper` for Weiss & Weissert Eq. 6).
 - `wmax=1.0`: maximum weight allowed for any single clock (`1/K <= wmax <= 1`).
 - `outlier=Inf`: σ-threshold for AT1/AT2 outlier exclusion.

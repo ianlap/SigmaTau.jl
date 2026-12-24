@@ -1178,10 +1178,10 @@ using Statistics
         rm_ini = timescale(ccm; algorithm=:at1, init_sigma=s_m)
         @test rm_ini.weights[2, 1] > 0.45
         @test rm_def.weights[2, 1] ≈ 1 / 8
-        # Missing one clock's init_sigma (NaN) holds it pending until NCH seeds it, then joins cleanly
+        # Missing one clock's init_sigma (NaN) starts at the median known variance until NCH seeds it
         s_miss = copy(s_m); s_miss[8] = NaN
         rm_miss = timescale(ccm; algorithm=:at1, init_sigma=s_miss)
-        @test rm_miss.weights[2, 8] == 0.0
+        @test rm_miss.weights[2, 8] < 0.001
         @test rm_miss.weights[2, 1] > 0.45
         @test isfinite(rm_miss.weights[end, 8]) && rm_miss.weights[end, 8] > 0.0
         # Dropouts, late clock, AT2 steps=:best/:real, prefix causality, power-of-two scaling
@@ -1270,6 +1270,33 @@ using Statistics
         x3[31:end, 2] .+= 20 * s1[1] * D .* (1:90)
         r3 = timescale(ClockComparisons(x3, D); algorithm=:at2, steps=:best, tau_min=10D, init_sigma=s1 .* 3.0)
         @test any(r3.weights[31:end, 2] .== 0.0)
+    end
+
+    @testset "partial init_sigma and late arrival with init_sigma (A3)" begin
+        tau0_m = 86400.0
+        q1_m = vcat([1.0, 1.0], fill(10_000.0, 6)) .* 1e-26
+        s_m = sqrt.(q1_m ./ tau0_m)
+        opt_w = (1.0 ./ q1_m) ./ sum(1.0 ./ q1_m)
+        rng_m = Xoshiro(82_001)
+        xm = hcat([cumsum(sqrt(q1_m[i] * tau0_m) .* randn(rng_m, 60)) for i in 1:8]...)
+        ccm = ClockComparisons(xm, tau0_m)
+        opt_d = adev(PhaseData(xm * opt_w, tau0_m), [1]; ci=false).dev[1]
+        base_d = adev(timescale_phase(timescale(ccm; algorithm=:at1)), [1]; ci=false).dev[1]
+        # Values for two caesiums only keep equal weights until reading 12 (never worse than none)
+        s_cs2 = fill(NaN, 8); s_cs2[3:4] .= s_m[3:4]
+        r_cs2 = timescale(ccm; algorithm=:at1, init_sigma=s_cs2)
+        @test sum(r_cs2.weights[5, 1:2]) ≈ 0.25 atol=1e-12
+        @test adev(timescale_phase(r_cs2), [1]; ci=false).dev[1] / base_d < 1.05
+        # Single-clock value also keeps equal weights until reading 12
+        s_one = fill(NaN, 8); s_one[1] = s_m[1]
+        r_one = timescale(ccm; algorithm=:at1, init_sigma=s_one)
+        @test r_one.weights[2, 1] ≈ 1 / 8 atol=1e-12
+        @test r_one.weights[11, 1] ≈ 1 / 8 atol=1e-12
+        # Both masers absent at day 1 join after their 2nd reading (day 3) instead of day 19
+        xb = copy(xm); xb[1, 1:2] .= NaN
+        rb = timescale(ClockComparisons(xb, tau0_m); algorithm=:at1, init_sigma=s_m)
+        @test rb.weights[4, 1] > 0.45
+        @test adev(timescale_phase(rb), [1]; ci=false).dev[1] / opt_d < 10.0
     end
 
     @test_throws ArgumentError timescale(cc; algorithm=:at3)
