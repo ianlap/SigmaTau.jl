@@ -214,6 +214,11 @@ using SigmaTau: _theo1_core, _theobr_ratio, _theoh_theo_m, _theoh_is_adev,
         sT = log1p(2 / ν)
         ρ = 0.15 + (0.27 - 0.15) * (0.1875 - 0.15) / 0.05
         @test _theobr_edf(0, 256, 1024) ≈ 2 / expm1(sR + sT + 2ρ * sqrt(sR * sT))
+        # Random-walk FM against the EDF of 16 000 simulated records (standard error 1.3 to 2.1 %) that the fit of ρ never saw.
+        for (m, N, simulated) in ((136, 512, 3.339), (342, 512, 1.026), (410, 1024, 1.978), (546, 1024, 1.341),
+                                  (820, 1024, 0.881), (1638, 4096, 2.024), (2730, 4096, 1.042))
+            @test _theobr_edf(-2, m, N) ≈ simulated rtol = 0.06
+        end
         # At short τ the ratio sets the EDF, near 2/c², whatever Thêo1 has.
         @test 19 < _theobr_edf(0, 12, 4096) < 2 / 0.30^2 < _theobr_edf(0, 12, 4096; howe=true) < _theo1_edf(0, 12, 4096)
         # ThêoBR has no sound interval on PM noise: scalar bias removal leaves an

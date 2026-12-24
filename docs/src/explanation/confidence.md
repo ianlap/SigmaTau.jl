@@ -265,32 +265,32 @@ s_T^2 = \ln(1 + 2/ν), \qquad
 ``c``, ``N_0``, and ``ρ`` are measured in simulation for each of the three
 noise types and each ratio (`tools/theobr_edf.jl`). ``ρ`` is the measured
 correlation of ``\ln R`` and ``\ln`` Thêo1, except with the default ratio on
-flicker FM. There it is the value that gives the simulated EDF, because with
-few degrees of freedom the two are not lognormal and the correlation (0.84)
-overstates the coupling. On a long record, ``c``
+flicker and random-walk FM. There it is the value that gives the simulated
+EDF, because with few degrees of freedom the two are not lognormal and the
+correlation (up to 0.84 and 0.89) overstates the coupling. On a long record, ``c``
 is 0.30, 0.28, and 0.26 by default and 0.105, 0.088, and 0.074 with
 `correct_bias = :published`; the ``N_0`` term (55 and 225 points) makes
 the scatter 5 % and 35 % larger on 256 points and 1 % and 5 % larger on
 1024 points.
 
 With the default ratio ``ρ`` rises from zero at short averaging times to
-0.77 on white FM, 0.50 on flicker FM, and 0.89 on random-walk FM near half
-the record. On records of 4096 points or more, the EDF at short
+0.77 on white FM and 0.50 on flicker FM near half the record, and to 0.33 on
+random-walk FM near 0.4 of it. On records of 4096 points or more, the EDF at short
 averaging times approaches ``2/c^2`` (22 to 30) regardless of Thêo1's EDF,
-and from a fifth of the record onward it is 0.4 to 0.7 of Thêo1's EDF
-(0.6 to 0.9 with `correct_bias = :published`).
+and from a fifth of the record onward it is 0.4 to 0.8 of Thêo1's EDF
+(0.6 to 0.95 with `correct_bias = :published`).
 
-The model is this package's own. On 512 and 1024 simulated points it is by
-default within 11 % of the measured EDF on white and flicker FM, mostly below
-it, and down to about 0.6 of it on random-walk FM beyond ``0.4\,T``, so it
-errs toward a wide interval. With `correct_bias = :published` it is within
-8 % from ``0.05\,T`` and up to 26 % below at shorter averaging times. The
+The model is this package's own. On 512 to 4096 simulated points and from
+``0.05\,T`` it is by default within 5 % of the measured EDF on random-walk FM
+and within 13 % on white and flicker FM, mostly below it. On random-walk FM
+it is up to about 10 % below at shorter averaging times and on 64 points.
+With `correct_bias = :published` it is within 8 % from ``0.05\,T`` and up to 26 % below at shorter averaging times. The
 share for `theo1` in the table is with this EDF. With the automatic label and
 `correct_bias = :published` it was 70 to 81 % on white FM, 65 to 71 % on
 flicker FM, and 62 to 67 % on random-walk FM, against 64 to 80 % with the
-noise type stated. At the two ThêoBR points of an octave [`theoh`](@ref) run
-it was 81 to 85 %, 70 to 71 %, and 65 to 69 %. The deviations are those of
-the published ThêoBR.
+noise type stated. The deviations are those of the published ThêoBR. For
+[`theoh`](@ref), which uses the default ratio, the share at the two ThêoBR
+points of an octave run was 81 to 85 %, 69 to 71 %, and 63 to 67 %.
 
 On white and flicker PM noise, scalar ThêoBR leaves a large ``m``-dependent bias (and omits the
 scatter of the ratio on flicker PM), so no sound interval for the Allan

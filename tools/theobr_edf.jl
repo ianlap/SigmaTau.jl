@@ -43,20 +43,21 @@ for (k, alpha) in enumerate((0, -1, -2))
     end
 end
 
-println("   ρ that gives the simulated EDF of flicker FM at T/2 (the value used), N = 512, 1024, 2048 and their mean")
-let us = _THEOBR_U[2:end], ρ = zeros(3, length(_THEOBR_U) - 1)
+println("   ρ that gives the simulated EDF at T/2 (the values used on flicker and random-walk FM), N = 512, 1024, 2048 and their mean")
+for (k, alpha) in ((2, -1), (3, -2))
+    ρ = zeros(3, length(_THEOBR_U) - 1)
     for (i, (N, nrec)) in enumerate(((512, 40_000), (1024, 30_000), (2048, 20_000)))
-        ms = factors(N, us)
-        R, T = sample(-1, N, ms, nrec, 10^7 + 100_000N)
-        sR = log1p(_THEOBR_SCATTER.half.c[2]^2 * (1 + (_THEOBR_SCATTER.half.n0 / N)^1.5))
-        for (k, m) in enumerate(ms)
-            V = R[:, 1] .* T[:, k]
-            sT = log1p(2 / _theo1_edf(-1, m, N))
-            ρ[i, k] = (log1p(var(V) / mean(V)^2) - sR - sT) / (2sqrt(sR * sT))
+        ms = factors(N, _THEOBR_U[2:end])
+        R, T = sample(alpha, N, ms, nrec, 10^7 + 100_000N)
+        sR = log1p(_THEOBR_SCATTER.half.c[k]^2 * (1 + (_THEOBR_SCATTER.half.n0 / N)^1.5))
+        for (l, m) in enumerate(ms)
+            V = R[:, 1] .* T[:, l]
+            sT = log1p(2 / _theo1_edf(alpha, m, N))
+            ρ[i, l] = (log1p(var(V) / mean(V)^2) - sR - sT) / (2sqrt(sR * sT))
         end
     end
     for row in (eachrow(ρ)..., vec(mean(ρ, dims=1)))
-        println("  ", join((@sprintf(" %5.2f", r) for r in row)))
+        println("  ", rpad(NAMES[k], 14), join((@sprintf(" %5.2f", r) for r in row)))
     end
 end
 
