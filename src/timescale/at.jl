@@ -480,6 +480,7 @@ function _flush_real_row!(Xo::Matrix{Float64}, Yo::Matrix{Float64}, Wo::Matrix{F
 end
 
 function _at2_step(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix{Float64},
+                   eps2_hist::Matrix{Float64}, sbt_hist::Matrix{Float64},
                    eps2::Vector{Float64}, sbt::Vector{Float64}, use::Vector{Bool},
                    from_u::Vector{Int}, Lmax::Vector{Int}, read_rows::Vector{Int},
                    u_cnt::Int, n::Int, c_step::Int, tau::Float64, thr::Float64)
@@ -493,12 +494,12 @@ function _at2_step(X::Matrix{Float64}, y_hist::Matrix{Float64}, Pf_hist::Matrix{
     best, u0_best, i_best = thr, 0, 0
     for i in eachindex(use)
         use[i] || continue
-        sa2 = eps2[i] / tau^2
         for lag in 2:min(Lmax[i] - 1, u_cnt - from_u[i])
             u0 = u_cnt - lag
             n0 = read_rows[u0]
             s = (n - n0) / c_step # elapsed nominal steps, more than lag across a common gap
-            var = Pf_hist[n0, i] + (sa2 + 1 / inv_sax) / s + (sbt[i] + 1 / inv_sbx) * (s + 1) * (2s + 1) / (6s)
+            sa2 = eps2_hist[n0, i] / tau^2 # of the window start: the step has inflated the present ones
+            var = Pf_hist[n0, i] + (sa2 + 1 / inv_sax) / s + (sbt_hist[n0, i] + 1 / inv_sbx) * (s + 1) * (2s + 1) / (6s)
             z = abs((X[n, i] - X[n0, i]) / (s * tau) - y_hist[n0, i]) / sqrt(var)
             z > best && ((best, u0_best, i_best) = (z, u0, i))
         end
@@ -1057,7 +1058,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
             @inbounds for i in 1:k
                 from_u[i] = max(blocked_u[i] + 1, joined_u[i], seed_u)
             end
-            u0, i0 = _at2_step(X, y_hist, Pf_hist, eps2, sbt, use,
+            u0, i0 = _at2_step(X, y_hist, Pf_hist, eps2_hist, sbt_hist, eps2, sbt, use,
                                from_u, Lmax, read_rows, u_cnt, n, c_step, dt_nom, step_threshold)
             if i0 > 0 # detected step: rewind and rerun without clock i0
                 n0 = read_rows[u0]

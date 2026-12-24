@@ -221,6 +221,28 @@ using Statistics
             @test kept == 0
             @test others == 0
         end
+        # A step is tested against the variances of the window start, not those it has inflated itself:
+        # it is found early in an unevenly read record, and for a clock that joined late.
+        rows_e = accumulate(+, [1; repeat([2, 2, 3], 50)])
+        early, joined, false_e = 0, 0, 0
+        for sd in 1:20
+            xe = cumsum(1e-12 .* randn(Xoshiro(8900 + sd), rows_e[end], 4) .* [1.0 1.0 2.0 3.0]; dims=1)
+            ge = fill(NaN, size(xe))
+            ge[rows_e, :] = xe[rows_e, :]
+            re = timescale(ClockComparisons(ge, 1.0); algorithm=:at2, tau_min=32.0, steps=:best)
+            false_e += any(iszero, re.weights[rows_e[20:end], :])
+            ge[:, 1] .+= 12e-12 .* max.(0, (1:rows_e[end]) .- rows_e[45])
+            re = timescale(ClockComparisons(ge, 1.0); algorithm=:at2, tau_min=32.0, steps=:best)
+            early += any(iszero, re.weights[rows_e[46:65], 1])
+            xj = xe[1:250, :]
+            xj[1:119, 1] .= NaN
+            xj[151:end, 1] .+= 12e-12 .* (1:100)
+            rj = timescale(ClockComparisons(xj, 1.0); algorithm=:at2, steps=:best)
+            joined += any(iszero, rj.weights[151:170, 1])
+        end
+        @test early == 20
+        @test joined == 20
+        @test false_e <= 1
         # A step found shortly before or at the reading that ends a late clock's warm-up rewinds into the
         # warm-up: the clock still gets no weight before its 18th reading.
         for n_st in (195, 197), sd in 1:10
