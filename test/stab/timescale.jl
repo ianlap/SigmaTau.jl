@@ -189,6 +189,19 @@ using Statistics
             @test excluded == 0
             @test found == 40
         end
+        # Windows are measured in elapsed time: after a gap common to all clocks, a clock with a
+        # rate offset and no step stays in the scale.
+        for G in (1, 9)
+            excluded = 0
+            for sd in 1:40
+                rng = Xoshiro(7900 + sd)
+                xg = cumsum(1e-12 .* randn(rng, 300, 4) .+ 1e-11 .* randn(rng, 4)'; dims=1)
+                xg[201:200+G, :] .= NaN
+                rg = timescale(ClockComparisons(xg, 1.0); algorithm=:at2, tau_min=32.0, steps=:best)
+                excluded += any(iszero, rg.weights[201+G:end, :])
+            end
+            @test excluded == 0
+        end
         # With only 2 active clocks, step attribution is unidentifiable: the detector
         # must not let reference noise or clock order break a tie.
         let N_tie = 400

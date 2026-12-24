@@ -376,7 +376,7 @@ clock while reducing to the AT1 filter in steady state.
 With `steps = :best` or `:real`, `:at2` checks each clock for a frequency step
 after every sample, following
 [Weiss and Weissert (1991), §4](@cite weiss-weissert-1991-at2). Across
-windows of ``s = 2`` to `lmax` − 1 intervals ending at the current sample,
+windows of 2 to `lmax` − 1 readings ending at the current sample,
 the mean frequency over the window is compared with the estimate ``y_i`` at
 the start of the window using a difference variance of
 
@@ -385,6 +385,7 @@ P_{-s} + \frac{σ_{α,i}^2 + σ_{αx}^2}{s}
 + \bigl(σ_{β,i}^2 τ + σ_{βx}^2 τ\bigr) \frac{(s + 1)(2s + 1)}{6s} ,
 ```
 
+where ``s`` is the length of the window in units of ``τ``, any gap included,
 which sums the initial estimate variance, the white FM of an ``s``-interval
 mean, and the frequency random walk across the window for both the clock and
 the scale, where ``σ_{αx}^2 = (\sum_i σ_{α,i}^{-2})^{-1}`` and
