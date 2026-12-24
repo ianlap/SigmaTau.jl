@@ -91,7 +91,7 @@ clock and sets a negative variance to zero.
 | `theo1` | uncorrected, at ``τ = mτ_0`` | bias removed by ThêoBR, at ``τ = 0.75\,mτ_0`` | `correct_bias = false`, and 0.75 times the ``τ`` of allantools |
 | `mtie`, `tierms` of a frequency record | the mean frequency is subtracted before the record is integrated | the record is integrated as given, so a frequency offset counts | subtract the mean of the samples first |
 | Error estimate | ``σ/\sqrt{n}`` | χ² interval from the EDF of the noise type identified ([Confidence intervals](../explanation/confidence.md)) | `r.dev ./ sqrt.(r.neff)` |
-| EDF of the total deviations | `edf_totdev`, `edf_mtotdev` | [`calculate_edf`](@ref), which takes the modified total deviation from another table | not offered; the [cross-check report](../explanation/crosscheck.md) lists the cases |
+| EDF of the total deviations | `edf_totdev`, `edf_mtotdev` | [`calculate_edf`](@ref), which calculates that of the modified total deviation instead of taking it from a table | not offered; the [cross-check report](../explanation/crosscheck.md) lists the cases |
 
 With `correct_bias = false` the deviations are those of allantools.
 [Validation](../explanation/validation.md) compares the two at every

@@ -156,12 +156,12 @@ Allantools reports the same deviations at ``mτ_0``.
   `correct_bias=false` matches a Stable32 run made for white FM. This
   package has no option for the tabulated bias of the other noise types.
 - `ci`, `noise`, `confidence`: as in [`adev`](@ref). Uncorrected Thêo1
-  takes the EDF of the empirical formulas of
-  [SP1065 Table 3](@cite riley-2008-sp1065) (confidence limits for raw Thêo1
-  itself, not for the Allan deviation). With the bias correction, the EDF on
-  white, flicker, and random-walk FM also carries the scatter of the ratio
-  (see the note below), while white and flicker PM return `NaN` EDF and no
-  interval.
+  takes the EDF of
+  [the sum over the lag between windows](@ref "EDF of the total estimators and Thêo1")
+  (confidence limits for raw Thêo1 itself, not for the Allan deviation). With
+  the bias correction, the EDF on white, flicker, and random-walk FM also
+  carries the scatter of the ratio (see the note below), while white and
+  flicker PM return `NaN` EDF and no interval.
 
 !!! note "Interval of the corrected estimate"
     [Howe (2006), §6](@cite howe-2006-theoh) and
@@ -171,11 +171,12 @@ Allantools reports the same deviations at ``mτ_0``.
     (7 to 11 % under `correct_bias=:published`) on records of 1024 to 8192
     samples, by 27 to 32 % (10 to 14 %) on 256 samples, and one draw
     multiplies every ``τ``. With the published EDF the 68.3 % interval then
-    held the true value in 15 to 31 % of records at ``τ ≤ 12τ_0`` and in 51
-    to 62 % beyond a fifth of the record (``N = 1024``). This package
+    held the true value in 16 to 32 % of records at ``τ ≤ 12τ_0`` and in 51
+    to 65 % beyond a fifth of the record (``N = 1024``). This package
     therefore models the ratio and Thêo1 as jointly lognormal, with the
-    scatter of the ratio and its correlation with Thêo1 measured in
-    simulation; the same intervals then held the true value in 63 to 86 %
+    scatter of the ratio and its correlation with Thêo1 taken from
+    simulation (on flicker and random-walk FM, the correlation that gives
+    the simulated EDF); the same intervals then held the true value in 64 to 84 %
     of records, the higher figures at long ``τ``, where a χ² interval is
     wider than the distribution of Thêo1
     ([Howe (2006), §6](@cite howe-2006-theoh)). The model is this package's

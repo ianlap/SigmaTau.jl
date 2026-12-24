@@ -55,11 +55,17 @@ using SigmaTau
         @test (mhtotdev(p, [1]; ci=false, correct_bias=false).dev ./ g.dev) .^ 2 ≈ [124 / 225]
     end
 
-    @testset "MTOTDEV EDF (Howe & Peppler 2001, Table 2)" begin
+    @testset "MTOTDEV EDF against Howe & Peppler (2001), Table 2" begin
+        # Noted exceptions: the published fit to simulation, and MDEV's EDF below its start at 16τ0, are not the exact
+        # EDF. Both numbers stand here; the exact one comes from the covariance matrix of one window and its lags.
         edf(est, noise, m) = SigmaTau.calculate_edf(est, [1.0], [noise], [m], [Float64(m)], 4097, 4096.0)[1]
-        @test edf(:mtotdev, :WPM, 64) ≈ 64 / (0.559 + 1.004 / 64)
-        @test edf(:mtotdev, :RWFM, 1024) ≈ 4 / (1.276 + 3.149 / 4)
-        @test edf(:mtotdev, :WFM, 8) == edf(:mdev, :WFM, 8)         # below 16τ0
+        for (noise, m, published, exact) in (
+            (:WPM, 64, 64 / (0.559 + 1.004 / 64), 113.34),    # published 111.36
+            (:RWFM, 1024, 4 / (1.276 + 3.149 / 4), 1.5529),   # published 1.9387
+            (:WFM, 8, edf(:mdev, :WFM, 8), 564.91))           # MDEV 493.38
+            @test edf(:mtotdev, noise, m) ≈ exact rtol = 0.01
+            @test !isapprox(published, exact; rtol=0.01)
+        end
     end
 
     @testset "TTOTDEV = MTOTDEV · τ/√3 identity" begin

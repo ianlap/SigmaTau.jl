@@ -1,4 +1,4 @@
-# Exact bias and EDF of MHTOTDEV (source of `_MHTOT_B*`, `_coeff_mhtot`, `_MHTOT_WPM_EDF_SMALL` in src/edf.jl).
+# Exact bias and EDF of MHTOTDEV (source of `_MHTOT_B*` in src/edf.jl; its EDF now comes from tools/window_edf.jl).
 
 using LinearAlgebra, Printf
 

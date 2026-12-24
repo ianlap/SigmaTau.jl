@@ -8,7 +8,7 @@ deviation cover the five FM noise types from ``τ = 16τ_0``
 ([Howe et al. (2005), Table I](@cite howe-2005-tothvar)). On white and
 flicker PM, both estimators read high, and neither their own FM tables nor
 the EDF of their parents describes them. This page derives the factors and
-the EDF models that the package uses on PM noise, along with the exact
+the EDF of the total deviation on PM noise, along with the exact
 factors of the modified and Hadamard totals below ``16τ_0``.
 
 Every number in the derivation is computed without random numbers by
@@ -133,7 +133,6 @@ published value is 0.995, and on white FM it is 0.814 at ``m = 2`` against
 |:---|:---|:---|
 | Total, white PM | ``\dfrac{72 N^2 B^2}{140N + 225m + 64m^2}`` | 0.8 % |
 | Total, flicker PM | ``\dfrac{B^2}{g(m)/N + 0.93\,(m/N)^2}`` | 1.4 % up to ``τ = T/3``, 2.5 % at ``T/2`` |
-| Hadamard total | ``B^2\,\dfrac{N}{g}\;\dfrac{1 - a\,e^{-(N-3m)/(bN)}}{1 + c\,\min(s, s_0)}`` | see below |
 
 Here ``g(m) = m/(0.789 + 0.276 \ln m + 0.204 \ln^2 m)`` is ``N/ν`` of the
 overlapping Allan variance on sampled flicker PM for ``N ≫ m``, fitted
@@ -146,23 +145,10 @@ differences of white noise have covariances 6, −4, and 1 at lags 0,
 samples shared through the reflections contribute ``64m^2``, which causes
 the EDF to fall rapidly at long ``τ``, and the coefficient 225 is fitted.
 
-For the Hadamard total, ``g`` is 2.45 on white PM and ``g(m)`` on flicker
-PM, and ``(c, s_0, a, b)`` is (2.0, 0.125, 1.0, 0.03) and
-(2.5, 0.16, 0.6, 0.04). These constants were set by hand against the exact
-EDF for records of 512 and 1024 points. The model differs from the exact
-EDF by:
+The Hadamard total deviation takes its EDF on PM noise, as on FM noise, from
+[a sum over the lag between windows](@ref "EDF of the total estimators and Thêo1").
 
-| | ``m < 16`` | ``m ≥ 16``, ``τ ≤ T/4`` | ``T/4`` to ``0.32\,T`` | beyond |
-|:---|:---:|:---:|:---:|:---:|
-| White PM | −22 to +4 % | −6 to +2 % | −8 to −3 % | −27 to −7 % |
-| Flicker PM | −4 to +5 % | −1 to +2 % | −2 to +7 % | −5 to +10 % |
-
-A negative difference means an EDF that is too small and an interval that
-is too wide. The white PM model is low for odd ``m`` below 16 and at the
-longest averaging times, where few subsequences remain.
-
-The models replace the EDF of the parent, which the two estimators would
-otherwise take. For a record of 1024 points:
+Neither EDF is that of the parent. For a record of 1024 points:
 
 | | ``m = 16`` | 64 | 128 | 256 |
 |:---|---:|---:|---:|---:|

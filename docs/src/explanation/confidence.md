@@ -76,8 +76,8 @@ The record is white FM of 4096 points. At ``τ = 1024`` s (a quarter of the
 record), the Allan deviation has 4 degrees of freedom and the total
 deviation has 6.
 
-Thêo1 has 19 degrees of freedom at 768 s and 8 at 1536 s before bias
-removal, and 8 and 3 as [`theo1`](@ref) returns it, because the ratio that
+Thêo1 has 19.5 degrees of freedom at 768 s and 8.5 at 1536 s before bias
+removal, and 7.8 and 3.3 as [`theo1`](@ref) returns it, because the ratio that
 removes the bias is an estimate as well
 ([How well the intervals hold](@ref) gives the model).
 
@@ -90,11 +90,9 @@ removes the bias is an estimate as well
 | `tdev`, `htdev` | the EDF of `mdev`, `mhdev`: the time deviations are those deviations scaled | |
 | `adev`, `hdev` with `overlapping=false` | the same algorithm for terms one averaging time apart | the same, §3.1 |
 | `totdev` | ``b\,T/τ - c`` on the FM noises (exact rational EDF below ``8τ_0`` on white FM); a model of this package on PM noise | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [Total estimators on PM noise](@ref) |
-| `mtotdev`, `ttotdev` | ``(T/τ)/(b_0 + b_1 τ/T)`` from ``τ = 16τ_0``, the EDF of `mdev` below | [Howe and Peppler (2001), Table 2](@cite howe-2001-total-estimators) |
-| `htotdev` | the same form on the FM noises (corrected below ``16τ_0`` on white FM); a model of this package on PM noise | [Howe et al. (2005), Table I](@cite howe-2005-tothvar); [Total estimators on PM noise](@ref) |
-| `mhtotdev` | a model of this package | [MHTOTDEV bias and EDF](@ref) |
-| `theo1`, `theoh` | empirical formulas, not taken below 1; with the bias removed, reduced on FM noise for the scatter of the bias ratio (a model of this package, below) and `NaN` (no interval) on PM noise; `theoh` takes the EDF of `adev` below its crossover | [SP1065 §5.2.15, Table 3](@cite riley-2008-sp1065) |
-| `pdev` | approximation for white PM to random-walk FM | [Vernotte et al. (2021)](@cite vernotte-2021-pvar-noninteger) |
+| `mtotdev`, `ttotdev`, `htotdev`, `mhtotdev` | sum over the lag between windows | [EDF of the total estimators and Thêo1](@ref) |
+| `theo1`, `theoh` | the same sum and, with the bias removed, reduced on FM noise for the scatter of the bias ratio (a model of this package, below) and `NaN` (no interval) on PM noise; `theoh` takes the EDF of `adev` below its crossover | the same |
+| `pdev` | exact sum over the lag between windows on white PM; published approximation for flicker PM to random-walk FM | [Vernotte et al. (2021)](@cite vernotte-2021-pvar-noninteger), Eq. (19) and Eqs. (16) and (18) |
 | `mtie`, `tierms` | none: no interval | |
 
 At ``m = 1`` the total deviations equal their parent term for term, or a
@@ -109,6 +107,71 @@ EDF directly from the autocorrelation of their valid-term mask and the
 Greenhall–Riley generalized autocovariance of the noise type, accounting for
 multi-block and random dropouts ([Timestamps and gaps](@ref)).
 
+## EDF of the total estimators and Thêo1
+
+The modified total, Hadamard total, and modified Hadamard total variances
+and Thêo1 average one quadratic form over ``M`` windows of the record, each
+one sample after the last. Detrending and reflection stay inside the
+window, so the terms squared in a window are ``L x`` with a fixed matrix
+``L``, and the terms of two windows ``j`` samples apart have the covariance
+``L C_j L^\mathsf{T}``, where ``C_j[p,q] = s(j + q - p)`` and ``s`` is the
+generalized autocovariance of the phase. The method of
+[Greenhall and Riley (2003), Eq. (6)](@cite greenhall-2003-edf-stability)
+then gives
+
+```math
+ν = \frac{M^2\,t^2}{M r_0 + 2\sum_{j=1}^{M-1}(M-j)\,r_j}, \qquad
+r_j = \lVert L C_j L^\mathsf{T} \rVert_F^2, \quad
+t = \operatorname{tr}(L C_0 L^\mathsf{T}) .
+```
+
+``r_j`` depends on ``m`` and the noise alone, not on the record length. The
+sum is exact for Gaussian noise for which the estimator converges.
+
+| | Windows ``M`` | Window (phase samples) |
+|:---|:---|:---|
+| `theo1` | ``N - m`` | ``m + 1`` |
+| `mtotdev`, `ttotdev` | ``N - 3m + 1`` | ``3m`` |
+| `htotdev` | ``N - 3m`` | ``3m + 1`` |
+| `mhtotdev` | ``N - 4m + 1`` | ``4m`` |
+
+The package evaluates the sum directly for windows of up to 130 samples (49
+on flicker noises, where it stops at a lag of four windows), and for Thêo1
+on white PM at every ``m``. For longer windows it uses fits to the sum made
+by [`tools/window_edf.jl`](https://github.com/ianlap/SigmaTau.jl/blob/main/tools/window_edf.jl).
+On all noises for the modified total and modified Hadamard total variances,
+and on FM noise for the other two, long windows leave a function of
+``p = M/m`` alone (with a ``1/m`` term for Thêo1). Once the windows no longer
+all overlap, ``M ≥`` one window, it is ``ν = p/(a_0 - a_1/p)``, the form of
+the standard variances.
+
+On PM noise, Thêo1 and the Hadamard total variance do not average the
+phase. Their EDF then grows as ``M`` on white PM and with powers of
+``\ln m`` on flicker PM, and has no limit in ``M/m``.
+
+The fits are within 1 % of the sum for ``m`` up to about 1000 on every noise
+type (checked to 500 for `mhtotdev`), at averaging factors and record lengths
+not used in fitting: 0.95 % for `htotdev` on flicker PM, 0.75 % on white PM
+for the modified forms, and 0.7 % or less elsewhere. Beyond that, flicker PM
+with very few windows drifts away: with a single window, -2.7 % for `htotdev`
+at ``m = 4096`` and +4.8 % for `theo1` at ``m = 60\,000``.
+
+The phase is modeled as white PM or sampled flicker PM
+([Two models of flicker PM](@ref)), and as sums of these for the redder
+noises. Another discrete model gives another EDF at small ``m``. Records of
+[`noise_gen`](@ref) have the same white and random-walk noises but a flicker
+PM with more power at high frequency, on which the EDF of `theo1` and
+`htotdev` is up to 23 % higher than calculated (at 1024 points) and the
+interval correspondingly wide. On flicker FM and flicker-walk FM the two
+models differ by up to 7 %, at small ``m``.
+
+The published formulas for these estimators are fits to simulation
+([SP1065 §5.2.15](@cite riley-2008-sp1065),
+[Howe and Peppler (2001), Table 2](@cite howe-2001-total-estimators),
+[Howe et al. (2005), Table I](@cite howe-2005-tothvar)). On FM noise and from
+``m = 16`` they differ from the sum by up to 25 % for the total variances and
+36 % for Thêo1.
+
 ## How well the intervals hold
 
 The share of simulated records whose 68.3 % interval contains the true
@@ -121,31 +184,53 @@ variance of all the records.
 
 | Estimators | Noise type stated | Automatic label |
 |:---|:---|:---|
-| `adev`, `mdev`, `hdev`, `mhdev` | 66 to 77 %; 81 % on flicker PM at 4 averaged points | 64 to 76 % on FM noise, 66 to 78 % on PM noise; 96 % on flicker PM at 4 averaged points |
-| `pdev` | 66 to 75 % | 66 to 75 % |
-| `totdev` | 66 to 83 % | 59 to 81 % |
-| `mtotdev` | 66 to 78 % | 65 to 78 % |
-| `htotdev` | 65 to 82 % | 58 to 78 % |
-| `mhtotdev` | 65 to 77 % | 65 to 77 % |
-| `theo1` on FM noise | 66 to 86 % | 63 to 84 % |
+| `adev`, `mdev`, `hdev`, `mhdev` | 65 to 77 % | 65 to 76 % on FM noise, 65 to 77 % on PM noise; 96 % on flicker PM at 4 averaged points |
+| `pdev` | 65 to 79 % | 65 to 79 % |
+| `totdev` | 65 to 82 % | 62 to 82 % |
+| `mtotdev` | 65 to 77 % | 65 to 75 % |
+| `htotdev` | 65 to 81 %; 59 % on flicker PM at ``m = 2`` | 62 to 81 %; 60 % on flicker PM at ``m = 2`` |
+| `mhtotdev` | 68 to 75 % | 68 to 75 % |
+| `theo1` on FM noise | 64 to 83 % | 64 to 84 % |
 
 The first row is for records of 8192 points at 4 to 128 averaged points,
-1000 records per noise type. The others are for 1024 points, from
-``m = 1`` to the longest averaging time of each estimator, and for `theo1`
-from ``9τ_0`` to half the record, 2000 records per noise type. Every noise
-type the estimator converges for is included, and the sampling error is 1
-to 1.5 points.
+2000 records per noise type. The others are for 1024 points, from
+``m = 1`` (``m = 2`` for the modified, Hadamard, and modified Hadamard
+totals) to the longest averaging time of each estimator, and for `theo1`
+from ``9τ_0`` to half the record, with 4000 records per noise type for
+`totdev` and 8000 for `pdev` and the last four rows. Every noise type
+the estimator converges for is included, and the sampling error is 0.5 to 1.1
+points. A record with no interval counts as a miss: 5 % of white FM records
+at ``9τ_0`` are labeled PM, for which `theo1` gives none. At the longest averaging time
+of `htotdev` and `mhtotdev` the record holds a single Hadamard difference,
+for which `hdev` and `mhdev` give no value; the true variance there is the
+mean square of that difference.
 
 With the noise type stated the intervals are right within a few points or
 somewhat wide. The widest belong to white and flicker PM at the longest
 averaging times.
 
+For the total estimators and Thêo1 this excess is the χ² form itself. With
+few windows the estimate is a sum of squares of unequal weight, which a
+single ``ν`` does not describe. Even with the exact EDF, and no bias to
+correct, the 68.3 % interval holds the true value in up to 83 % of records
+near the longest averaging times and the 95 % interval in up to 97.5 %.
+
+The EDF of `pdev` on flicker PM to random-walk FM is an approximation that
+is least accurate at the shortest averaging times. The exact EDF of flicker
+noise depends on how the noise is sampled; for that of
+[`noise_gen`](@ref), which is also the model of the paper, and 256 points,
+the approximation at ``m = 2`` is 5 % too high on flicker PM and 3 %, 13 %,
+and 23 % too low on white, flicker, and random-walk FM. At ``m = 4`` it is
+1 to 5 % too low on all four, and between ``0.3\,T`` and ``0.45\,T`` it is
+anywhere from 11 % too low to 16 % too high.
+
 The automatic label costs most where both the bias factor and the EDF depend
 on it, and where the label is least certain, namely flicker FM. With 16
 averaged points or fewer, the Hadamard total deviation reuses the label
 found at 30 points (which is right in half of the records), so its interval
-holds the true value in 58 to 64 % of records, and the total deviation
-holds it in 59 % at half the record.
+holds the true value in 62 to 65 % of records on flicker FM. The total
+deviation holds it in 62 to 64 % on flicker and random-walk FM at half the
+record.
 
 Flicker PM with fewer than 6 averaged points errs in the opposite direction:
 it is labeled white FM, making the interval of the Allan and Hadamard
@@ -161,15 +246,15 @@ which treats the bias ratio as exact.
 However, that ratio is itself an estimate with a scatter of 26 to 32 % in
 variance on FM noise across every tested record length (256 to 16 384
 points), and one draw multiplies every averaging time. Using the Thêo1 EDF
-with the automatic label held the true value in only 15 to 30 % of FM
-records at ``9τ_0`` and ``12τ_0``, 34 to 50 % at ``48τ_0`` and ``96τ_0``,
+with the automatic label held the true value in only 16 to 32 % of FM
+records at ``9τ_0`` and ``12τ_0``, 35 to 51 % at ``48τ_0`` and ``96τ_0``,
 and 51 to 65 % from a fifth of the record onward, where [`theoh`](@ref) uses
 ThêoBR.
 
 SigmaTau therefore gives ThêoBR an EDF of its own on white, flicker, and
 random-walk FM. It models the ratio ``R`` and Thêo1 as jointly lognormal:
 with ``c`` the relative scatter of ``R``, ``ν`` the EDF of Thêo1, and ``ρ``
-the correlation of the two on the log scale,
+the coupling of the two on the log scale,
 
 ```math
 s_R^2 = \ln\bigl(1 + c^2\,[1 + (N_0/N)^{3/2}]\bigr), \qquad
@@ -178,39 +263,36 @@ s_T^2 = \ln(1 + 2/ν), \qquad
 ```
 
 ``c``, ``N_0``, and ``ρ`` are measured in simulation for each of the three
-noise types and each ratio (`tools/theobr_edf.jl`). On a long record, ``c``
+noise types and each ratio (`tools/theobr_edf.jl`). ``ρ`` is the measured
+correlation of ``\ln R`` and ``\ln`` Thêo1, except with the default ratio on
+flicker and random-walk FM. There it is the value that gives the simulated
+EDF, because with few degrees of freedom the two are not lognormal and the
+correlation (up to 0.84 and 0.89) overstates the coupling. On a long record, ``c``
 is 0.30, 0.28, and 0.26 by default and 0.105, 0.088, and 0.074 with
 `correct_bias = :published`; the ``N_0`` term (55 and 225 points) makes
 the scatter 5 % and 35 % larger on 256 points and 1 % and 5 % larger on
 1024 points.
 
-``ρ`` rises from zero at short averaging times to between 0.77 and 0.89
-near half the record. On records of 4096 points or more, the EDF at short
+With the default ratio ``ρ`` rises from zero at short averaging times to
+0.77 on white FM and 0.50 on flicker FM near half the record, and to 0.33 on
+random-walk FM near 0.4 of it. On records of 4096 points or more, the EDF at short
 averaging times approaches ``2/c^2`` (22 to 30) regardless of Thêo1's EDF,
-and from a fifth of the record onward it is 0.4 to 0.6 of Thêo1's EDF
-(0.5 to 0.9 with `correct_bias = :published`).
+and from a fifth of the record onward it is 0.4 to 0.8 of Thêo1's EDF
+(0.6 to 0.95 with `correct_bias = :published`).
 
-The model is this package's own. By default it is within 25 % of the EDF
-measured on simulated white and flicker FM, mostly below it, and down to
-about 0.6 of it on random-walk FM beyond ``0.4\,T``, so it errs toward a wide
-interval. With `correct_bias = :published` it is up to 35 % below at short
-averaging times and, on flicker FM from a fifth of the record, 10 to 45 %
-above, where the EDF is under 7 and the interval still held the true value
-in 69 to 78 % of the records. The share for `theo1` in the table is with
-this EDF; with `correct_bias = :published` it was 63 to 82 % with the
-automatic label, and at the two ThêoBR points of an octave [`theoh`](@ref)
-run 68 to 85 %. The deviations are those of the published ThêoBR.
+The model is this package's own. On 512 to 4096 simulated points and from
+``0.05\,T`` it is by default within 5 % of the measured EDF on random-walk FM
+and within 13 % on white and flicker FM, mostly below it. On random-walk FM
+it is up to about 10 % below at shorter averaging times and on 64 points.
+With `correct_bias = :published` it is within 8 % from ``0.05\,T`` and up to 26 % below at shorter averaging times. The
+share for `theo1` in the table is with this EDF. With the automatic label and
+`correct_bias = :published` it was 70 to 81 % on white FM, 65 to 71 % on
+flicker FM, and 62 to 67 % on random-walk FM, against 64 to 80 % with the
+noise type stated. The deviations are those of the published ThêoBR. For
+[`theoh`](@ref), which uses the default ratio, the share at the two ThêoBR
+points of an octave run was 81 to 85 %, 69 to 71 %, and 63 to 67 %.
 
-On random-walk FM [SP1065 Table 3](@cite riley-2008-sp1065) (repeated in
-Table 9) prints ``+ 11.4\,τ^2`` in the numerator of the Thêo1 EDF formula,
-omitting the square on ``2.9`` when scaling the Allan variance formula
-``(N-1)^2 - 3m(N-1) + 4m^2`` by ``N \to 4.4N`` and ``m \to 2.9τ``. That
-typo sends the published expression below 1 beyond ``0.42\,T`` and negative
-beyond ``0.63\,T``. SigmaTau uses ``4(2.9τ)^2 = 33.64\,τ^2``, which stays
-above 1 across all valid averaging times and matches the exact quadratic-form
-EDF within a few percent beyond ``0.2\,T``, while keeping the floor at 1
-([Howe (2006), Eq. (8)](@cite howe-2006-theoh)). On white and flicker PM
-noise, scalar ThêoBR leaves a large ``m``-dependent bias (and omits the
+On white and flicker PM noise, scalar ThêoBR leaves a large ``m``-dependent bias (and omits the
 scatter of the ratio on flicker PM), so no sound interval for the Allan
 deviation exists; SigmaTau returns `NaN` for the EDF and confidence limits
 of ThêoBR and the ThêoBR segment of [`theoh`](@ref) where the noise is
