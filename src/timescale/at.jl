@@ -522,6 +522,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
     ny_eff = zeros(Float64, k) # continuous effective frequency averaging count for AT1
     have_var = !at1
     warm_init = 12
+    seed_u = 0 # read epoch at which the starting variances were seeded
     warm_late = 18
 
     max_oct = est_tmin ? max(1, floor(Int, log2(max(N, 2)))) : 1
@@ -955,6 +956,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     end
                 end
                 have_var = true
+                seed_u = u_cnt
             end
         end
         copyto!(seen, read)
@@ -965,7 +967,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
         end
         if mode !== :none && have_var && n > replay
             @inbounds for i in 1:k
-                from_u[i] = max(blocked_u[i] + 1, joined_u[i], warm_init)
+                from_u[i] = max(blocked_u[i] + 1, joined_u[i], seed_u)
             end
             u0, i0 = _at2_step(X, y_hist, Pf_hist, eps2, sbt, use,
                                from_u, Lmax, read_rows, u_cnt, n, dt_nom, step_threshold)

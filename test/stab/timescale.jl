@@ -167,6 +167,28 @@ using Statistics
                 @test median(w4_f) > w4_min
             end
         end
+        # Early missed readings and uneven spacing seed the variances after reading 12: windows start
+        # no earlier than that, so no clock is left out without a step and later steps are still found.
+        let N_sd = 300, uneven = accumulate(+, [1; repeat([2, 2, 3], 70)])
+            excluded, found = 0, 0
+            for sd in 1:40
+                xm = cumsum(1e-12 .* randn(Xoshiro(7700 + sd), N_sd, 4); dims=1)
+                xm[[5, 8, 11], :] .= NaN
+                rm = timescale(ClockComparisons(xm, 1.0); algorithm=:at2, tau_min=1e9, steps=:best)
+                excluded += any(iszero, rm.weights[end, :])
+                xu = cumsum(1e-12 .* randn(Xoshiro(7800 + sd), uneven[end], 4); dims=1)
+                for (at_read, rate) in ((15, 8e-12), (150, 12e-12))
+                    n_st = uneven[at_read]
+                    xu[n_st+1:end, 1] .+= rate .* (1:(uneven[end] - n_st))
+                end
+                yu = fill(NaN, size(xu))
+                yu[uneven, :] = xu[uneven, :]
+                ru = timescale(ClockComparisons(yu, 1.0); algorithm=:at2, tau_min=32.0, steps=:best)
+                found += any(iszero, ru.weights[uneven[151:170], 1])
+            end
+            @test excluded == 0
+            @test found == 40
+        end
         # With only 2 active clocks, step attribution is unidentifiable: the detector
         # must not let reference noise or clock order break a tie.
         let N_tie = 400

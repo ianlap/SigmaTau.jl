@@ -392,8 +392,9 @@ the scale, where ``σ_{αx}^2 = (\sum_i σ_{α,i}^{-2})^{-1}`` and
 difference exceeding `step_threshold` marks a step at the start of its
 window, provided at least three clocks are active (with two clocks, both
 exhibit the same opposite frequency change and attribution is unidentifiable)
-and the window does not precede the clock's latest join or
-post-step return.
+and the window does not precede the clock's latest join,
+its post-step return, or the reading at which the starting variances were
+seeded.
 
 When a step is detected, the scale reruns from the step epoch with that
 clock's weight set to zero and its ``P`` raised to ``σ_α^2``, suppressing
