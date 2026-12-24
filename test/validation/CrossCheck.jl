@@ -299,7 +299,10 @@ const S32_TOL_CI    = 1e-3
 function s32_ci_tol(est, m, α)
     if est in ("mtotdev", "ttotdev") && m >= 16
         return (Inf, "Stable32's MTOT EDF at τ = 16τ0 follows no published table " *
-                     "(implied EDF 81; Howe & Peppler 2001 Table 2 gives 65)")
+                     "(implied EDF 81; Howe & Peppler 2001 Table 2 gives 65, the exact sum over windows 66)")
+    elseif est in ("mtotdev", "ttotdev") && 2 <= m < 16
+        return (Inf, "Stable32 takes MDEV's EDF below τ = 16τ0 (implied EDF 485, 243, 120 at m = 2, 4, 8); " *
+                     "SigmaTau takes the exact sum over windows (604, 285, 136)")
     elseif est == "totdev" && m == 1
         return (Inf, "at τ0 TOTVAR is AVAR and SigmaTau takes ADEV's EDF; Stable32 applies SP1065 Table 7")
     elseif est == "totdev" && α == 0 && 2 <= m <= 7

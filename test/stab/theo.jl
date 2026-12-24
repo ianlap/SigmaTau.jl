@@ -195,12 +195,13 @@ using SigmaTau: _theo1_core, _theobr_ratio, _theoh_theo_m, _theoh_is_adev,
         @test isempty(r0.ci) && isempty(r0.edf) && isempty(r0.noise_type)
         @test r0.neff == [1024 - 16]
 
-        # Spot-check the SP1065 Table 3 W FM EDF formula by hand:
-        # r = 0.75·64 = 48, N = 1024.
+        # Noted exception: the SP1065 Table 3 W FM EDF formula, a fit to simulation, gives 83.08 at
+        # r = 0.75·64 = 48, N = 1024. The covariance matrix of one window and its lags gives 85.52.
         rr = 48.0
-        expected = ((4.1 * 1024 + 0.8) / rr - (3.1 * 1024 + 6.5) / 1024) *
-                   (rr^1.5 / (rr^1.5 + 5.2))
-        @test _theo1_edf(0, 64, 1024) ≈ expected
+        published = ((4.1 * 1024 + 0.8) / rr - (3.1 * 1024 + 6.5) / 1024) *
+                    (rr^1.5 / (rr^1.5 + 5.2))
+        @test published ≈ 83.08 rtol = 1e-4
+        @test _theo1_edf(0, 64, 1024) ≈ 85.5225 rtol = 1e-5
         # Theo1's selling point: more EDF than ADEV at the same effective τ.
         @test _theo1_edf(0, 64, 1024) > 0
     end
