@@ -345,9 +345,14 @@ y_i(t + τ) = \frac{1}{m_i + 1} \Bigl[\frac{x_i(t + τ) - x_i(t)}{τ} + m_i\,y_i
 
 where ``τ_{\min,i}`` is the averaging time at which the clock's Allan
 deviation reaches its minimum. When `tau_min = nothing`, ``τ_{\min,i}`` is
-estimated causally online from running pairwise octave second differences;
-before an upturn into random-walk FM is observed, `:at1` averages all frequency
-steps seen so far.
+estimated causally online from sliding-window pairwise octave second
+differences (window length ``\max(\text{memory}/τ, 8m)`` at octave stride ``m``):
+each clock pair is fit to a three-term WPM/WFM/RWFM Allan-variance model by
+Gamma quasi-maximum likelihood with a deviance gate on the RWFM term before
+solving a weighted N-cornered hat for per-clock ``τ_{\min,i}``. Before a
+statistically significant RWFM upturn is observed, `:at1` tracks a continuous
+effective averaging count so frequency errors decay smoothly after noise
+changes, and `:at2` scales its unturned ``σ_β^2 τ`` smoothly with sample count.
 
 `:at2` keeps the AT1 weights and filters the frequency steps ``\bar{y}_i``
 with a scalar Kalman filter

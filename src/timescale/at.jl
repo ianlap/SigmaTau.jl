@@ -83,6 +83,357 @@ _filter_constant(tau_min::Real, tau0::Real) = # Weiss & Weissert (1991) Eq. (10)
     (-1 + sqrt(1 / 3 + 4 * (tau_min / tau0)^2 / 3)) / 2
 _at2_steady(sa2::Float64, s::Float64) = (-s + sqrt(s^2 + 4 * sa2 * s)) / 2 # AT2 steady-state freq variance
 
+@inline function _oct_dof(M_eff::Float64, m::Int)
+    fm = Float64(m) # SP 1065 Table 5 WFM overlapping AVAR EDF
+    return max(1.0, (1.5 * M_eff / fm) * (4.0 * fm * fm / (4.0 * fm * fm + 5.0)))
+end
+
+@inline function _ring_block_size(N_mem::Float64, m::Int)
+    if isfinite(N_mem) && N_mem < 1e15
+        w_oct = max(round(Int, N_mem), 8 * m)
+        return max(4, cld(w_oct, 4))
+    end
+    return typemax(Int) ÷ 4 # effectively infinite window when memory/dt_nom is unbounded
+end
+
+@inline function _ring_query(S_ring::Array{Float64,3}, C_ring::Array{Int,3},
+                             head::Matrix{Int}, pidx::Int, oct::Int, B::Int)
+    h = head[pidx, oct]
+    c_cur = C_ring[pidx, oct, h]
+    s_tot = S_ring[pidx, oct, h]
+    c_tot = Float64(c_cur)
+    oldest = mod1(h + 1, 4)
+    frac = max(0.0, 1.0 - c_cur / Float64(B))
+    @inbounds for slot in 1:4
+        slot == h && continue
+        if slot == oldest
+            s_tot += frac * S_ring[pidx, oct, slot]
+            c_tot += frac * C_ring[pidx, oct, slot]
+        else
+            s_tot += S_ring[pidx, oct, slot]
+            c_tot += Float64(C_ring[pidx, oct, slot])
+        end
+    end
+    return s_tot, c_tot
+end
+
+# Closed-form exact 2- or 3-parameter nonnegative least squares over active subsets (zero alloc, trim-safe)
+function _nnls3(g11::Float64, g12::Float64, g13::Float64, g22::Float64, g23::Float64, g33::Float64,
+                h1::Float64, h2::Float64, h3::Float64, yWy::Float64, ncols::Int)
+    best_sse = yWy
+    t1, t2, t3 = 0.0, 0.0, 0.0
+    # 1-variable subsets
+    if g11 > 0.0 && h1 > 0.0
+        a = h1 / g11; sse = yWy - a * h1
+        if sse < best_sse; best_sse = sse; t1 = a; t2 = 0.0; t3 = 0.0; end
+    end
+    if g22 > 0.0 && h2 > 0.0
+        a = h2 / g22; sse = yWy - a * h2
+        if sse < best_sse; best_sse = sse; t1 = 0.0; t2 = a; t3 = 0.0; end
+    end
+    if ncols == 3 && g33 > 0.0 && h3 > 0.0
+        a = h3 / g33; sse = yWy - a * h3
+        if sse < best_sse; best_sse = sse; t1 = 0.0; t2 = 0.0; t3 = a; end
+    end
+    # 2-variable subsets (with tiny relative ridge for numerical stability)
+    r11 = g11 * (1.0 + 1e-12) + 1e-30
+    r22 = g22 * (1.0 + 1e-12) + 1e-30
+    r33 = g33 * (1.0 + 1e-12) + 1e-30
+    det12 = r11 * r22 - g12 * g12
+    if det12 > 0.0
+        a1 = (r22 * h1 - g12 * h2) / det12
+        a2 = (r11 * h2 - g12 * h1) / det12
+        if isfinite(a1) && isfinite(a2) && a1 >= 0.0 && a2 >= 0.0
+            sse = yWy - (a1 * h1 + a2 * h2)
+            if sse < best_sse; best_sse = sse; t1 = a1; t2 = a2; t3 = 0.0; end
+        end
+    end
+    if ncols == 3
+        det13 = r11 * r33 - g13 * g13
+        if det13 > 0.0
+            a1 = (r33 * h1 - g13 * h3) / det13
+            a3 = (r11 * h3 - g13 * h1) / det13
+            if isfinite(a1) && isfinite(a3) && a1 >= 0.0 && a3 >= 0.0
+                sse = yWy - (a1 * h1 + a3 * h3)
+                if sse < best_sse; best_sse = sse; t1 = a1; t2 = 0.0; t3 = a3; end
+            end
+        end
+        det23 = r22 * r33 - g23 * g23
+        if det23 > 0.0
+            a2 = (r33 * h2 - g23 * h3) / det23
+            a3 = (r22 * h3 - g23 * h2) / det23
+            if isfinite(a2) && isfinite(a3) && a2 >= 0.0 && a3 >= 0.0
+                sse = yWy - (a2 * h2 + a3 * h3)
+                if sse < best_sse; best_sse = sse; t1 = 0.0; t2 = a2; t3 = a3; end
+            end
+        end
+        # 3-variable subset
+        c11 = r22 * r33 - g23 * g23
+        c12 = g13 * g23 - g12 * r33
+        c13 = g12 * g23 - g13 * r22
+        c22 = r11 * r33 - g13 * g13
+        c23 = g12 * g13 - r11 * g23
+        c33 = r11 * r22 - g12 * g12
+        det3 = r11 * c11 + g12 * c12 + g13 * c13
+        if det3 > 0.0
+            a1 = (c11 * h1 + c12 * h2 + c13 * h3) / det3
+            a2 = (c12 * h1 + c22 * h2 + c23 * h3) / det3
+            a3 = (c13 * h1 + c23 * h2 + c33 * h3) / det3
+            if isfinite(a1) && isfinite(a2) && isfinite(a3) && a1 >= 0.0 && a2 >= 0.0 && a3 >= 0.0
+                sse = yWy - (a1 * h1 + a2 * h2 + a3 * h3)
+                if sse < best_sse; best_sse = sse; t1 = a1; t2 = a2; t3 = a3; end
+            end
+        end
+    end
+    return t1, t2, t3
+end
+
+# 4-step Gamma quasi-MLE (IRLS NNLS) for pairwise AVAR: P/m^2 + A/m [+ C*m].
+# Returns (a_hat, c_hat, deviance, var_a, var_c) in unscaled phase^2 units.
+function _gamma_fit3(fm::Vector{Float64}, y::Vector{Float64}, nu::Vector{Float64},
+                     ys::Vector{Float64}, w::Vector{Float64}, no::Int, ncols::Int)
+    @inbounds for o in 1:no
+        ys[o] = y[o]
+    end
+    s_scale = _middle!(view(ys, 1:no))
+    (isfinite(s_scale) && s_scale > 0.0) || return 0.0, 0.0, Inf, Inf, Inf
+    @inbounds for o in 1:no
+        ys[o] = y[o] / s_scale
+    end
+    y0_ref = ys[1]
+    @inbounds for o in 1:no
+        floor_y = max(ys[o], 0.25 * y0_ref / fm[o])
+        w[o] = nu[o] / (2.0 * max(floor_y, 1e-15)^2)
+    end
+    t1, t2, t3 = 0.0, 0.0, 0.0
+    for _ in 1:4
+        g11 = g12 = g13 = g22 = g23 = g33 = 0.0
+        h1 = h2 = h3 = yWy = 0.0
+        @inbounds for o in 1:no
+            wo = w[o]
+            yo = ys[o]
+            m = fm[o]
+            x1 = 1.0 / (m * m)
+            x2 = 1.0 / m
+            x3 = ncols == 3 ? m : 0.0
+            yWy += wo * yo * yo
+            h1 += wo * x1 * yo
+            h2 += wo * x2 * yo
+            g11 += wo * x1 * x1
+            g12 += wo * x1 * x2
+            g22 += wo * x2 * x2
+            if ncols == 3
+                h3 += wo * x3 * yo
+                g13 += wo * x1 * x3
+                g23 += wo * x2 * x3
+                g33 += wo * x3 * x3
+            end
+        end
+        t1, t2, t3 = _nnls3(g11, g12, g13, g22, g23, g33, h1, h2, h3, yWy, ncols)
+        @inbounds for o in 1:no
+            m = fm[o]
+            yh = max(t1 / (m * m) + t2 / m + (ncols == 3 ? t3 * m : 0.0), 1e-15)
+            w[o] = nu[o] / (2.0 * yh * yh)
+        end
+    end
+    dev = 0.0
+    f11 = f12 = f13 = f22 = f23 = f33 = 0.0
+    @inbounds for o in 1:no
+        m = fm[o]
+        yh = max(t1 / (m * m) + t2 / m + (ncols == 3 ? t3 * m : 0.0), 1e-15)
+        dev += nu[o] * (ys[o] / yh + log(yh / max(ys[o], 1e-30)) - 1.0)
+        if ncols == 3
+            wo = 0.5 * nu[o] / (yh * yh)
+            x1 = 1.0 / (m * m); x2 = 1.0 / m; x3 = m
+            f11 += wo * x1 * x1; f12 += wo * x1 * x2; f13 += wo * x1 * x3
+            f22 += wo * x2 * x2; f23 += wo * x2 * x3; f33 += wo * x3 * x3
+        end
+    end
+    var_a = Inf
+    var_c = Inf
+    if ncols == 3
+        r11 = f11 + 1e-12 * max(f11, 1e-30)
+        r22 = f22 + 1e-12 * max(f22, 1e-30)
+        r33 = f33 + 1e-12 * max(f33, 1e-30)
+        c11 = r22 * r33 - f23 * f23
+        c12 = f13 * f23 - f12 * r33
+        c13 = f12 * f23 - f13 * r22
+        c22 = r11 * r33 - f13 * f13
+        c33 = r11 * r22 - f12 * f12
+        det3 = r11 * c11 + f12 * c12 + f13 * c13
+        if det3 > 0.0
+            s2 = s_scale * s_scale
+            var_a = (c22 > 0.0 && isfinite(c22 / det3)) ? (c22 / det3) * s2 : Inf
+            var_c = (c33 > 0.0 && isfinite(c33 / det3)) ? (c33 / det3) * s2 : Inf
+        end
+    end
+    return t2 * s_scale, t3 * s_scale, dev, var_a, var_c
+end
+
+# Weighted N-cornered hat returning per-clock estimate, standard error and pairwise min bound.
+function _nch_wls_var!(v::Vector{Float64}, se::Vector{Float64}, smin::Vector{Float64},
+                       A::Matrix{Float64}, b::Vector{Float64},
+                       V_pair::Matrix{Float64}, Var_pair::Matrix{Float64}, k::Int)
+    fill!(A, 0.0)
+    fill!(b, 0.0)
+    fill!(smin, Inf)
+    @inbounds for i in 1:k, j in (i + 1):k
+        vij = V_pair[i, j]
+        var_ij = Var_pair[i, j]
+        (isfinite(vij) && isfinite(var_ij) && var_ij > 0.0) || continue
+        w = 1.0 / var_ij
+        A[i, i] += w; A[j, j] += w
+        A[i, j] += w; A[j, i] += w
+        b[i] += w * vij; b[j] += w * vij
+        if vij >= 0.0
+            vij < smin[i] && (smin[i] = vij)
+            vij < smin[j] && (smin[j] = vij)
+        end
+    end
+    fill!(v, NaN)
+    fill!(se, Inf)
+    nu = 0
+    @inbounds for i in 1:k
+        A[i, i] > 0.0 && (nu += 1)
+    end
+    if nu == 2
+        i1 = 0; i2 = 0
+        @inbounds for i in 1:k
+            if A[i, i] > 0.0
+                i1 == 0 ? (i1 = i) : (i2 = i)
+            end
+        end
+        v[i1] = v[i2] = 0.5 * V_pair[i1, i2]
+        se[i1] = se[i2] = 0.5 * sqrt(Var_pair[i1, i2])
+    elseif nu > 2
+        idx = Vector{Int}(undef, nu)
+        p = 0
+        @inbounds for i in 1:k
+            if A[i, i] > 0.0
+                p += 1
+                idx[p] = i
+            end
+        end
+        Au = Matrix{Float64}(undef, nu, nu)
+        bu = Vector{Float64}(undef, nu)
+        @inbounds for r in 1:nu
+            ir = idx[r]
+            bu[r] = b[ir]
+            for c in 1:nu
+                Au[r, c] = A[ir, idx[c]]
+            end
+            Au[r, r] *= (1.0 + 1e-12)
+        end
+        F = lu!(Au; check=false)
+        if issuccess(F)
+            vu = F \ bu
+            rhs = zeros(nu)
+            @inbounds for r in 1:nu
+                i = idx[r]
+                v[i] = vu[r]
+                fill!(rhs, 0.0)
+                rhs[r] = 1.0
+                col = F \ rhs
+                se[i] = sqrt(max(0.0, col[r]))
+            end
+        end
+    end
+    return nothing
+end
+
+# Causal online tau_min update from 4-slot sliding-window pairwise octave variances:
+# fits P/m^2 + A/m + C*m per pair by Gamma quasi-MLE with LRT gate (D_crit = 10) and WLS NCH (z_c = 1.25).
+function _update_tau_min!(tmin::Vector{Float64}, turned::BitVector,
+                          S_ring::Array{Float64,3}, C_ring::Array{Int,3}, R_head::Matrix{Int},
+                          eps2::Vector{Float64}, have_var::Bool, u_cnt::Int, max_oct::Int,
+                          dt_nom::Float64, N_mem::Float64, k::Int,
+                          A_mat::Matrix{Float64}, b_vec::Vector{Float64},
+                          A_pair::Matrix{Float64}, VarA_pair::Matrix{Float64},
+                          C_pair_m::Matrix{Float64}, VarC_pair::Matrix{Float64},
+                          a_hat::Vector{Float64}, se_a::Vector{Float64}, smin_a::Vector{Float64},
+                          c_hat::Vector{Float64}, se_c::Vector{Float64}, smin_c::Vector{Float64},
+                          fm_buf::Vector{Float64}, y_buf::Vector{Float64}, nu_buf::Vector{Float64},
+                          ys_buf::Vector{Float64}, w_buf::Vector{Float64})
+    n_valid = 0
+    m_cap = 1.0
+    for oct in 1:max_oct
+        m = 1 << (oct - 1)
+        u_cnt - 2m >= max(16, 10m) || break
+        n_valid += 1
+        m_cap = Float64(m)
+    end
+    if n_valid < 3
+        tm_early = max(dt_nom, (u_cnt ÷ 4) * dt_nom)
+        @inbounds for i in 1:k
+            turned[i] = false
+            tmin[i] = tm_early
+        end
+        return nothing
+    end
+    fill!(A_pair, NaN); fill!(VarA_pair, NaN)
+    fill!(C_pair_m, NaN); fill!(VarC_pair, NaN)
+    pidx = 0
+    for i in 1:k, j in (i + 1):k
+        pidx += 1
+        no_p = 0
+        @inbounds for oct in 1:n_valid
+            m = 1 << (oct - 1)
+            B_oct = _ring_block_size(N_mem, m)
+            sw, cw = _ring_query(S_ring, C_ring, R_head, pidx, oct, B_oct)
+            if cw >= max(8.0, 6.0 * m) && sw > 0.0
+                no_p += 1
+                fm = Float64(m)
+                fm_buf[no_p] = fm
+                y_buf[no_p] = sw / (2.0 * cw * fm * fm)
+                nu_buf[no_p] = _oct_dof(cw, m)
+            end
+        end
+        no_p >= 3 || continue
+        _, _, dev_null, _, _ = _gamma_fit3(fm_buf, y_buf, nu_buf, ys_buf, w_buf, no_p, 2)
+        a_ij, c_ij, dev_full, va_ij, vc_ij = _gamma_fit3(fm_buf, y_buf, nu_buf, ys_buf, w_buf, no_p, 3)
+        lrt = max(0.0, dev_null - dev_full)
+        A_pair[i, j] = A_pair[j, i] = a_ij
+        VarA_pair[i, j] = VarA_pair[j, i] = max(va_ij, (0.05 * max(a_ij, 1e-30))^2)
+        C_pair_m[i, j] = C_pair_m[j, i] = lrt >= 10.0 ? c_ij : 0.0
+        VarC_pair[i, j] = VarC_pair[j, i] = max(vc_ij, 1e-60)
+    end
+    _nch_wls_var!(a_hat, se_a, smin_a, A_mat, b_vec, A_pair, VarA_pair, k)
+    _nch_wls_var!(c_hat, se_c, smin_c, A_mat, b_vec, C_pair_m, VarC_pair, k)
+    m_upper = Float64(max(u_cnt, 16))
+    @inbounds for i in 1:k
+        ai = if isfinite(a_hat[i]) && a_hat[i] > 0.0 && a_hat[i] <= smin_a[i] && a_hat[i] > se_a[i]
+            a_hat[i]
+        elseif have_var && isfinite(eps2[i]) && eps2[i] > 0.0
+            eps2[i]
+        elseif isfinite(smin_a[i]) && smin_a[i] > 0.0
+            0.5 * smin_a[i]
+        else
+            1.0
+        end
+        has_c = isfinite(c_hat[i]) && c_hat[i] > 0.0 && (k == 2 || c_hat[i] > 1.25 * se_c[i])
+        ci = has_c ? min(c_hat[i], isfinite(smin_c[i]) && smin_c[i] > 0.0 ? smin_c[i] : c_hat[i]) : 0.0
+        if k == 2 && !(isfinite(smin_c[i]) && smin_c[i] > 0.0)
+            has_c = false
+            ci = 0.0
+        end
+        if has_c && ci > 0.0
+            m_est = clamp(sqrt(ai / ci), 1.0, m_upper)
+            turned[i] = true
+            tmin[i] = m_est * dt_nom
+        else
+            turned[i] = false
+            tmin[i] = m_cap * dt_nom
+        end
+    end
+    return nothing
+end
+
+@inline function _at2_sbt(eps2_i::Float64, mf_i::Float64, n_y_i::Int, dt_nom::Float64,
+                          est_tmin::Bool, turned_i::Bool)
+    m_u = (est_tmin && !turned_i) ? max(mf_i, 0.12 * Float64(max(n_y_i, 2))) : mf_i
+    return (eps2_i / dt_nom^2) / (m_u * (m_u + 1.0))
+end
+
 function _real_shift(Xo::Matrix{Float64}, X::Matrix{Float64}, r::Matrix{Float64}, p::Int, k::Int)
     jsum, jcnt = 0.0, 0
     @inbounds for i in 1:k
@@ -168,20 +519,37 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
     y = zeros(k)
     n_eps = zeros(Int, k)
     n_y = zeros(Int, k)
+    ny_eff = zeros(Float64, k) # continuous effective frequency averaging count for AT1
     have_var = !at1
     warm_init = 12
     warm_late = 18
 
-    max_oct = at1 ? max(1, floor(Int, log2(max(N, 2)))) : 1
+    max_oct = est_tmin ? max(1, floor(Int, log2(max(N, 2)))) : 1
     npairs = k * (k - 1) ÷ 2
-    S_pair = zeros(npairs, max_oct)
-    C_pair = zeros(Int, npairs, max_oct)
+    S_pair = zeros(npairs, 1)
+    C_pair = zeros(Int, npairs, 1)
+    S_ring = est_tmin ? zeros(npairs, max_oct, 4) : zeros(0, 0, 0)
+    C_ring = est_tmin ? zeros(Int, npairs, max_oct, 4) : zeros(Int, 0, 0, 0)
+    R_head = est_tmin ? ones(Int, npairs, max_oct) : zeros(Int, 0, 0)
     S_mat = Matrix{Float64}(undef, k, k)
     A_mat = Matrix{Float64}(undef, k, k)
     b_vec = Vector{Float64}(undef, k)
     v_buf = Vector{Float64}(undef, k)
-    best_s = fill(Inf, k)
-    falling = falses(k)
+    A_pair = est_tmin ? Matrix{Float64}(undef, k, k) : zeros(0, 0)
+    VarA_pair = est_tmin ? Matrix{Float64}(undef, k, k) : zeros(0, 0)
+    C_pair_m = est_tmin ? Matrix{Float64}(undef, k, k) : zeros(0, 0)
+    VarC_pair = est_tmin ? Matrix{Float64}(undef, k, k) : zeros(0, 0)
+    a_hat = est_tmin ? Vector{Float64}(undef, k) : Float64[]
+    se_a = est_tmin ? Vector{Float64}(undef, k) : Float64[]
+    smin_a = est_tmin ? Vector{Float64}(undef, k) : Float64[]
+    c_hat = est_tmin ? Vector{Float64}(undef, k) : Float64[]
+    se_c = est_tmin ? Vector{Float64}(undef, k) : Float64[]
+    smin_c = est_tmin ? Vector{Float64}(undef, k) : Float64[]
+    fm_buf = est_tmin ? Vector{Float64}(undef, max_oct) : Float64[]
+    y_buf = est_tmin ? Vector{Float64}(undef, max_oct) : Float64[]
+    nu_buf = est_tmin ? Vector{Float64}(undef, max_oct) : Float64[]
+    ys_buf = est_tmin ? Vector{Float64}(undef, max_oct) : Float64[]
+    w_buf = est_tmin ? Vector{Float64}(undef, max_oct) : Float64[]
 
     read_rows = Int[1]
     sizehint!(read_rows, N)
@@ -196,6 +564,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
     sbt_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
     neps_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
     ny_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
+    nyeff_hist = mode === :none ? zeros(0, 0) : zeros(N, k)
     stage_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
     late_hist = mode === :none ? falses(0, 0) : falses(N, k)
     lobs_hist = mode === :none ? zeros(Int, 0, 0) : zeros(Int, N, k)
@@ -241,6 +610,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 sbt_hist[n - 1, i] = sbt[i]
                 neps_hist[n - 1, i] = n_eps[i]
                 ny_hist[n - 1, i] = n_y[i]
+                nyeff_hist[n - 1, i] = ny_eff[i]
                 stage_hist[n - 1, i] = stage[i]
                 late_hist[n - 1, i] = is_late[i]
                 lobs_hist[n - 1, i] = late_obs[i]
@@ -324,7 +694,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                         end
                         if at2
                             mf[i] = _filter_constant(max(tmin[i], dt_h), dt_h)
-                            sbt[i] = (eps2[i] / dt_h^2) / (mf[i] * (mf[i] + 1))
+                            sbt[i] = _at2_sbt(eps2[i], mf[i], max(late_obs[i] - 1, 2), dt_h, est_tmin, turned[i])
                             Pf[i] = eps2[i] / dt_h^2
                             at2_inited[i] = true
                         end
@@ -334,6 +704,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     if use[i]
                         is_late[i] = false
                         n_y[i] = late_obs[i] - 1
+                        ny_eff[i] = Float64(n_y[i])
                         joined_u[i] = length(read_rows) + 1
                     end
                 end
@@ -392,55 +763,48 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
         push!(read_rows, n)
         u_cnt = length(read_rows)
         if at1 && n > replay
+            N_mem_oct = memory / dt_nom
             max_o = est_tmin ? max_oct : 1
             for oct in 1:max_o
                 m = 1 << (oct - 1)
                 u_cnt > 2m || break
                 n0, n1, n2 = read_rows[u_cnt], read_rows[u_cnt - m], read_rows[u_cnt - 2m]
                 (n0 - n1 == n1 - n2) || continue
+                B_oct = est_tmin ? _ring_block_size(N_mem_oct, m) : 0
                 pidx = 0
                 @inbounds for i in 1:k, j in i+1:k
                     pidx += 1
                     (n0 > blocked[i] && n0 > blocked[j]) || continue
                     d = (r[n0, i] - r[n0, j]) - 2.0 * (r[n1, i] - r[n1, j]) + (r[n2, i] - r[n2, j])
                     if isfinite(d)
-                        S_pair[pidx, oct] += d * d
-                        C_pair[pidx, oct] += 1
+                        d2 = d * d
+                        if oct == 1
+                            S_pair[pidx, 1] += d2
+                            C_pair[pidx, 1] += 1
+                        end
+                        if est_tmin
+                            h = R_head[pidx, oct]
+                            if C_ring[pidx, oct, h] >= B_oct
+                                h = mod1(h + 1, 4)
+                                R_head[pidx, oct] = h
+                                S_ring[pidx, oct, h] = 0.0
+                                C_ring[pidx, oct, h] = 0
+                            end
+                            S_ring[pidx, oct, h] += d2
+                            C_ring[pidx, oct, h] += 1
+                        end
                     end
                 end
             end
             if est_tmin && u_cnt >= 18 &&
                (u_cnt == 18 || u_cnt == 32 ||
                 (u_cnt <= 256 ? u_cnt % 16 == 0 : (u_cnt <= 1024 ? u_cnt % 64 == 0 : u_cnt % 256 == 0)))
-                fill!(best_s, Inf)
-                fill!(tmin, dt_nom)
-                fill!(falling, false)
-                fill!(turned, false)
-                for oct in 1:max_oct
-                    m = 1 << (oct - 1)
-                    u_cnt - 2m >= 16 || break
-                    _solve_nch!(v_buf, S_mat, A_mat, b_vec, S_pair, C_pair, oct, k)
-                    for i in 1:k
-                        s = sqrt(v_buf[i]) / m
-                        if isfinite(s)
-                            if s < best_s[i] && (10m <= u_cnt || falling[i])
-                                falling[i] = true
-                                best_s[i] = s
-                                tmin[i] = m * dt_nom
-                            elseif isfinite(best_s[i]) && 10m <= u_cnt && s > best_s[i]
-                                falling[i] = false
-                                turned[i] = true # observed ADEV upturn into RWFM
-                            else
-                                falling[i] = false
-                            end
-                        else
-                            falling[i] = false
-                        end
-                    end
-                end
+                _update_tau_min!(tmin, turned, S_ring, C_ring, R_head, eps2, have_var, u_cnt, max_oct,
+                                 dt_nom, N_mem_oct, k, A_mat, b_vec, A_pair, VarA_pair, C_pair_m, VarC_pair,
+                                 a_hat, se_a, smin_a, c_hat, se_c, smin_c, fm_buf, y_buf, nu_buf, ys_buf, w_buf)
                 for i in 1:k
                     mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
-                    at2 && at2_inited[i] && (sbt[i] = (eps2[i] / dt_nom^2) / (mf[i] * (mf[i] + 1)))
+                    at2 && at2_inited[i] && (sbt[i] = _at2_sbt(eps2[i], mf[i], n_y[i], dt_nom, est_tmin, turned[i]))
                     mode !== :none && lmax === nothing && (Lmax[i] = max(4, round(Int, max(tmin[i], dt_nom) / dt_nom)))
                 end
             end
@@ -495,6 +859,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                 if stage[i] == 1 # 2nd reading: initialize causal frequency relative to scale
                     y[i] = (X[n, i] - X[join_row[i], i]) / ((n - join_row[i]) * tau0)
                     n_y[i] = 1
+                    ny_eff[i] = 1.0
                     stage[i] = 2
                     joined_u[i] = u_cnt
                     is_late[i] && (late_obs[i] += 1)
@@ -506,6 +871,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     if late_obs[i] >= warm_late
                         is_late[i] = false
                         n_y[i] = late_obs[i] - 1
+                        ny_eff[i] = Float64(n_y[i])
                         joined_u[i] = u_cnt
                         if at1
                             v_l = _time_variances!(S_mat, A_mat, b_vec, view(r, join_row[i]:n, :), c_step)
@@ -517,7 +883,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                             n_eps[i] = 10
                             if at2
                                 mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
-                                sbt[i] = (eps2[i] / dt_nom^2) / (mf[i] * (mf[i] + 1))
+                                sbt[i] = _at2_sbt(eps2[i], mf[i], n_y[i], dt_nom, est_tmin, turned[i])
                                 Pf[i] = eps2[i] / dt_nom^2
                                 at2_inited[i] = true
                             end
@@ -555,11 +921,12 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                             y[i] = (sa2 * y[i] + Phat * yhat) / (sa2 + Phat)
                             Pf[i] = sa2 * Phat / (sa2 + Phat)
                         elseif at1
-                            # Pure WFM before any RWFM upturn averages all steps seen so far;
-                            # once tau_min is known/detected, clamp at Weiss & Weissert Eq. (10).
-                            m_eff = turned[i] ? min(Float64(n_y[i] - 1), max(0.0, _filter_constant(tmin[i], dt))) :
-                                    Float64(n_y[i] - 1)
+                            # Track continuous effective averaging count so frequency noise decays
+                            # smoothly when tau_min grows or RWFM ends, rather than freezing stale y.
+                            m_eff = turned[i] ? min(ny_eff[i], max(0.0, _filter_constant(tmin[i], dt))) :
+                                    ny_eff[i]
                             y[i] = (m_eff * y[i] + yhat) / (m_eff + 1.0)
+                            ny_eff[i] = m_eff + 1.0
                         else
                             y[i] = yhat
                         end
@@ -580,8 +947,9 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     eps2[i] = good ? v_buf[i] : max_ok
                     n_eps[i] = good ? 10 : 1
                     if at2
-                        mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
-                        sbt[i] = (eps2[i] / dt_nom^2) / (mf[i] * (mf[i] + 1))
+                        tm0 = est_tmin ? max(dt_nom, (u_cnt ÷ 2) * dt_nom) : max(tmin[i], dt_nom)
+                        mf[i] = _filter_constant(tm0, dt_nom)
+                        sbt[i] = _at2_sbt(eps2[i], mf[i], n_y[i], dt_nom, est_tmin, turned[i])
                         Pf[i] = eps2[i] / dt_nom^2
                         at2_inited[i] = true
                     end
@@ -615,6 +983,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     sbt[i] = sbt_hist[n0, i]
                     n_eps[i] = neps_hist[n0, i]
                     n_y[i] = ny_hist[n0, i]
+                    ny_eff[i] = nyeff_hist[n0, i]
                     stage[i] = stage_hist[n0, i]
                     is_late[i] = late_hist[n0, i]
                     late_obs[i] = lobs_hist[n0, i]

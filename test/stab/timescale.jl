@@ -779,6 +779,55 @@ using Statistics
         cc_rw, _ = simulate_ensemble(ms_rw, 4096; reference=0, rng=Xoshiro(12))
         @test adev(timescale_phase(timescale(cc_rw; algorithm=:at1)), [1, 16]; ci=false).dev ≈
               adev(timescale_phase(timescale(cc_rw; algorithm=:at1, tau_min=16.0)), [1, 16]; ci=false).dev rtol=0.06
+        # Significance-gated pairwise Gamma fit avoids false upturns on unequal pure WFM
+        # (both AT1 and AT2, checking ADEV from reading 1 up to N/10 over 20 seeds).
+        let N_u = 2048, m_u = [1, 16, 128, 200], s_u = [1.0, 10.0, 10.0, 10.0]
+            for alg in (:at1, :at2)
+                ratios = Float64[]
+                for sd in 1:20
+                    rng = Xoshiro(7400 + sd)
+                    xu = cumsum(randn(rng, N_u, 4) .* s_u'; dims=1)
+                    ref = cumsum(5.0 .* randn(rng, N_u))
+                    ccu = ClockComparisons(xu .- ref, 1.0)
+                    ra = timescale(ccu; algorithm=alg)
+                    ro = timescale(ccu; algorithm=alg, tau_min=1e9)
+                    za = PhaseData(ref .- timescale_phase(ra).x, 1.0)
+                    zo = PhaseData(ref .- timescale_phase(ro).x, 1.0)
+                    push!(ratios, maximum(adev(za, m_u; ci=false).dev ./ adev(zo, m_u; ci=false).dev))
+                end
+                @test median(ratios) < 1.10
+                @test quantile(ratios, 0.90) < 1.15
+            end
+        end
+        # Sliding-window online tau_min forgets old RWFM after a halfway noise change.
+        let N_c = 6000, n_sw = 3000, tau0_c = 3600.0, s_c = [1.0, 2.0, 3.0, 4.0]
+            s2f(s, M) = isfinite(M) ? sqrt(3.0) * s / M : 0.0
+            a_on = Float64[]; a_or = Float64[]
+            for sd in 1:15
+                rng = Xoshiro(7500 + sd)
+                xc = zeros(N_c, 4)
+                mpre = [16.0, Inf, 64.0, 64.0]
+                mpst = [Inf, 16.0, 64.0, 64.0]
+                for j in 1:4
+                    f = 0.0; p = 0.0
+                    s2a, s2b = s2f(s_c[j], mpre[j]), s2f(s_c[j], mpst[j])
+                    for n in 2:N_c
+                        f += (n <= n_sw ? s2a : s2b) * randn(rng)
+                        p += f + s_c[j] * randn(rng)
+                        xc[n, j] = p
+                    end
+                end
+                ref = cumsum(5.0 .* randn(rng, N_c))
+                ccc = ClockComparisons(xc .- ref, tau0_c)
+                ron = timescale(ccc; algorithm=:at1)
+                ror = timescale(ccc; algorithm=:at1, tau_min=[1e9, 16.0, 64.0, 64.0] .* tau0_c)
+                zon = PhaseData((ref .- timescale_phase(ron).x)[4001:end], tau0_c)
+                zor = PhaseData((ref .- timescale_phase(ror).x)[4001:end], tau0_c)
+                push!(a_on, adev(zon, [256]; ci=false).dev[1])
+                push!(a_or, adev(zor, [256]; ci=false).dev[1])
+            end
+            @test sqrt(mean(abs2, a_on) / mean(abs2, a_or)) < 3.5
+        end
     end
 
     @test_throws ArgumentError timescale(cc; algorithm=:at3)
