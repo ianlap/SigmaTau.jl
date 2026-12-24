@@ -249,4 +249,7 @@ totdev(p, [1024]; noise = :WFM, correct_bias = :stable32)
 The deviation is Stable32's to the digits it prints, and the limits are
 within 0.03 % of its own. `noise` also takes one type for each averaging
 factor, so a whole table is one call. For the Allan and Hadamard families
-the noise type is all there is to state.
+the noise type is all there is to state; on FM noise at small `m`, SigmaTau
+uses instantaneous phase readings rather than Stable32's averaged-phase model,
+so the confidence limits differ slightly there
+([Confidence intervals](../explanation/confidence.md)).

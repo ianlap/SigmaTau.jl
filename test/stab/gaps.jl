@@ -270,5 +270,13 @@ end
         # Asymptotic branch of _sx_fpm_unmod matches the exact integer difference at k = 65
         exact65 = 2.0 * SigmaTau._g1_int(65) - SigmaTau._g1_int(64) - SigmaTau._g1_int(66) + 2.0 * log(64.0)
         @test isapprox(SigmaTau._sx_fpm_unmod(65, 64), exact65; atol=1e-11)
+
+        # Fixed 256-bit exact values for gapped modified flicker FM at m > 32 (gaps.jl:748)
+        x300 = zeros(300)
+        x300[120:145] .= NaN
+        g300 = SigmaTau._gap_record(PhaseData(x300, 1.0))
+        @test isapprox(SigmaTau._gap_edf(:mdev,  g300, -1, 36), 2.665388; rtol=1e-5)
+        @test isapprox(SigmaTau._gap_edf(:mhdev, g300, -1, 36), 1.097971; rtol=1e-5)
+        @test isapprox(SigmaTau._gap_edf(:mhdev, g300, -3, 36), 1.049962; rtol=1e-5)
     end
 end

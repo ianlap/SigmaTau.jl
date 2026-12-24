@@ -120,4 +120,23 @@ using SigmaTau
             end
         end
     end
+
+    @testset "Fixed 256-bit exact values for large-m small-r quadratures" begin
+        # Unmodified quadrature branch (edf.jl:364): m = 100, M > 256, r < rcut
+        for (est, nz, N, ref) in (
+                (:adev, :WFM, 460, 4.827882),
+                (:hdev, :WFM, 560, 4.439792),
+                (:adev, :FFM, 600, 5.271020),
+                (:hdev, :FFM, 700, 4.745958))
+            @test edf(est, nz, 100, N) ≈ ref rtol = 1e-3
+        end
+        # Modified even-alpha quadrature branch (edf.jl:396): m = 100, M = 280 (r = 2.8)
+        for (est, nz, N, ref) in (
+                (:mdev,  :WFM,  579, 3.429417),
+                (:mdev,  :RWFM, 579, 2.520306),
+                (:mhdev, :WFM,  679, 3.177589),
+                (:mhdev, :RRFM, 679, 2.260361))
+            @test edf(est, nz, 100, N) ≈ ref rtol = 1e-3
+        end
+    end
 end

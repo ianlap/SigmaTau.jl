@@ -131,25 +131,30 @@ such as the Keysight 53230A in its documented continuous frequency mode
 (`SENSe:FREQuency:MODE CONTinuous`,
 [Keysight 53200A Programmer's Reference](@cite keysight-53200a-prog)) perform
 resolution-enhanced counting rather than plain reciprocal edge-to-edge
-counting; [Dunker, Hauglin, and Rønningen (2016)](@cite dunker-2016-53230a)
-show that its internal averaging correlates adjacent readings (whereas the
-undocumented `RCON` mode outputs raw back-to-back reciprocal counts).
+counting; [Dunker, Hauglin, and Rønningen (2016)](@cite dunker-2016-53230a) measure
+long-term temporal correlations and a frequency bias in `CONT` mode (noting
+that they do not know exactly how the `CONT` mode operates), whereas the
+undocumented `RCON` mode outputs raw back-to-back reciprocal counts.
 
 On records whose phase readings are averaged over the whole of ``τ_0``, the
 instantaneous model differs from the averaged-phase EDF at small ``m`` (most at
-``m = 1``: 15 % lower on white FM and 17 % higher on random-walk FM for `adev`,
-16 % lower on white FM and 11 % lower on flicker FM for `hdev`; and up to 13 %
-higher on white FM at ``m = 3`` to 4). For the 68.3 % interval on long averaged
-records (``N = 1024`` to 4096), this widens coverage by about 3 to 4 percentage
-points at ``m = 1`` on white FM (and on flicker FM for `hdev`), narrows it by
-about 3.5 points at ``m = 1`` on random-walk FM (`adev`), and shifts it by 1 to
-3 points at ``m = 2`` to 8 on white FM (`adev`, `hdev`) and at ``m = 2`` on
-`pdev` (flicker and random-walk FM). The difference shrinks rapidly with ``m``
-(below 0.5 % from ``m = 16`` for `mdev`/`mhdev` and from ``m = 32`` for
-`adev`/`hdev`), and thinning an averaged record by a factor of four or more
-reduces its averaging time to at most ``τ_0/4``, where the instantaneous model
-again applies. PM noises (white and flicker PM) depend on the measurement
-bandwidth and keep the Greenhall–Riley model unchanged.
+``m = 1``: 14.8 % lower on white FM and 16.5 % higher on random-walk FM for
+`adev`, 15.6 % lower on white FM and 11.4 % lower on flicker FM for `hdev`;
+and up to 13.5 % higher on white FM at ``m = 4``). For the 68.3 % interval on
+long averaged records (``N = 1024`` to 4096), coverage shifts by 3 to 4 points
+at ``m = 1`` on white FM and random-walk FM (`adev`), 2.8 points on flicker FM
+(`hdev`), 3.0 points on random-run FM, 1.6 points on flicker-walk FM, 0.5 points
+on random-walk FM (`hdev`), and nearly nothing on flicker FM (`adev`). On white
+FM `adev`/`hdev` it also shifts by 1.8 to 2.9 points at ``m = 3`` to 8 and by
+1 to 1.5 points at ``m = 12`` to 16. Compared with the exact averaged-phase
+model, the difference on white FM `adev`/`hdev` is 2.95 % / 3.26 % at
+``m = 32``, 1.52 % / 1.68 % at ``m = 64``, 0.78 % / 0.86 % at ``m = 128``, and
+falls below 0.5 % only by ``m = 256`` (0.39 % / 0.43 %); on `mdev`/`mhdev` and
+on `α ≤ −1` for `adev`/`hdev`, it is below 0.5 % by ``m = 16``. Thinning an
+averaged record by a factor of four or more reduces its averaging time to at
+most ``τ_0/4``, where the instantaneous model again applies. PM noises (white
+and flicker PM) depend on the measurement bandwidth and keep the Greenhall–Riley
+model unchanged.
 
 ## EDF of the total estimators and Thêo1
 
