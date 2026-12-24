@@ -414,12 +414,14 @@ deviate exceeding `step_threshold` marks a step at the start of its
 window. The step is attributed to the clock whose frequency change departs
 most, in units of its standard deviation, from the inverse-variance mean of
 the changes of the other clocks, again with the variances at the start of the
-window. These changes are counted from each clock's own mean frequency over a
-stretch of up to ``τ_{\min}`` before the window, the same for all clocks and at
-least 10 readings long, because the ``y_i`` of a clock back from its exclusion may
-still lag behind its step; with a shorter stretch they are counted from ``y_i``. If
-no clock changed by at least half of `step_threshold`, the detector has found such
-a lag, and the clock it named is excluded again. Steps are looked for
+window. These changes are counted from the ``y_i`` before the window. The ``y_i`` of
+a clock back from its exclusion may still lag behind its step, so once a step has
+been found they are counted from each clock's own mean frequency over a stretch
+before the window. This stretch is the same for all clocks: at most the shortest
+of their ``τ_{\min}``, and not across a long common gap. With fewer than 10
+readings, ``y_i`` is used. If no clock changed by at least half of `step_threshold`
+and the clock found has stepped before, the detector has only found its lag, and
+that clock is excluded again. Steps are looked for
 provided the window does not precede the clock's latest join, its post-step
 return, or the reading at which the starting variances were seeded, and holds at
 least three clocks from its start on (with two clocks, both exhibit the same
@@ -430,7 +432,11 @@ then starts at the step itself.
 Attribution has limits where in effect only two clocks are left. A third clock
 that joins only after the step cannot tell which of the others stepped, and if a
 clock is away so long that the others have taken up the step in their ``y_i``,
-the returning clock may be blamed instead. With three clocks, single readings missed by any
+the returning clock may be blamed instead. With three clocks, a second step in the
+same direction soon after a large one may be attributed to the healthy clock if
+``τ_{\min}`` is shorter than 10 readings, if any clock missed one of the 10 readings
+before it, if it falls early into a long exclusion, or if the first step was above
+about 100 times the noise of a reading. With three clocks, single readings missed by any
 of them also shorten the windows, so small steps are found later or not at all.
 
 When a step is detected, the scale reruns from the step epoch with that

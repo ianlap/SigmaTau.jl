@@ -284,6 +284,16 @@ using Statistics
             end
             @test out == [20, 0]
         end
+        # Without an earlier step there is no lag: soon after a long common gap the best clock is blamed for its step.
+        wrong = 0
+        for sd in 1:20
+            x2 = cumsum(1e-12 .* randn(Xoshiro(9950 + sd), 5180, 3) .* [1 5 5]; dims=1)
+            x2[5106:end, 1] .+= 15e-12 .* (1:75)
+            x2[101:5100, :] .= NaN
+            r2 = timescale(ClockComparisons(x2, 1.0); algorithm=:at2, tau_min=32.0, steps=:best)
+            wrong += any(iszero, r2.weights[5106:end, 2:3])
+        end
+        @test wrong == 0
         # A common gap longer than the exclusion does not use it up: a large step inside it leaves the scale.
         for (n_st, G, tm) in ((200, 20, nothing), (200, 60, 32.0), (120, 9, nothing))
             kept = 0
