@@ -1,7 +1,7 @@
 # Monte Carlo ThêoBR ratio scatter and correlation with Thêo1 (source of `_THEOBR_SCATTER` in src/edf.jl).
 
 using SigmaTau, Distributions, Printf, Random, Statistics
-using SigmaTau: _theobr_ratio, _theo1_core, _theobr_edf, _THEOBR_U, _THEOBR_SCATTER
+using SigmaTau: _theobr_ratio, _theo1_core, _theo1_edf, _theobr_edf, _THEOBR_U, _THEOBR_SCATTER
 
 const NAMES = ("white FM", "flicker FM", "random-walk FM")
 const LADDERS = (("T/2", :half, false), ("T/10", :tenth, true))
@@ -40,6 +40,23 @@ for (k, alpha) in enumerate((0, -1, -2))
             @printf(" %5.2f", cor(log.(R[:, j]), log.(T[:, i])))
         end
         println()
+    end
+end
+
+println("   ρ that gives the simulated EDF of flicker FM at T/2 (the value used), N = 512, 1024, 2048 and their mean")
+let us = _THEOBR_U[2:end], ρ = zeros(3, length(_THEOBR_U) - 1)
+    for (i, (N, nrec)) in enumerate(((512, 40_000), (1024, 30_000), (2048, 20_000)))
+        ms = factors(N, us)
+        R, T = sample(-1, N, ms, nrec, 10^7 + 100_000N)
+        sR = log1p(_THEOBR_SCATTER.half.c[2]^2 * (1 + (_THEOBR_SCATTER.half.n0 / N)^1.5))
+        for (k, m) in enumerate(ms)
+            V = R[:, 1] .* T[:, k]
+            sT = log1p(2 / _theo1_edf(-1, m, N))
+            ρ[i, k] = (log1p(var(V) / mean(V)^2) - sR - sT) / (2sqrt(sR * sT))
+        end
+    end
+    for row in (eachrow(ρ)..., vec(mean(ρ, dims=1)))
+        println("  ", join((@sprintf(" %5.2f", r) for r in row)))
     end
 end
 

@@ -199,8 +199,8 @@ function allantools_edf_rows()
         end
         tol, note = 1e-9, ""
         if est == "mtotdev"
-            tol, note = Inf, m < 16 ? "SigmaTau uses MDEV's EDF below τ = 16τ0, where the published tables start" :
-                                      "allantools uses SP1065 Table 8; SigmaTau uses Howe & Peppler 2001 Table 2"
+            tol, note = Inf, m == 1 ? "SigmaTau uses MDEV's EDF at τ0; allantools applies SP1065 Table 8" :
+                                      "allantools uses SP1065 Table 8; SigmaTau sums over the lag between windows"
         elseif est == "totdev" && m == 1
             tol, note = Inf, "at τ0 TOTVAR is AVAR and SigmaTau takes ADEV's EDF; allantools applies SP1065 Table 7"
         elseif isnan(ref) && est == "ohdev" && a == -4

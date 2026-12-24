@@ -68,9 +68,11 @@
     end
 
     @testset "HTOTDEV is MTOTDEV on frequency" begin
-        for m in (2, 7, 16, 50), M in (1, 20, 400), alpha in 0:-1:-4
-            @test window_edf(:htotdev, alpha, m, M) == window_edf(:mtotdev, alpha + 2, m, M)
-        end
+        # The reason `_window_edf` takes HTOTDEV on FM from MTOTDEV at α + 2, checked on the kernels.
+        # The variances differ by m²/3: 1/6 against 1/2 in front, and phase against frequency.
+        x = cumsum(cumsum(randn(Xoshiro(11), 200)))
+        ms = [2, 3, 7, 16, 40, 66]
+        @test SigmaTau._htotdev_core(x, ms, 1.0) ≈ SigmaTau._mtotdev_core(diff(x), ms, 1.0) .* ms ./ sqrt(3) rtol = 1e-9
     end
 
     @testset "Thêo1 on white PM in closed form" begin

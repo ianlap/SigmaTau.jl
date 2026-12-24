@@ -26,7 +26,7 @@ const _THEOBR_U = (0.0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.75) # τ/T g
 const _THEOBR_SCATTER = ( # (n0, c, rho) for α = 0,-1,-2 under T/2 and T/10 ladders
     half = (n0=55.0, c=(0.30, 0.28, 0.26),
             rho=((0.0, 0.0, 0.05, 0.15, 0.27, 0.51, 0.71, 0.77, 0.74, 0.52),
-                 (0.0, 0.0, 0.0, 0.09, 0.22, 0.50, 0.73, 0.84, 0.84, 0.70),
+                 (0.0, 0.0, 0.0, 0.01, 0.11, 0.28, 0.43, 0.50, 0.44, 0.37), # fitted to the simulated EDF
                  (0.0, 0.08, 0.17, 0.28, 0.39, 0.61, 0.78, 0.87, 0.89, 0.79))),
     tenth = (n0=225.0, c=(0.105, 0.088, 0.074),
              rho=((0.0, 0.39, 0.89, 0.86, 0.72, 0.54, 0.46, 0.36, 0.26, 0.11),
@@ -62,7 +62,8 @@ _mtot_bias(row::Int, m::Int) = m < 16 ? _MTOT_B_SMALL[row][m - 1] : 1 + _MTOT_NB
 Equivalent degrees of freedom `ν` at each `(m, tau)` for `method` (`:adev`, `:mdev`, `:hdev`,
 `:mhdev`, `:totdev`, `:mtotdev`, `:htotdev`, `:mhtotdev`, `:theo1`, `:theobr`, `:pdev`).
 Takes equal-length `devs`, `noises`, `m_values`, `taus`, phase count `N`, and span `T` in s.
-The total estimators and Thêo1 use the exact sum over the lag between windows, or fits to it within 1 %.
+The total estimators and Thêo1 use the exact sum over the lag between windows, or fits to it: within 1 %
+up to `m` of about 1000, and a few percent off beyond that on flicker PM with very few windows.
 """
 function calculate_edf(method::Symbol, devs::Vector{Float64}, noises::Vector{Symbol},
                        m_values::Vector{Int}, taus::Vector{Float64}, N::Int, T::Float64)
