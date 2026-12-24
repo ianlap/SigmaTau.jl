@@ -203,6 +203,8 @@ function allantools_edf_rows()
                                       "allantools uses SP1065 Table 8; SigmaTau sums over the lag between windows"
         elseif est == "totdev" && m == 1
             tol, note = Inf, "at τ0 TOTVAR is AVAR and SigmaTau takes ADEV's EDF; allantools applies SP1065 Table 7"
+        elseif est == "totdev" && a == 0 && 2 <= m <= 7
+            tol, note = Inf, "SigmaTau uses the exact white FM EDF; SP1065 Table 7 starts at τ = 8τ0"
         elseif isnan(ref) && est == "ohdev" && a == -4
             tol, note = Inf, "allantools' edf_greenhall cannot reach Table 2's α = −4 row"
         elseif isnan(ref) && est == "oadev" && a == 2
@@ -294,12 +296,14 @@ const S32_TOL_SIGMA = 1e-4   # Stable32 prints 5 significant figures
 const S32_TOL_CI    = 1e-3
 
 # CI rows outside the published EDF models: reported, not asserted.
-function s32_ci_tol(est, m)
+function s32_ci_tol(est, m, α)
     if est in ("mtotdev", "ttotdev") && m >= 16
         return (Inf, "Stable32's MTOT EDF at τ = 16τ0 follows no published table " *
                      "(implied EDF 81; Howe & Peppler 2001 Table 2 gives 65)")
     elseif est == "totdev" && m == 1
         return (Inf, "at τ0 TOTVAR is AVAR and SigmaTau takes ADEV's EDF; Stable32 applies SP1065 Table 7")
+    elseif est == "totdev" && α == 0 && 2 <= m <= 7
+        return (Inf, "SigmaTau uses the exact white FM EDF; Stable32 applies SP1065 Table 7 below its τ = 8τ0 start")
     elseif est == "htotdev" && m < 16
         return (Inf, "below τ = 16τ0 the FCS 2001 HTOT EDF table does not apply; Stable32's fallback is undocumented")
     end
@@ -329,7 +333,7 @@ function stable32_rows()
             push!(rows, Row("Stable32 σ", "PHASE.DAT", est, r.m, r.sigma, σ, S32_TOL_SIGMA, σnote))
             push!(rows, Row("Stable32 α", "PHASE.DAT", est, r.m, r.alpha, a_st, 0.0, ""))
             # CI with SigmaTau's own noise ID (the default API output)
-            tol, cinote = s32_ci_tol(est, r.m)
+            tol, cinote = s32_ci_tol(est, r.m, r.alpha)
             push!(rows, Row("Stable32 CI", "PHASE.DAT", est * " lo", r.m, r.lo, res.ci[k].lo, tol, cinote))
             push!(rows, Row("Stable32 CI", "PHASE.DAT", est * " hi", r.m, r.hi, res.ci[k].hi, tol, cinote))
         end
@@ -369,7 +373,7 @@ function stable32_ci_forced_alpha_rows()
             σ = r.sigma / scale(m)                       # back to the σ_y statistic
             edf = calculate_edf(method, [σ], [_alpha_sym(r.alpha)], [m], [Float64(m)], N, T)[1]
             lo, hi = confidence_intervals([σ], [edf], 0.683)
-            tol, cinote = s32_ci_tol(est, m)
+            tol, cinote = s32_ci_tol(est, m, r.alpha)
             push!(rows, Row("Stable32 CI (S32 α)", "PHASE.DAT", est * " lo", m, r.lo, lo[1] * scale(m), tol, cinote))
             push!(rows, Row("Stable32 CI (S32 α)", "PHASE.DAT", est * " hi", m, r.hi, hi[1] * scale(m), tol, cinote))
         end

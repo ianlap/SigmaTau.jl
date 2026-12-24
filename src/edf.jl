@@ -64,6 +64,7 @@ Equivalent degrees of freedom `ν` at each `(m, tau)` for `method` (`:adev`, `:m
 Takes equal-length `devs`, `noises`, `m_values`, `taus`, phase count `N`, and span `T` in s.
 The total estimators and Thêo1 use the exact sum over the lag between windows, or fits to it: within 1 %
 up to `m` of about 1000, and a few percent off beyond that on flicker PM with very few windows.
+Returns `NaN` where no sound EDF exists (divergent noises, or `:theobr` on white/flicker PM).
 """
 function calculate_edf(method::Symbol, devs::Vector{Float64}, noises::Vector{Symbol},
                        m_values::Vector{Int}, taus::Vector{Float64}, N::Int, T::Float64)
@@ -92,6 +93,7 @@ function _calc_edf_at(method::Symbol, alpha::Int, m::Int, tau::Float64, N::Int, 
     elseif method === :totdev
         m == 1 && return _calc_edf_core(alpha, 2, 1, 1, 1, N)
         alpha >= 1 && return _totvar_pm_edf(alpha, m, N)
+        alpha == 0 && 2 <= m <= 7 && return _totvar_wfm_edf_small(m, N) # exact below Greenhall et al. (1999) τ >= 8τ₀ floor
         b, c = _coeff_totvar(alpha)
         return b * (T / tau) - c
     elseif method === :mtotdev
@@ -251,8 +253,8 @@ function _theo1_edf_sp1065(alpha::Int, r::Float64, Nf::Float64) # SP1065 §5.2.1
 end
 
 function _theobr_edf(alpha::Int, m::Int, N::Int; howe::Bool=false)
+    -2 <= alpha <= 0 || return NaN # scalar ThêoBR is biased across m on PM; no sound CI exists
     ν = _theo1_edf(alpha, m, N)
-    -2 <= alpha <= 0 || return ν
     s = howe ? _THEOBR_SCATTER.tenth : _THEOBR_SCATTER.half
     u = min(0.75 * m / N, _THEOBR_U[end])
     j = 1
@@ -271,6 +273,14 @@ _theobr_edfs(noises::Vector{Symbol}, m_values::Vector{Int}, N::Int; howe::Bool=f
 function _fpm_avar_g(m::Int)
     L = log(m)
     return m / (0.789 + 0.276L + 0.204L^2)
+end
+
+function _totvar_wfm_edf_small(m::Int, N::Int) # exact tr(G)²/tr(G²) on WFM for N >= 2m+1, m = 2..7
+    N <= 2 && return NaN
+    mf, span = Float64(m), Float64(N - 1)
+    isodd(m) || return 6.0 * mf * span / (4.0 * mf * mf + 5.0)
+    den = mf * (4.0 * mf * mf + 5.0) * span - 12.0
+    return den > 0 ? 6.0 * (mf * span - 1.0)^2 / den : NaN
 end
 
 function _totvar_pm_edf(alpha::Int, m::Int, N::Int)

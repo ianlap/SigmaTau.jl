@@ -89,9 +89,9 @@ removes the bias is an estimate as well
 | `mdev`, `mhdev` | the same algorithm for the modified variances | the same |
 | `tdev`, `htdev` | the EDF of `mdev`, `mhdev`: the time deviations are those deviations scaled | |
 | `adev`, `hdev` with `overlapping=false` | the same algorithm for terms one averaging time apart | the same, §3.1 |
-| `totdev` | ``b\,T/τ - c`` on the FM noises; a model of this package on PM noise | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [Total estimators on PM noise](@ref) |
+| `totdev` | ``b\,T/τ - c`` on the FM noises (exact rational EDF below ``8τ_0`` on white FM); a model of this package on PM noise | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [Total estimators on PM noise](@ref) |
 | `mtotdev`, `ttotdev`, `htotdev`, `mhtotdev` | sum over the lag between windows | [EDF of the total estimators and Thêo1](@ref) |
-| `theo1`, `theoh` | the same sum and, with the bias removed, reduced on FM noise for the scatter of the bias ratio (a model of this package, below); `theoh` takes the EDF of `adev` below its crossover | the same |
+| `theo1`, `theoh` | the same sum and, with the bias removed, reduced on FM noise for the scatter of the bias ratio (a model of this package, below) and `NaN` (no interval) on PM noise; `theoh` takes the EDF of `adev` below its crossover | the same |
 | `pdev` | approximation for white PM to random-walk FM | [Vernotte et al. (2021)](@cite vernotte-2021-pvar-noninteger) |
 | `mtie`, `tierms` | none: no interval | |
 
@@ -103,8 +103,9 @@ EDF: overlapping terms are correlated, and the 2048 terms at the last point
 of the first example hold only a few degrees of freedom.
 
 On a record with gaps the estimators that skip missing samples compute the
-EDF for the record length that would give the number of terms they summed
-([Timestamps and gaps](@ref)).
+EDF directly from the autocorrelation of their valid-term mask and the
+Greenhall–Riley generalized autocovariance of the noise type, accounting for
+multi-block and random dropouts ([Timestamps and gaps](@ref)).
 
 ## EDF of the total estimators and Thêo1
 
@@ -279,10 +280,12 @@ an octave [`theoh`](@ref) run 76 to 85 %, 63 to 67 %, and 56 to 60 %: the
 label is what fails on the redder noises, which hold the true value in 64 to
 80 % when it is stated. The deviations are those of the published ThêoBR.
 
-On PM noise,
-and at short averaging times on a record whose noise type changes further
-out, ThêoBR is biased, which no interval repairs
-([Bias correction](bias.md)).
+On white and flicker PM noise, scalar ThêoBR leaves a large ``m``-dependent bias (and omits the
+scatter of the ratio on flicker PM), so no sound interval for the Allan
+deviation exists; SigmaTau returns `NaN` for the EDF and confidence limits
+of ThêoBR and the ThêoBR segment of [`theoh`](@ref) where the noise is
+white or flicker PM ([Bias correction](bias.md)). At short averaging times
+on a record whose noise type changes further out, ThêoBR is likewise biased.
 
 ## What the interval leaves out
 

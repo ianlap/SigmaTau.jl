@@ -38,12 +38,12 @@ coverage results appear in [Confidence intervals](../explanation/confidence.md),
 | Estimator | Noise range | Model summary | Source |
 |:----------|:------------|:--------------|:-------|
 | `:adev`, `:mdev`, `:hdev`, `:mhdev` | Convergent power laws | Full overlapping generalized-autocovariance algorithm | [Greenhall and Riley (2003), §3.6](@cite greenhall-2003-edf-stability) |
-| `:totdev` | WPM to RWFM | ``b\,T/τ - c`` on FM; package PM model for WPM and FPM; `:adev` EDF at ``m = 1`` | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [SP1065 Table 7](@cite riley-2008-sp1065); [Total estimators on PM noise](../explanation/total_pm.md) |
+| `:totdev` | WPM to RWFM | ``b\,T/τ - c`` on FM (exact rational EDF for ``2 ≤ m ≤ 7`` on WFM, below the ``8τ_0`` table floor); package PM model for WPM and FPM; `:adev` EDF at ``m = 1`` | [Greenhall et al. (1999), Eq. (26)](@cite greenhall-1999-totvar); [SP1065 Table 7](@cite riley-2008-sp1065); [Total estimators on PM noise](../explanation/total_pm.md) |
 | `:mtotdev` | WPM to RWFM | Exact sum over the lag between windows, or a fit to it, from ``m = 2`` (SP1065 Table 8 is not used); `:mdev` EDF at ``m = 1`` | [EDF of the total estimators and Thêo1](@ref) |
 | `:htotdev` | WPM to RRFM | The same, from ``m = 2``; `:hdev` EDF at ``m = 1`` | [EDF of the total estimators and Thêo1](@ref) |
 | `:mhtotdev` | WPM to RRFM | The same, from ``m = 2``; `:mhdev` EDF at ``m = 1`` | [EDF of the total estimators and Thêo1](@ref) |
 | `:theo1` | WPM to RWFM | The same, for even ``m`` (SP1065 Table 3 is not used) | [EDF of the total estimators and Thêo1](@ref) |
-| `:theobr` | WPM to RWFM | `:theo1` EDF reduced on WFM, FFM, and RWFM for bias-ratio scatter; `:theo1` EDF on PM | [`theo1`](@ref); [Confidence intervals](../explanation/confidence.md) |
+| `:theobr` | WFM to RWFM | `:theo1` EDF reduced on WFM, FFM, and RWFM for bias-ratio scatter; `NaN` (no interval) on WPM and FPM | [`theo1`](@ref); [Confidence intervals](../explanation/confidence.md) |
 | `:pdev` | WPM to RWFM | Non-integer-stride PDEV approximation; `:adev` EDF at ``m = 1`` | [Vernotte et al. (2021), Eqs. (16), (18), and (22) to (24)](@cite vernotte-2021-pvar-noninteger) |
 
 ### Total-estimator bias factors

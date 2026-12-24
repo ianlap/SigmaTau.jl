@@ -157,9 +157,11 @@ Allantools reports the same deviations at ``mτ_0``.
   package has no option for the tabulated bias of the other noise types.
 - `ci`, `noise`, `confidence`: as in [`adev`](@ref). Uncorrected Thêo1
   takes the EDF of
-  [the sum over the lag between windows](@ref "EDF of the total estimators and Thêo1"). With the correction, the EDF on
-  white, flicker, and random-walk FM also carries the scatter of the ratio
-  (see the note below).
+  [the sum over the lag between windows](@ref "EDF of the total estimators and Thêo1")
+  (confidence limits for raw Thêo1 itself, not for the Allan deviation). With
+  the bias correction, the EDF on white, flicker, and random-walk FM also
+  carries the scatter of the ratio (see the note below), while white and
+  flicker PM return `NaN` EDF and no interval.
 
 !!! note "Interval of the corrected estimate"
     [Howe (2006), §6](@cite howe-2006-theoh) and
@@ -177,9 +179,11 @@ Allantools reports the same deviations at ``mτ_0``.
     of records, the higher figures at long ``τ``, where a χ² interval is
     wider than the distribution of Thêo1
     ([Howe (2006), §6](@cite howe-2006-theoh)). The model is this package's
-    own. It does not cover white and flicker PM, where the error is the bias
-    that one ratio leaves and the interval can miss the true value at most
-    ``τ``.
+    own. It does not cover white and flicker PM, where one scalar ratio
+    leaves an ``m``-dependent bias (exact ``H_{m/2} + 1/m`` on white PM,
+    bandwidth-dependent on flicker PM) and scatters on flicker PM; there
+    SigmaTau returns `NaN` for the EDF and confidence limits rather than a
+    wrong interval.
 
 !!! note "Length of the ThêoBR average"
     SP1065 Eq. (33), the Stable32 manual, and IEEE Std 1139-2022 Eq. (A.37)
