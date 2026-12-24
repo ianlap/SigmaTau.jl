@@ -328,7 +328,7 @@ passing `bias = :paper` selects the folded-normal compensation of
 \hat{ε}_i = |\hat{x}_i - x_i| + K_i, \qquad K_i = \frac{2 ε_x^2}{\sqrt{2π ε_i^2}} .
 ```
 
-After a 32-read-epoch equal-weight warm-up, ``ε_i^2`` is seeded causally from
+After a 12-read-epoch equal-weight warm-up, ``ε_i^2`` is seeded causally from
 the past readings alone using an N-cornered hat over pairwise clock differences
 ([Gray and Allan (1974)](@cite gray-1974-three-cornered-hat);
 [SP1065 §10.14](@cite riley-2008-sp1065)), so the external reference cancels

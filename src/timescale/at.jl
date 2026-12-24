@@ -168,7 +168,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
     n_eps = zeros(Int, k)
     n_y = zeros(Int, k)
     have_var = !at1
-    warm_init = 32
+    warm_init = 12
     warm_late = 18
 
     max_oct = at1 ? max(1, floor(Int, log2(max(N, 2)))) : 1

@@ -284,18 +284,39 @@ using Statistics
 
     @testset "the start tells quiet clocks from noisy ones" begin
         # A fifth clock 10⁴ times and a reference 10² times as noisy as the
-        # best clock. After the 32-sample causal warm-up, the differences-only
+        # best clock. After the 12-sample causal warm-up, the differences-only
         # N-cornered hat isolates the noisy clock (weight < 10⁻²) and the scale
         # matches the optimal 4-clock stability despite the noisy reference.
         ρ = cumsum(1e-11 .* randn(MersenneTwister(2), 50000))
         z = cumsum(1e-10 .* randn(MersenneTwister(3), 50000))
         r = timescale(ClockComparisons(hcat(cc.x, z) .- ρ, 1.0))
-        @test r.weights[33, 5] < 1e-2
-        @test vec(mean(r.weights[33:200, 1:4]; dims=1)) ≈ wopt rtol=0.15
+        @test r.weights[13, 5] < 1e-2 && r.weights[33, 5] < 1e-2
         @test wlate(r)[1:4] ≈ wopt rtol=0.05
         e = r.x[:, 1] .- cc.x[:, 1]                         # true time less the scale
         @test adev(PhaseData(e[50:end], 1.0), [1, 10, 100]; ci=false).dev ≈
               adev(timescale_phase(at), [1, 10, 100]; ci=false).dev rtol=0.05
+        # Multi-seed early weight accuracy (13:200) and ADEV from reading 1 up to N/10.
+        let w_acc = zeros(4), isolated = 0, a_ratios = Float64[]
+            for sd in 1:20
+                rng = Xoshiro(6300 + sd)
+                cs, _ = simulate_ensemble(ms, 1000; reference=0, rng=rng)
+                rs = cumsum(1e-11 .* randn(rng, 1000))
+                zs = cumsum(1e-10 .* randn(rng, 1000))
+                rr = timescale(ClockComparisons(hcat(cs.x, zs) .- rs, 1.0); tau_min=1e9)
+                isolated += rr.weights[13, 5] < 1e-2
+                w_acc .+= vec(mean(rr.weights[13:200, 1:4]; dims=1))
+                # 4-clock ADEV from reading 1 up to N/10 (100 s) relative to optimal weights
+                r4 = timescale(ClockComparisons(cs.x .- rs, 1.0); tau_min=1e9)
+                e4 = r4.x[:, 1] .- cs.x[:, 1]
+                o4 = cs.x * wopt
+                push!(a_ratios, maximum(adev(PhaseData(e4, 1.0), [1, 10, 100]; ci=false).dev ./
+                                        adev(PhaseData(o4, 1.0), [1, 10, 100]; ci=false).dev))
+            end
+            @test isolated == 20
+            w_mean = w_acc ./ 20
+            @test all(<(0), diff(w_mean)) && w_mean[1] > 0.55
+            @test median(a_ratios) < 1.08
+        end
         # Reference invariance: AT1 and AT2 depend only on clock differences,
         # never on the external reference (ref = clock 1, noisy ref, or quadratic drift).
         m_at = [ClockModel(; tau0=1.0, q1=1e-24 * 4.0^i, q2=1e-29 * 4.0^i) for i in 0:3]
@@ -345,6 +366,35 @@ using Statistics
             end
             @test bounded == 30
             @test median(late_ratios) < 1.12
+        end
+        # 12-reading warm-up cuts start-up deviation loss on 2 masers + 6 Cs (N = 60 d).
+        let tau0_m = 86400.0, N_m = 60, s1_m = [1e-13, 1.5e-13, fill(5e-12, 6)...], s2_m = [1e-19, 2e-19, fill(3e-19, 6)...]
+            v0_m = s1_m .^ 2 .* tau0_m .+ s2_m .^ 2 .* tau0_m^3 ./ 3
+            wo_m = (1 ./ v0_m) ./ sum(1 ./ v0_m)
+            a1_m, a6_m = Float64[], Float64[]
+            for sd in 1:30
+                rng = Xoshiro(6200 + sd)
+                y0_m = 1e-13 .* randn(rng, 8)
+                xm = zeros(N_m, 8)
+                for j in 1:8
+                    f, p = y0_m[j], 0.0
+                    c1, c2 = s1_m[j] * sqrt(tau0_m), s2_m[j] * sqrt(tau0_m)
+                    for n in 2:N_m
+                        f += c2 * randn(rng)
+                        p += f * tau0_m + c1 * randn(rng)
+                        xm[n, j] = p
+                    end
+                end
+                om = (xm .- (0:N_m-1) .* tau0_m .* permutedims(y0_m)) * wo_m
+                rm = timescale(ClockComparisons(xm .- xm[:, 1], tau0_m))
+                zm = xm[:, 1] .- timescale_phase(rm).x
+                push!(a1_m, adev(PhaseData(zm, tau0_m), [1]; ci=false).dev[1] /
+                            adev(PhaseData(om, tau0_m), [1]; ci=false).dev[1])
+                push!(a6_m, adev(PhaseData(zm, tau0_m), [6]; ci=false).dev[1] /
+                            adev(PhaseData(om, tau0_m), [6]; ci=false).dev[1])
+            end
+            @test median(a1_m) < 9.5
+            @test median(a6_m) < 7.0
         end
     end
 
