@@ -60,7 +60,7 @@ using Statistics
         a2 = timescale(cc; algorithm=:at2)
         @test wlate(a2) ≈ wlate(at) rtol=0.05
         @test all(sum(a2.weights; dims=2) .≈ 1)
-        τs = [1, 10, 100, 1000]
+        τs = [1, 10, 100, 1000, 5000]
         @test adev(timescale_phase(a2), τs; ci=false).dev ≈ adev(timescale_phase(at), τs; ci=false).dev rtol=0.1
         # Units of eqs 13-18: from m(m+1) = σα²/(σ_β²τ) the steady state of the
         # recursion has gain P̂/(σα²+P̂) = 1/(1+m), the AT1 constant of eq 17.
@@ -71,10 +71,10 @@ using Statistics
             @test σα² * P̂ / (σα² + P̂) ≈ P rtol=1e-12            # a fixed point of (15)
             @test σα² / P̂ ≈ m rtol=1e-9                           # eq 17 with τ-scaled σ_β
         end
-        # Random-walk FM clocks: the same steady state, so the same stability.
+        # Random-walk FM clocks: the same steady state, so the same stability up to N/10.
         rw2 = timescale(short; algorithm=:at2)
-        @test adev(timescale_phase(rw2), [1, 100]; ci=false).dev ≈
-              adev(timescale_phase(at_short), [1, 100]; ci=false).dev rtol=0.15
+        @test adev(timescale_phase(rw2), [1, 100, 400]; ci=false).dev ≈
+              adev(timescale_phase(at_short), [1, 100, 400]; ci=false).dev rtol=0.15
         x = copy(cc.x)
         x[30000:30100, 1] .= NaN
         x[1:5, 2] .= NaN
@@ -362,10 +362,16 @@ using Statistics
         @test r.weights[13, 5] < 1e-2 && r.weights[33, 5] < 1e-2
         @test wlate(r)[1:4] ≈ wopt rtol=0.05
         e = r.x[:, 1] .- cc.x[:, 1]                         # true time less the scale
-        @test adev(PhaseData(e[50:end], 1.0), [1, 10, 100]; ci=false).dev ≈
-              adev(timescale_phase(at), [1, 10, 100]; ci=false).dev rtol=0.05
-        # Multi-seed early weight accuracy (13:200) and ADEV from reading 1 up to N/10.
-        let w_acc = zeros(4), isolated = 0, a_ratios = Float64[]
+        # Check ADEV from reading 1 up to N/10 (5000 s): 12-step equal-weight warm-up
+        # adds ~sqrt(1 + 12/50000 * 400/0.702) ≈ 1.07 at m=1 and <2% at m=10..5000.
+        e_dev_all = adev(PhaseData(e, 1.0), [1, 10, 100, 1000, 5000]; ci=false).dev
+        at_dev_all = adev(timescale_phase(at), [1, 10, 100, 1000, 5000]; ci=false).dev
+        @test e_dev_all[1] < 1.25 * at_dev_all[1]
+        @test e_dev_all[2:end] ≈ at_dev_all[2:end] rtol=0.05
+        @test adev(PhaseData(e[50:end], 1.0), [1, 10, 100, 1000, 5000]; ci=false).dev ≈ at_dev_all rtol=0.05
+        # Multi-seed early weight accuracy (13:200) and ADEV from reading 1 up to N/10
+        # for both explicit and online tau_min.
+        let w_acc = zeros(4), isolated = 0, a_ratios = Float64[], a_auto = Float64[]
             for sd in 1:20
                 rng = Xoshiro(6300 + sd)
                 cs, _ = simulate_ensemble(ms, 1000; reference=0, rng=rng)
@@ -376,15 +382,19 @@ using Statistics
                 w_acc .+= vec(mean(rr.weights[13:200, 1:4]; dims=1))
                 # 4-clock ADEV from reading 1 up to N/10 (100 s) relative to optimal weights
                 r4 = timescale(ClockComparisons(cs.x .- rs, 1.0); tau_min=1e9)
+                r4a = timescale(ClockComparisons(cs.x .- rs, 1.0))
                 e4 = r4.x[:, 1] .- cs.x[:, 1]
+                e4a = r4a.x[:, 1] .- cs.x[:, 1]
                 o4 = cs.x * wopt
-                push!(a_ratios, maximum(adev(PhaseData(e4, 1.0), [1, 10, 100]; ci=false).dev ./
-                                        adev(PhaseData(o4, 1.0), [1, 10, 100]; ci=false).dev))
+                d_opt = adev(PhaseData(o4, 1.0), [1, 10, 100]; ci=false).dev
+                push!(a_ratios, maximum(adev(PhaseData(e4, 1.0), [1, 10, 100]; ci=false).dev ./ d_opt))
+                push!(a_auto, maximum(adev(PhaseData(e4a, 1.0), [1, 10, 100]; ci=false).dev ./ d_opt))
             end
             @test isolated == 20
             w_mean = w_acc ./ 20
             @test all(<(0), diff(w_mean)) && w_mean[1] > 0.55
             @test median(a_ratios) < 1.08
+            @test median(a_auto) < 1.12
         end
         # Reference invariance: AT1 and AT2 depend only on clock differences,
         # never on the external reference (ref = clock 1, noisy ref, or quadratic drift).
@@ -767,18 +777,39 @@ using Statistics
             end
         end
         # Memory is never silently shortened to N*tau0/4, and distinct memories diverge once reached.
+        # At N=100, (n_eps-1)^0.75 reaches 30.9 > N/4 = 25, so both prefix equality against N=5000
+        # and divergence between memory=28 and memory=20d directly catch min(memory, N*tau0/4).
+        c100 = ClockComparisons(cc.x[1:100, :], 1.0)
         c2k = ClockComparisons(cc.x[1:2000, :], 1.0)
         c5k = ClockComparisons(cc.x[1:5000, :], 1.0)
         c10k = ClockComparisons(cc.x[1:10000, :], 1.0)
+        @test isequal(timescale(c5k; memory=20 * 86400.0).weights[1:100, :],
+                      timescale(c100; memory=20 * 86400.0).weights)
+        @test maximum(abs, timescale(c100; memory=28.0).weights .-
+                           timescale(c100; memory=20 * 86400.0).weights) > 1e-4
         @test isequal(timescale(c5k; memory=20 * 86400.0).weights[1:2000, :],
                       timescale(c2k; memory=20 * 86400.0).weights)
         @test maximum(abs, timescale(c10k; memory=50.0).weights .- timescale(c10k; memory=500.0).weights) > 0.01
         @test maximum(abs, timescale(c10k; memory=500.0).weights .- timescale(c10k; memory=20 * 86400.0).weights) > 0.005
-        # Online causal tau_min tracks the true RWFM crossover without looking ahead.
-        ms_rw = [ClockModel(; tau0=1.0, q1=1e-24 * k, q2=3 * 1e-24 * k / 16.0^2) for k in (1, 4, 9, 16)]
-        cc_rw, _ = simulate_ensemble(ms_rw, 4096; reference=0, rng=Xoshiro(12))
-        @test adev(timescale_phase(timescale(cc_rw; algorithm=:at1)), [1, 16]; ci=false).dev ≈
-              adev(timescale_phase(timescale(cc_rw; algorithm=:at1, tau_min=16.0)), [1, 16]; ci=false).dev rtol=0.06
+        # Online causal tau_min tracks the true RWFM crossover from reading 1 up to N/10 over 20 seeds.
+        let ms_rw = [ClockModel(; tau0=1.0, q1=1e-24 * k, q2=3 * 1e-24 * k / 16.0^2) for k in (1, 4, 9, 16)],
+            ms_r = [1, 16, 64, 400]
+            for (alg, lim) in ((:at1, 1.25), (:at2, 1.15))
+                on_a = [Float64[] for _ in ms_r]
+                or_a = [Float64[] for _ in ms_r]
+                for sd in 1:20
+                    c_rw, _ = simulate_ensemble(ms_rw, 4096; reference=0, rng=Xoshiro(7600 + sd))
+                    d_on = adev(timescale_phase(timescale(c_rw; algorithm=alg)), ms_r; ci=false).dev
+                    d_or = adev(timescale_phase(timescale(c_rw; algorithm=alg, tau_min=16.0)), ms_r; ci=false).dev
+                    for i in eachindex(ms_r)
+                        push!(on_a[i], d_on[i])
+                        push!(or_a[i], d_or[i])
+                    end
+                end
+                ratios = [sqrt(mean(abs2, on_a[i]) / mean(abs2, or_a[i])) for i in eachindex(ms_r)]
+                @test all(<(lim), ratios)
+            end
+        end
         # Significance-gated pairwise Gamma fit avoids false upturns on unequal pure WFM
         # (both AT1 and AT2, checking ADEV from reading 1 up to N/10 over 20 seeds).
         let N_u = 2048, m_u = [1, 16, 128, 200], s_u = [1.0, 10.0, 10.0, 10.0]
