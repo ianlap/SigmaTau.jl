@@ -420,8 +420,16 @@ return, or the reading at which the starting variances were seeded, and holds at
 least three clocks from its start on (with two clocks, both exhibit the same
 opposite frequency change and attribution is unidentifiable). A step while only
 two clocks are read is therefore looked for once a third is back, and the rerun
-then starts at the step itself. If a clock is away so long that the others have
-taken up the step in their ``y_i``, the returning clock may be blamed instead.
+then starts at the step itself.
+
+Attribution has limits where in effect only two clocks are left. A third clock
+that joins only after the step cannot tell which of the others stepped, and if a
+clock is away so long that the others have taken up the step in their ``y_i``,
+the returning clock may be blamed instead. A clock that returns from its
+exclusion before it has taken up a large step has hardly any weight; with three
+clocks, a further step of another clock in the same direction may then be
+attributed to the healthy one. With three clocks, single readings missed by any
+of them also shorten the windows, so small steps are found later or not at all.
 
 When a step is detected, the scale reruns from the step epoch with that
 clock's weight set to zero and its ``P`` raised to ``σ_α^2``, suppressing
