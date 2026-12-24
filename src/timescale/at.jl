@@ -306,7 +306,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                             end
                         end
                         if at2
-                            mf[i] = _filter_constant(tmin[i], dt_h)
+                            mf[i] = _filter_constant(max(tmin[i], dt_h), dt_h)
                             sbt[i] = (eps2[i] / dt_h^2) / (mf[i] * (mf[i] + 1))
                             Pf[i] = eps2[i] / dt_h^2
                             at2_inited[i] = true
@@ -420,16 +420,17 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     end
                 end
                 for i in 1:k
-                    mf[i] = _filter_constant(tmin[i], dt_nom)
+                    mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
                     at2 && at2_inited[i] && (sbt[i] = (eps2[i] / dt_nom^2) / (mf[i] * (mf[i] + 1)))
-                    mode !== :none && lmax === nothing && (Lmax[i] = max(4, round(Int, tmin[i] / dt_nom)))
+                    mode !== :none && lmax === nothing && (Lmax[i] = max(4, round(Int, max(tmin[i], dt_nom) / dt_nom)))
                 end
             end
         end
-        if at1 && !est_tmin && u_cnt == 2
+        if at1 && u_cnt == 2
+            est_tmin && fill!(tmin, dt_nom)
             for i in 1:k
-                mf[i] = _filter_constant(tmin[i], dt_nom)
-                mode !== :none && lmax === nothing && (Lmax[i] = max(4, round(Int, tmin[i] / dt_nom)))
+                mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
+                mode !== :none && lmax === nothing && (Lmax[i] = max(4, round(Int, max(tmin[i], dt_nom) / dt_nom)))
             end
         end
 
@@ -493,7 +494,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                             end
                             n_eps[i] = 10
                             if at2
-                                mf[i] = _filter_constant(tmin[i], dt_nom)
+                                mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
                                 sbt[i] = (eps2[i] / dt_nom^2) / (mf[i] * (mf[i] + 1))
                                 Pf[i] = eps2[i] / dt_nom^2
                                 at2_inited[i] = true
@@ -556,7 +557,7 @@ function _at_timescale(cc::ClockComparisons, algorithm::Symbol, tau_min::Union{N
                     eps2[i] = good ? v_buf[i] : max_ok
                     n_eps[i] = good ? 10 : 1
                     if at2
-                        mf[i] = _filter_constant(tmin[i], dt_nom)
+                        mf[i] = _filter_constant(max(tmin[i], dt_nom), dt_nom)
                         sbt[i] = (eps2[i] / dt_nom^2) / (mf[i] * (mf[i] + 1))
                         Pf[i] = eps2[i] / dt_nom^2
                         at2_inited[i] = true

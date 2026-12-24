@@ -136,6 +136,15 @@ using Statistics
         for kw in ((; algorithm=:ewfa), (; algorithm=:at1), (; algorithm=:at2, steps=:real))
             @test timescale(ClockComparisons(x4, 0.25); kw...).x[1:4:end, :] ≈ ref_stepped[kw].x rtol=1e-9
         end
+        # Sparse readings with tau_min below 0.71 * dt_nom must not produce negative sbt or DomainError.
+        let xs = cumsum(1e-12 .* randn(Xoshiro(7101), 400, 3); dims=1)
+            ys = fill(NaN, 400, 3)
+            ys[1:4:end, :] = xs[1:4:end, :]
+            for tm in (1.0, 2.0, 2.8, 3.0), st in (false, :best, :real)
+                rs = timescale(ClockComparisons(ys, 1.0); algorithm=:at2, tau_min=tm, steps=st)
+                @test all(isfinite, timescale_phase(rs).x[1:4:end])
+            end
+        end
     end
 
     @testset "caps, gaps and outliers" begin
